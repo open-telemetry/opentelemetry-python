@@ -9,6 +9,7 @@ import logging
 import threading
 import unittest
 import unittest.mock
+from enum import Enum
 from types import MappingProxyType
 
 from opentelemetry.attributes import (
@@ -396,3 +397,40 @@ class TestBoundedAttributes(unittest.TestCase):
             cleaned_map = _clean_attribute_value({"payload": b"abcdef", "ok": b"12"}, 3)
             self.assertEqual(cleaned_map, {"payload": b"abc", "ok": b"12"})
         self.assertEqual(len(cm.output), 1)
+
+    def test_str_and_bytes_subclasses_not_split_as_sequences(self):
+        class _StrMethodEnum(str, Enum):
+            GET = "GET"
+
+        class _IntStatusEnum(int, Enum):
+            OK = 200
+
+        class _CustomBytes(bytes):
+            pass
+
+        cleaned = _clean_attribute_value(
+            {
+                "http.request.method": _StrMethodEnum.GET,
+                "http.response.status_code": _IntStatusEnum.OK,
+                "raw.payload": _CustomBytes(b"abc"),
+                "nested": [_StrMethodEnum.GET, _CustomBytes(b"xyz")],
+            },
+            None,
+        )
+        self.assertEqual(cleaned["http.request.method"], "GET")
+        self.assertIsInstance(cleaned["http.request.method"], str)
+        self.assertEqual(cleaned["http.response.status_code"], 200)
+        self.assertEqual(cleaned["raw.payload"], b"abc")
+        self.assertIsInstance(cleaned["raw.payload"], bytes)
+        self.assertEqual(cleaned["nested"], ("GET", b"xyz"))
+
+    def test_bytearray_converted_to_bytes_when_max_value_length_is_none(self):
+        raw_map = bytearray(b"abc")
+        raw_seq = bytearray(b"xyz")
+        cleaned = _clean_attribute_value({"buf": raw_map, "seq": [raw_seq, b"ok"]}, None)
+        raw_map[:] = b"!!!"
+        raw_seq[:] = b"???"
+        self.assertEqual(cleaned["buf"], b"abc")
+        self.assertIsInstance(cleaned["buf"], bytes)
+        self.assertEqual(cleaned["seq"], (b"xyz", b"ok"))
+        self.assertIsInstance(cleaned["seq"][0], bytes)

@@ -33,7 +33,9 @@ class ExemplarFilter(ABC):
         Args:
             value: The value of the measurement
             timestamp: A timestamp that best represents when the measurement was taken
-            attributes: The complete set of measurement attributes
+            attributes: The complete set of measurement attributes. May be the
+                caller's own mapping. Implementations must not mutate it, and
+                must copy it to retain it beyond this call.
             context: The Context of the measurement
         """
         raise NotImplementedError("ExemplarFilter.should_sample is not implemented")
