@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: avoid steady-state `BucketIndexError` exceptions in `SimpleFixedSizeExemplarReservoir` and use `bisect_left` in `AlignedHistogramBucketExemplarReservoir`

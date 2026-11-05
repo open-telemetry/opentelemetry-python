@@ -4,6 +4,7 @@
 from itertools import chain, count, islice
 from time import time_ns
 from unittest import TestCase
+from unittest.mock import patch
 
 from opentelemetry import trace
 from opentelemetry.context import Context
@@ -15,6 +16,10 @@ from opentelemetry.sdk.metrics._internal.aggregation import (
 from opentelemetry.sdk.metrics._internal.exemplar import (
     AlignedHistogramBucketExemplarReservoir,
     SimpleFixedSizeExemplarReservoir,
+)
+from opentelemetry.sdk.metrics._internal.exemplar.exemplar_reservoir import (
+    BucketIndexError,
+    FixedSizeExemplarReservoirABC,
 )
 from opentelemetry.sdk.metrics._internal.view import _default_reservoir_factory
 from opentelemetry.test.concurrency_test import ConcurrencyTestBase
@@ -113,6 +118,45 @@ class TestSimpleFixedSizeExemplarReservoir(TestCase):
         self.assertEqual(new_exemplars[0].value, 4.0)
         self.assertEqual(new_exemplars[1].value, 5.0)
 
+    def test_unselected_measurement_is_dropped_without_error(self):
+        # Once the reservoir is full, ``_find_bucket_index`` returns ``None``
+        # for measurements that lose the reservoir-sampling draw. ``offer``
+        # must neither raise nor create a bucket for them.
+        reservoir = SimpleFixedSizeExemplarReservoir(2)
+        for value in (1.0, 2.0):
+            reservoir.offer(value, time_ns(), {}, Context())
+
+        with patch(
+            "opentelemetry.sdk.metrics._internal.exemplar.exemplar_reservoir.randrange",
+            return_value=2,
+        ):
+            # pylint: disable=protected-access
+            self.assertIsNone(reservoir._find_bucket_index(3.0, time_ns(), {}, Context()))
+            reservoir.offer(4.0, time_ns(), {}, Context())
+
+        exemplars = reservoir.collect({})
+        self.assertEqual([exemplar.value for exemplar in exemplars], [1.0, 2.0])
+
+    def test_never_exceeds_size_in_steady_state(self):
+        reservoir = SimpleFixedSizeExemplarReservoir(3)
+        for value in range(1000):
+            reservoir.offer(float(value), time_ns(), {}, Context())
+
+        self.assertEqual(len(reservoir.collect({})), 3)
+
+
+class TestFixedSizeExemplarReservoirABC(TestCase):
+    def test_bucket_index_error_is_still_ignored(self):
+        # Subclasses written against the previous contract may raise
+        # ``BucketIndexError`` instead of returning ``None``.
+        class _RaisingReservoir(FixedSizeExemplarReservoirABC):
+            def _find_bucket_index(self, value, time_unix_nano, attributes, context):
+                raise BucketIndexError("Unable to find the bucket index.")
+
+        reservoir = _RaisingReservoir(1)
+        reservoir.offer(1.0, time_ns(), {}, Context())
+        self.assertEqual(reservoir.collect({}), [])
+
 
 class TestAlignedHistogramBucketExemplarReservoir(TestCase):
     TRACE_ID = int("d4cda95b652f4a1592b449d5929fda1b", 16)
@@ -167,6 +211,60 @@ class TestAlignedHistogramBucketExemplarReservoir(TestCase):
         self.assertEqual(exemplars[0].value, 2)
         self.assertEqual(exemplars[1].value, 8)
         self.assertEqual(exemplars[2].value, 15)
+
+    def test_bucket_boundaries_are_upper_inclusive(self):
+        # Buckets are (previous_boundary, boundary]: a value equal to a
+        # boundary belongs to that boundary's bucket, values below the first
+        # boundary go to bucket 0 and values above the last boundary go to
+        # the overflow bucket, mirroring the ``bisect_left`` bucketing used by
+        # ``_ExplicitBucketHistogramAggregation.aggregate``.
+        boundaries = [0.0, 5.0, 10.0]
+        reservoir = AlignedHistogramBucketExemplarReservoir(boundaries)
+        expected_index = {-1.0: 0, 0.0: 0, 4.9: 1, 5.0: 1, 5.1: 2, 10.0: 2, 11.0: 3}
+        for value, index in expected_index.items():
+            with self.subTest(value=value):
+                self.assertEqual(
+                    reservoir._find_bucket_index(value, time_ns(), {}, Context()),  # pylint: disable=protected-access
+                    index,
+                )
+
+        for value in expected_index:
+            reservoir.offer(value, time_ns(), {}, Context())
+
+        # The last measurement offered to each bucket wins.
+        self.assertEqual(
+            [exemplar.value for exemplar in reservoir.collect({})],
+            [0.0, 5.0, 10.0, 11.0],
+        )
+
+    def test_aligned_histogram_edge_boundaries_and_non_finite(self):
+        # Empty boundaries: every finite/infinite value maps to bucket 0.
+        empty_reservoir = AlignedHistogramBucketExemplarReservoir(())
+        self.assertEqual(empty_reservoir._find_bucket_index(42.0, time_ns(), {}, Context()), 0)  # pylint: disable=protected-access
+
+        # Single boundary + +/-inf + NaN.
+        single_reservoir = AlignedHistogramBucketExemplarReservoir([5.0])
+        self.assertEqual(single_reservoir._find_bucket_index(float("-inf"), time_ns(), {}, Context()), 0)  # pylint: disable=protected-access
+        self.assertEqual(single_reservoir._find_bucket_index(5.0, time_ns(), {}, Context()), 0)  # pylint: disable=protected-access
+        self.assertEqual(single_reservoir._find_bucket_index(float("inf"), time_ns(), {}, Context()), 1)  # pylint: disable=protected-access
+        self.assertIsNone(single_reservoir._find_bucket_index(float("nan"), time_ns(), {}, Context()))  # pylint: disable=protected-access
+        single_reservoir.offer(float("nan"), time_ns(), {}, Context())
+        self.assertEqual(single_reservoir.collect({}), [])
+
+    def test_simple_fixed_size_zero_and_steady_state_replacement(self):
+        zero_reservoir = SimpleFixedSizeExemplarReservoir(size=0)
+        zero_reservoir.offer(1.0, time_ns(), {}, Context())
+        self.assertEqual(zero_reservoir.collect({}), [])
+
+        reservoir = SimpleFixedSizeExemplarReservoir(size=2)
+        reservoir.offer(1.0, 1, {}, Context())
+        reservoir.offer(2.0, 2, {}, Context())
+        with patch(
+            "opentelemetry.sdk.metrics._internal.exemplar.exemplar_reservoir.randrange",
+            return_value=1,
+        ):
+            reservoir.offer(99.0, 3, {}, Context())
+        self.assertEqual([exemplar.value for exemplar in reservoir.collect({})], [1.0, 99.0])
 
 
 class TestExemplarReservoirFactory(TestCase):

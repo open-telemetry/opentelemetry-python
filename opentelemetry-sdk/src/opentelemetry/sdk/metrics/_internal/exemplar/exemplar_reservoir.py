@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from abc import ABC, abstractmethod
+from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
+from math import isnan
 from random import randrange
 from threading import Lock
 
@@ -187,8 +189,8 @@ class FixedSizeExemplarReservoirABC(ExemplarReservoir):
         with self._lock:
             try:
                 index = self._find_bucket_index(value, time_unix_nano, attributes, context)
-
-                self._reservoir_storage[index].offer(value, time_unix_nano, attributes, context)
+                if index is not None:
+                    self._reservoir_storage[index].offer(value, time_unix_nano, attributes, context)
             except BucketIndexError:
                 # Ignore invalid bucket index
                 pass
@@ -200,7 +202,7 @@ class FixedSizeExemplarReservoirABC(ExemplarReservoir):
         time_unix_nano: int,
         attributes: Attributes,
         context: Context,
-    ) -> int:
+    ) -> int | None:
         """Determines the bucket index for the given measurement.
 
         It should be implemented by subclasses based on specific strategies.
@@ -212,10 +214,12 @@ class FixedSizeExemplarReservoirABC(ExemplarReservoir):
             context: Measurement context
 
         Returns:
-            The bucket index
+            The bucket index, or ``None`` if the measurement should not be
+            stored in any bucket.
 
         Raises:
-            BucketIndexError: If no bucket index can be found.
+            BucketIndexError: Legacy alternative to returning ``None``; still
+                ignored by ``offer`` for backward compatibility with subclasses.
         """
 
     def _reset(self) -> None:
@@ -245,7 +249,7 @@ class SimpleFixedSizeExemplarReservoir(FixedSizeExemplarReservoirABC):
         time_unix_nano: int,
         attributes: Attributes,
         context: Context,
-    ) -> int:
+    ) -> int | None:
         if self._measurements_seen < self._size:
             self._measurements_seen += 1
             return self._measurements_seen - 1
@@ -255,7 +259,7 @@ class SimpleFixedSizeExemplarReservoir(FixedSizeExemplarReservoirABC):
         if index < self._size:
             return index
 
-        raise BucketIndexError("Unable to find the bucket index.")
+        return None
 
 
 class AlignedHistogramBucketExemplarReservoir(FixedSizeExemplarReservoirABC):
@@ -277,11 +281,10 @@ class AlignedHistogramBucketExemplarReservoir(FixedSizeExemplarReservoirABC):
         time_unix_nano: int,
         attributes: Attributes,
         context: Context,
-    ) -> int:
-        for index, boundary in enumerate(self._boundaries):
-            if value <= boundary:
-                return index
-        return len(self._boundaries)
+    ) -> int | None:
+        if isnan(value):
+            return None
+        return bisect_left(self._boundaries, value)
 
 
 # ExemplarReservoirBuilder: A callable that takes Aggregation parameters
