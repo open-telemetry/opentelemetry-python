@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from logging import getLogger
 from typing import TYPE_CHECKING
 
@@ -15,6 +15,7 @@ from opentelemetry.util.types import Attributes
 _logger = getLogger(__name__)
 
 if TYPE_CHECKING:
+    from opentelemetry.sdk.metrics._internal._view_instrument_match import _HashedAttributes
     from opentelemetry.sdk.metrics._internal.instrument import _Instrument
 
 
@@ -28,7 +29,8 @@ class Measurement:
     it is deliberately lightweight: it is a ``__slots__`` dataclass that avoids
     the per-field ``object.__setattr__`` cost of a frozen dataclass, and it
     does not copy ``attributes`` when they are already valid. Treat instances
-    as read-only after construction.
+    as read-only; the only mutation the SDK performs after construction is
+    caching derived data in private fields.
 
     Attributes:
         value: Measured value
@@ -52,6 +54,10 @@ class Measurement:
     instrument: _Instrument
     context: Context
     attributes: Attributes = None
+    # Slot reserved for ``_ViewInstrumentMatch`` to cache
+    # ``_hash_attributes(attributes)`` across readers and views; it has to be
+    # declared here because the class uses ``__slots__``.
+    _hashed_attributes: _HashedAttributes | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         attrs = self.attributes
