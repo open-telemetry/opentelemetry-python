@@ -4,10 +4,13 @@
 # pylint: disable=invalid-name
 import itertools
 
+import pytest
+
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.metrics.view import (
     ExplicitBucketHistogramAggregation,
+    ExponentialBucketHistogramAggregation,
     View,
 )
 
@@ -98,3 +101,41 @@ def test_histogram_record_1000(benchmark):
         hist1000.record(next(values))
 
     benchmark(benchmark_histogram_record_1000)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param([i * 12.3 for i in range(1, 11)], id="floats"),
+        # Common for integer measurements such as byte sizes, lengths, and counts.
+        pytest.param([2**i for i in range(10)], id="powers_of_two"),
+    ],
+)
+@pytest.mark.parametrize(
+    "max_scale",
+    [
+        pytest.param(20, id="logarithm_mapping"),
+        pytest.param(0, id="exponent_mapping"),
+    ],
+)
+def test_histogram_record_exponential(benchmark, record_alloc_and_gc_stats, max_scale, values):
+    exponential_provider = MeterProvider(
+        metric_readers=[InMemoryMetricReader()],
+        views=[
+            View(
+                instrument_name="test_histogram_exponential",
+                aggregation=ExponentialBucketHistogramAggregation(max_scale=max_scale),
+            )
+        ],
+        shutdown_on_exit=False,
+    )
+    hist_exponential = exponential_provider.get_meter("sdk_meter_provider").create_histogram(
+        "test_histogram_exponential"
+    )
+
+    def benchmark_histogram_record_exponential():
+        for value in values:
+            hist_exponential.record(value)
+
+    record_alloc_and_gc_stats(benchmark_histogram_record_exponential)
+    benchmark(benchmark_histogram_record_exponential)
