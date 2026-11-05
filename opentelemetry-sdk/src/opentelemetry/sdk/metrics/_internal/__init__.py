@@ -87,15 +87,18 @@ class _MeterConfig:
 
 
 class _ProxyMeterConfig:
+    # is_enabled is a plain attribute rather than a @property so that the
+    # per-measurement instrument._is_enabled() check is a single attribute
+    # load. It is a snapshot of config.is_enabled: update() is the only
+    # supported way to change the config, and _MeterConfig instances must not
+    # be mutated in place after being passed here.
     def __init__(self, config: _MeterConfig):
         self._config = config
-
-    @property
-    def is_enabled(self) -> bool:
-        return self._config.is_enabled
+        self.is_enabled: bool = config.is_enabled
 
     def update(self, config: _MeterConfig) -> None:
         self._config = config
+        self.is_enabled = config.is_enabled
 
 
 class Meter(APIMeter):

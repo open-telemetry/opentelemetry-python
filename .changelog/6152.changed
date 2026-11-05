@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: reduce CPU overhead in `_ProxyMeterConfig.is_enabled`, `MetricReaderStorage` lookup, and histogram `aggregate()`

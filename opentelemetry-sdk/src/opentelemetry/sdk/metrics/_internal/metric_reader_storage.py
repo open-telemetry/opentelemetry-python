@@ -113,13 +113,15 @@ class MetricReaderStorage:
         # Optimistically get the relevant views for the given instrument. Once set for a given
         # instrument, the mapping will never change
 
-        if instrument in self._instrument_view_instrument_matches:
-            return self._instrument_view_instrument_matches[instrument]
+        matches = self._instrument_view_instrument_matches.get(instrument)
+        if matches is not None:
+            return matches
 
         with self._lock:
             # double check if it was set before we held the lock
-            if instrument in self._instrument_view_instrument_matches:
-                return self._instrument_view_instrument_matches[instrument]
+            matches = self._instrument_view_instrument_matches.get(instrument)
+            if matches is not None:
+                return matches
 
             # not present, hold the lock and add a new mapping
             view_instrument_matches = []
@@ -134,7 +136,10 @@ class MetricReaderStorage:
             return view_instrument_matches
 
     def consume_measurement(self, measurement: Measurement, should_sample_exemplar: bool = True) -> None:
-        for view_instrument_match in self._get_or_init_view_instrument_match(measurement.instrument):
+        matches = self._instrument_view_instrument_matches.get(measurement.instrument)
+        if matches is None:
+            matches = self._get_or_init_view_instrument_match(measurement.instrument)
+        for view_instrument_match in matches:
             view_instrument_match.consume_measurement(measurement, should_sample_exemplar)
 
     def collect(self) -> MetricsData | None:

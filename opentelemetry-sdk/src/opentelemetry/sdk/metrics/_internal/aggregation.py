@@ -500,8 +500,14 @@ class _ExplicitBucketHistogramAggregation(_Aggregation[HistogramDataPoint]):
             self._sum += measurement_value
 
             if self._record_min_max:
-                self._min = min(self._min, measurement_value)
-                self._max = max(self._max, measurement_value)
+                # Hot path: compare-and-assign (flagged by pylint R1730/R1731
+                # and ruff PLR1730) avoids a builtin call and an unconditional
+                # attribute write on every measurement.
+                # pylint: disable=consider-using-min-builtin,consider-using-max-builtin
+                if measurement_value < self._min:  # noqa: PLR1730
+                    self._min = measurement_value
+                if measurement_value > self._max:  # noqa: PLR1730
+                    self._max = measurement_value
 
             self._value[bisect_left(self._boundaries, measurement_value)] += 1
 
@@ -684,8 +690,14 @@ class _ExponentialBucketHistogramAggregation(_Aggregation[ExponentialHistogramDa
             self._sum += measurement_value
 
             if self._record_min_max:
-                self._min = min(self._min, measurement_value)
-                self._max = max(self._max, measurement_value)
+                # Hot path: compare-and-assign (flagged by pylint R1730/R1731
+                # and ruff PLR1730) avoids a builtin call and an unconditional
+                # attribute write on every measurement.
+                # pylint: disable=consider-using-min-builtin,consider-using-max-builtin
+                if measurement_value < self._min:  # noqa: PLR1730
+                    self._min = measurement_value
+                if measurement_value > self._max:  # noqa: PLR1730
+                    self._max = measurement_value
 
             self._count += 1
 
