@@ -132,6 +132,11 @@ class _ViewInstrumentMatch:
         if isinstance(self._aggregation, _DropAggregation) or isinstance(other._aggregation, _DropAggregation):
             return False
 
+        # Dropped streams are never exported, so they cannot conflict.
+        # This applies whether both views drop or one drops and the other does not.
+        if isinstance(self._aggregation, _DropAggregation) or isinstance(other._aggregation, _DropAggregation):
+            return False
+
         result = (
             self._name == other._name
             and self._instrument.unit == other._instrument.unit
