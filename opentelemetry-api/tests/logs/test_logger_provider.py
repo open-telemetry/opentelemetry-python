@@ -7,7 +7,11 @@ from unittest.mock import Mock, patch
 
 import opentelemetry.logs._internal as logs_internal
 from opentelemetry.environment_variables import OTEL_PYTHON_LOGGER_PROVIDER
-from opentelemetry.logs import get_logger, get_logger_provider, set_logger_provider
+from opentelemetry.logs import (
+    get_logger,
+    get_logger_provider,
+    set_logger_provider,
+)
 from opentelemetry.test.globals_test import reset_logging_globals
 
 
