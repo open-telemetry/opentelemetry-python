@@ -1,22 +1,18 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
-# pylint: disable=protected-access
 from __future__ import annotations
 
 import importlib
+import pickle
 import sys
 import unittest
 import warnings
-from unittest.mock import Mock, patch
 
 import opentelemetry.logs
-import opentelemetry.logs._internal
-import opentelemetry.logs.severity
 
 _DEPRECATED_MODULES = (
     "opentelemetry._logs",
-    "opentelemetry._logs._internal",
     "opentelemetry._logs.severity",
 )
 
@@ -84,23 +80,20 @@ class TestDeprecatedLogsModule(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIs(getattr(deprecated, name), getattr(opentelemetry.logs, name))
 
-    def test_submodules_are_aliased(self) -> None:
+    def test_legacy_severity_reexports_public_enum(self) -> None:
         with self.assertWarns(DeprecationWarning):
-            importlib.import_module("opentelemetry._logs")
+            deprecated = importlib.import_module("opentelemetry._logs")
 
+        severity = importlib.import_module("opentelemetry._logs.severity")
+        self.assertIs(deprecated.severity, severity)
         self.assertIs(
-            importlib.import_module("opentelemetry._logs._internal"),
-            opentelemetry.logs._internal,
-        )
-        self.assertIs(
-            importlib.import_module("opentelemetry._logs.severity"),
-            opentelemetry.logs.severity,
+            severity.SeverityNumber,
+            opentelemetry.logs.SeverityNumber,
         )
 
-    def test_patching_deprecated_path_patches_new_module(self) -> None:
+    def test_loads_legacy_severity_pickle(self) -> None:
+        # Protocol 0 pickle of SeverityNumber.INFO from before the move.
+        legacy = b"copentelemetry._logs.severity\nSeverityNumber\n(I9\ntR."
         with self.assertWarns(DeprecationWarning):
-            importlib.import_module("opentelemetry._logs")
-
-        mock_load_provider = Mock()
-        with patch("opentelemetry._logs._internal._load_provider", mock_load_provider):
-            self.assertIs(opentelemetry.logs._internal._load_provider, mock_load_provider)
+            severity = pickle.loads(legacy)
+        self.assertIs(severity, opentelemetry.logs.SeverityNumber.INFO)
