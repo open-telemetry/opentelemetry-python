@@ -6,8 +6,7 @@ The source files of these examples are available :scm_web:`here <docs/examples/l
 .. note::
 
    ``LoggingHandler`` has moved from the SDK to the
-   ``opentelemetry-instrumentation-logging`` package in the contrib repo
-   and is deprecated in ``opentelemetry-sdk``.
+   ``opentelemetry-instrumentation-logging`` package in the contrib repo.
 
 
 Installation
