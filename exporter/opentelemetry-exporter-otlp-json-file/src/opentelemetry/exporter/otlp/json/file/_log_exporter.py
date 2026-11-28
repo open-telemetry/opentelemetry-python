@@ -3,7 +3,7 @@
 """
 Deprecated alias of :mod:`opentelemetry.exporter.otlp.json.file.log_exporter`.
 
-.. deprecated:: 1.46.0
+.. deprecated:: 0.67b0
     This module will be removed in a future release. Use
     :mod:`opentelemetry.exporter.otlp.json.file.log_exporter` instead.
 """
@@ -15,7 +15,7 @@ from opentelemetry.exporter.otlp.json.file.log_exporter import (
 )
 
 warnings.warn(
-    "The opentelemetry.exporter.otlp.json.file._log_exporter module is deprecated since version 1.46.0 "
+    "The opentelemetry.exporter.otlp.json.file._log_exporter module is deprecated since version 0.67b0 "
     "and will be removed in a future release. "
     "Use opentelemetry.exporter.otlp.json.file.log_exporter instead.",
     DeprecationWarning,

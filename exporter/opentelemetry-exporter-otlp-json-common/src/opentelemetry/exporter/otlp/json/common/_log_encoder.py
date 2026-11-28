@@ -3,7 +3,7 @@
 """
 Deprecated alias of :mod:`opentelemetry.exporter.otlp.json.common.log_encoder`.
 
-.. deprecated:: 1.46.0
+.. deprecated:: 0.67b0
     This module will be removed in a future release. Use
     :mod:`opentelemetry.exporter.otlp.json.common.log_encoder` instead.
 """
@@ -15,7 +15,7 @@ from opentelemetry.exporter.otlp.json.common.log_encoder import (
 )
 
 warnings.warn(
-    "The opentelemetry.exporter.otlp.json.common._log_encoder module is deprecated since version 1.46.0 "
+    "The opentelemetry.exporter.otlp.json.common._log_encoder module is deprecated since version 0.67b0 "
     "and will be removed in a future release. "
     "Use opentelemetry.exporter.otlp.json.common.log_encoder instead.",
     DeprecationWarning,
