@@ -8,9 +8,10 @@ Deprecated alias of :mod:`opentelemetry.logs`.
     :mod:`opentelemetry.logs` instead.
 """
 
-import sys
 import warnings
 
+# pylint: disable-next=useless-import-alias
+from opentelemetry._logs import severity as severity
 from opentelemetry.logs import (
     Logger,
     LoggerProvider,
@@ -18,11 +19,9 @@ from opentelemetry.logs import (
     NoOpLogger,
     NoOpLoggerProvider,
     SeverityNumber,
-    _internal,
     get_logger,
     get_logger_provider,
     set_logger_provider,
-    severity,
 )
 
 warnings.warn(
@@ -32,9 +31,6 @@ warnings.warn(
     DeprecationWarning,
     stacklevel=2,
 )
-
-sys.modules[f"{__name__}._internal"] = _internal
-sys.modules[f"{__name__}.severity"] = severity
 
 __all__ = [
     "LogRecord",
