@@ -4,6 +4,7 @@
 # pylint: disable=too-many-lines
 
 import math
+import numbers
 from abc import ABC, abstractmethod
 from bisect import bisect_left
 from collections.abc import Callable, Sequence
@@ -1270,27 +1271,17 @@ class ExplicitBucketHistogramAggregation(Aggregation):
         record_min_max: bool = True,
     ) -> None:
         if boundaries is not None:
-            invalid_boundaries = False
             # Boundaries must be an iterable sequence of numbers (not strings or bytes)
-            if isinstance(boundaries, Sequence) and not isinstance(boundaries, (str, bytes)):
-                try:
-                    for idx, bound in enumerate(boundaries):
-                        # Ensure bound is a finite numeric value and not a bool (bool is a subclass of int)
-                        if not isinstance(bound, (int, float)) or isinstance(bound, bool) or not math.isfinite(bound):
-                            invalid_boundaries = True
-                            break
-                        # Boundaries must be strictly increasing
-                        if idx and boundaries[idx - 1] >= bound:
-                            invalid_boundaries = True
-                            break
-                except (KeyError, TypeError):
-                    invalid_boundaries = True
-            else:
-                invalid_boundaries = True
+            if not isinstance(boundaries, Sequence) or isinstance(boundaries, (str, bytes)):
+                raise ValueError("boundaries must be a sequence of numbers")
 
-            if invalid_boundaries:
-                boundaries = None
-                _logger.warning("boundaries must be a sequence of finite, strictly increasing numbers")
+            for idx, bound in enumerate(boundaries):
+                # Ensure bound is a finite real number and not a bool (bool subclasses int and Real)
+                if not isinstance(bound, numbers.Real) or isinstance(bound, bool) or not math.isfinite(bound):
+                    raise ValueError(f"invalid boundary: {bound!r}")
+                # Boundaries must be strictly increasing
+                if idx and boundaries[idx - 1] >= bound:
+                    raise ValueError("boundaries must be strictly increasing")
 
         self._boundaries = boundaries
         self._record_min_max = record_min_max

@@ -4,7 +4,6 @@
 # pylint: disable=protected-access
 
 from json import loads
-from logging import WARNING
 from math import inf
 from time import sleep, time_ns
 from unittest import TestCase
@@ -538,7 +537,7 @@ class TestExplicitBucketHistogramAggregation(TestCase):
                 boundaries=[float("-inf"), 50, 100],
             )
 
-    def test_public_aggregation_invalid_boundaries_fallback(self):
+    def test_public_aggregation_invalid_boundaries_raises_value_error(self):
         invalid_boundaries_list = [
             [100, 10, 50],
             [10, 50, 50, 100],
@@ -547,18 +546,13 @@ class TestExplicitBucketHistogramAggregation(TestCase):
             [float("-inf"), 50, 100],
             [True, 10, 20],
             "invalid_string_boundaries",
+            b"invalid_bytes_boundaries",
+            123,
         ]
         for invalid_boundaries in invalid_boundaries_list:
             with self.subTest(boundaries=invalid_boundaries):
-                with self.assertLogs(level=WARNING) as cm:
-                    aggregation = ExplicitBucketHistogramAggregation(boundaries=invalid_boundaries)
-                self.assertIsNone(aggregation._boundaries)
-                self.assertTrue(
-                    any(
-                        "boundaries must be a sequence of finite, strictly increasing numbers" in msg
-                        for msg in cm.output
-                    )
-                )
+                with self.assertRaises(ValueError):
+                    ExplicitBucketHistogramAggregation(boundaries=invalid_boundaries)
 
     def test_public_aggregation_valid_boundaries(self):
         valid_boundaries_list = [
