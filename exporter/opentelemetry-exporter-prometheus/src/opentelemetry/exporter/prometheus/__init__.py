@@ -56,7 +56,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain
 from json import dumps
 from logging import getLogger
-from os import environ
+from os import environ, getpid
 from typing import (
     Any,
     TypeVar,
@@ -324,6 +324,8 @@ class PrometheusMetricReader(MetricReader):
         self._registry.register(self._collector)
         self._collector._callback = self.collect
         self._prefix = prefix
+        self._pid = getpid()
+        self._fork_warning_emitted = False
 
     def _receive_metrics(
         self,
@@ -331,6 +333,16 @@ class PrometheusMetricReader(MetricReader):
         timeout_millis: float = 10_000,
         **kwargs,
     ) -> None:
+        if self._pid != getpid() and not self._fork_warning_emitted:
+            self._fork_warning_emitted = True
+            _logger.warning(
+                "PrometheusMetricReader is being used in a process different from"
+                " the one it was created in. This happens when the process was"
+                " forked after the reader was created. The Prometheus exporter"
+                " does not aggregate metrics across processes, so metrics recorded"
+                " in one process are only exposed by endpoints served from that"
+                " process. See the Limitations section of the exporter README."
+            )
         if metrics_data is None:
             return
         self._collector.add_metrics_data(metrics_data)

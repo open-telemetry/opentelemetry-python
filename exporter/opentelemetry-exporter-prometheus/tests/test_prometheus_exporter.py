@@ -1088,3 +1088,30 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
         self.assertIn("5.0", bucket_bounds)
         self.assertIn("10.0", bucket_bounds)
         reader.shutdown()
+
+
+class TestPrometheusMetricReaderForkWarning(TestCase):
+    def test_receive_metrics_warns_once_after_fork(self):
+        reader = PrometheusMetricReader(registry=CollectorRegistry())
+        try:
+            # Simulate the reader being used in a forked child process, where
+            # getpid() no longer matches the pid captured at construction time.
+            with patch(
+                "opentelemetry.exporter.prometheus.getpid",
+                return_value=reader._pid + 1,  # pylint: disable=protected-access
+            ):
+                with self.assertLogs(
+                    "opentelemetry.exporter.prometheus", level="WARNING"
+                ) as logs:
+                    reader._receive_metrics(None)
+                self.assertEqual(len(logs.output), 1)
+                self.assertIn("forked", logs.output[0])
+
+                # The warning is only emitted once per reader.
+                with self.assertRaises(AssertionError):
+                    with self.assertLogs(
+                        "opentelemetry.exporter.prometheus", level="WARNING"
+                    ):
+                        reader._receive_metrics(None)
+        finally:
+            reader.shutdown()
