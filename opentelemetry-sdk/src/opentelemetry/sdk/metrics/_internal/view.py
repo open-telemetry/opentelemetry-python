@@ -1,7 +1,6 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
-import re
 from collections.abc import Callable, Iterable
 from fnmatch import fnmatchcase
 from logging import getLogger
@@ -31,17 +30,6 @@ def _normalize_attribute_keys(keys: Iterable[str] | None) -> frozenset[str] | No
     if isinstance(keys, str):
         return frozenset({keys})
     return frozenset(keys)
-
-
-def _attribute_key_matches(key: str, pattern: str) -> bool:
-    """Match attribute keys using only ``*`` and ``?`` as wildcards."""
-    if pattern == key:
-        return True
-
-    expression = "".join(
-        ".*" if char == "*" else "." if char == "?" else re.escape(char) for char in pattern
-    )
-    return re.fullmatch(expression, key) is not None
 
 
 def _default_reservoir_factory(

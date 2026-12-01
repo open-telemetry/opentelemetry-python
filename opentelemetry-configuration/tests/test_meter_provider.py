@@ -984,7 +984,7 @@ class TestCreateViews(unittest.TestCase):
                     }
                 )
             )
-    
+
             self.assertEqual(
                 view._attribute_keys,
                 frozenset({"region"}),
