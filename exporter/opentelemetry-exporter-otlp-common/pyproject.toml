@@ -26,12 +26,12 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-  "opentelemetry-sdk ~= 1.45.2",
+  "opentelemetry-sdk ~= 1.45.3",
 ]
 
 [project.optional-dependencies]
 http = [
-  "opentelemetry-exporter-http-transport == 0.66b2",
+  "opentelemetry-exporter-http-transport == 0.66b3",
 ]
 
 [project.urls]
