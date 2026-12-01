@@ -9,7 +9,7 @@ from opentelemetry.sdk.trace import Tracer, TracerProvider
 
 
 class TestSdkImplementationsNotWrapped(unittest.TestCase):
-    """The SDK's API implementations accept ``**_kwargs`` and so skip the compat wrapper."""
+    """The SDK's API implementations accept ``**_kwargs`` and so should not be wrapped by the `SignatureCompatABC` wrapper."""
 
     def test_not_wrapped(self) -> None:
         cases: list[tuple[type, str]] = [
