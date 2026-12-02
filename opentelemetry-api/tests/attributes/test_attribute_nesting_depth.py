@@ -2,18 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import unittest
+from typing import Any
 
 from opentelemetry.attributes import BoundedAttributes, _clean_attribute_value
 
 
 def _cyclic_list():
-    value = [1, 2]
+    value: list[Any] = [1, 2]
     value.append(value)
     return value
 
 
 def _nested_list(depth):
-    value = "value"
+    value: Any = "value"
     for _ in range(depth):
         value = [value]
     return value
@@ -25,7 +26,7 @@ class TestAttributeNestingDepth(unittest.TestCase):
             self.assertIsNone(_clean_attribute_value(_cyclic_list(), None))
 
     def test_cyclic_mapping_is_replaced_with_none(self):
-        value = {"value": 1}
+        value: dict[str, Any] = {"value": 1}
         value["self"] = value
         with self.assertLogs("opentelemetry.attributes", level="WARNING"):
             self.assertIsNone(_clean_attribute_value(value, None))
@@ -33,7 +34,7 @@ class TestAttributeNestingDepth(unittest.TestCase):
     def test_twenty_nested_levels_are_preserved(self):
         cleaned = _clean_attribute_value(_nested_list(20), None)
         for _ in range(20):
-            self.assertIsInstance(cleaned, tuple)
+            assert isinstance(cleaned, tuple)
             cleaned = cleaned[0]
         self.assertEqual(cleaned, "value")
 
@@ -41,8 +42,15 @@ class TestAttributeNestingDepth(unittest.TestCase):
         with self.assertLogs("opentelemetry.attributes", level="WARNING"):
             self.assertIsNone(_clean_attribute_value(_nested_list(21), None))
 
+    def test_excessive_empty_nesting_is_replaced_with_none(self):
+        value: list[Any] = []
+        for _ in range(20):
+            value = [value]
+        with self.assertLogs("opentelemetry.attributes", level="WARNING"):
+            self.assertIsNone(_clean_attribute_value(value, None))
+
     def test_branching_cycle_is_rejected_without_exponential_traversal(self):
-        value = {}
+        value: dict[str, Any] = {}
         value["left"] = value
         value["right"] = value
         with self.assertLogs("opentelemetry.attributes", level="WARNING"):

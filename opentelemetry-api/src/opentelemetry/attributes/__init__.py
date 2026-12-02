@@ -33,18 +33,18 @@ def _is_non_custom_str(key: Any) -> bool:
     return type(key).__str__ is not object.__str__ or type(key).__repr__ is not object.__repr__
 
 
-@overload
-def _clean_attribute_value(
-    value: Mapping[str, types.AnyValue],
+def _clean_attribute_scalar(
+    value: str | bytes | bytearray,
     max_value_length: int | None,
-) -> Mapping[str, types.AnyValue]: ...
-
-
-@overload
-def _clean_attribute_value(
-    value: types.AnyValue,
-    max_value_length: int | None,
-) -> types.AnyValue: ...
+) -> str | bytes:
+    if max_value_length is not None and len(value) > max_value_length:
+        _logger.warning(
+            "%s attribute value exceeds max length of %d, truncating.",
+            "Byte array" if isinstance(value, (bytes, bytearray)) else "String",
+            max_value_length,
+        )
+        value = value[:max_value_length]
+    return bytes(value) if isinstance(value, bytearray) else value
 
 
 def _clean_attribute_value(
@@ -61,8 +61,12 @@ def _clean_attribute_value(
     Returns:
         The recursively cleaned AnyValue.
     """
+    if isinstance(value, (NoneType, bool, int, float)):
+        return value
+    if isinstance(value, (str, bytes, bytearray)):
+        return _clean_attribute_scalar(value, max_value_length)
     try:
-        return _clean_attribute_value_impl(value, max_value_length, 0, set())
+        return _clean_attribute_value_impl(value, max_value_length, 0, None)
     except _CyclicAttributeValueError:
         _logger.warning("Cyclic attribute value detected. Replacing value with None.")
         return None
@@ -78,22 +82,17 @@ def _clean_attribute_value_impl(
     value: types.AnyValue,
     max_value_length: int | None,
     depth: int,
-    ancestors: set[int],
+    ancestors: set[int] | None,
 ) -> types.AnyValue:
-    if depth > _MAX_NESTING_DEPTH:
-        raise _AttributeValueTooDeepError
     if isinstance(value, (NoneType, bool, int, float)):
         return value
     if isinstance(value, (str, bytes, bytearray)):
-        if max_value_length is not None and len(value) > max_value_length:
-            _logger.warning(
-                "%s attribute value exceeds max length of %d, truncating.",
-                "Byte array" if isinstance(value, (bytes, bytearray)) else "String",
-                max_value_length,
-            )
-            value = value[:max_value_length]
-        return bytes(value) if isinstance(value, bytearray) else value
+        return _clean_attribute_scalar(value, max_value_length)
     if isinstance(value, (Sequence, Mapping)):
+        if depth >= _MAX_NESTING_DEPTH:
+            raise _AttributeValueTooDeepError
+        if ancestors is None:
+            ancestors = set()
         value_id = id(value)
         if value_id in ancestors:
             raise _CyclicAttributeValueError
