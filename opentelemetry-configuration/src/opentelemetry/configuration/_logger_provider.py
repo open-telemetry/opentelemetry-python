@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import logging
 
-from opentelemetry._logs import set_logger_provider
 from opentelemetry.configuration._common import (
     _grpc_credentials_from_tls,
     _grpc_insecure_from_tls,
@@ -16,7 +15,7 @@ from opentelemetry.configuration._common import (
     _resolve_otlp_grpc_endpoint,
     _resolve_otlp_http_endpoint,
     _scope_name_matches_glob,
-    _validate_mtls_pair,
+    _validate_http_tls,
     _warn_unsupported_attribute_value_depth_limit,
     _warn_unsupported_otlp_size_limits,
     load_entry_point,
@@ -62,6 +61,7 @@ from opentelemetry.configuration.models import (
 from opentelemetry.configuration.models import (
     SimpleLogRecordProcessor as SimpleLogRecordProcessorConfig,
 )
+from opentelemetry.logs import set_logger_provider
 from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs._internal import (
     LogRecordLimits,
@@ -96,9 +96,8 @@ def _create_otlp_http_log_exporter(
     config: OtlpHttpExporterConfig,
 ) -> LogRecordExporter:
     """Create an OTLP HTTP log exporter from config."""
+    _validate_http_tls(config.tls, "otlp_http")
     tls = config.tls
-    if tls is not None:
-        _validate_mtls_pair(tls.key_file, tls.cert_file, "otlp_http")
     headers = _parse_headers(config.headers, config.headers_list)
     timeout = _resolve_export_timeout(config.timeout)
 
