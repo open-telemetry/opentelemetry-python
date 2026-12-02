@@ -12,7 +12,8 @@ from logging import getLogger
 from os import environ
 from threading import Lock
 from time import time_ns
-from typing import TYPE_CHECKING
+
+from typing_extensions import Never
 
 # This kind of import is needed to avoid Sphinx errors.
 import opentelemetry.sdk.metrics
@@ -72,11 +73,6 @@ from opentelemetry.util.types import (
     Attributes,
 )
 
-if TYPE_CHECKING:
-    from typing_extensions import Unpack
-
-    from opentelemetry.util.types import _NoExtraKwargs
-
 _logger = getLogger(__name__)
 
 
@@ -135,7 +131,7 @@ class Meter(APIMeter):
         description="",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> APICounter:
         advisory = _instrument_advisory(_attributes_advisory)
 
@@ -173,7 +169,7 @@ class Meter(APIMeter):
         description="",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> APIUpDownCounter:
         advisory = _instrument_advisory(_attributes_advisory)
 
@@ -212,7 +208,7 @@ class Meter(APIMeter):
         description="",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> APIObservableCounter:
         advisory = _instrument_advisory(_attributes_advisory)
 
@@ -255,7 +251,7 @@ class Meter(APIMeter):
         *,
         explicit_bucket_boundaries_advisory: Sequence[float] | None = None,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> APIHistogram:
         advisory = _histogram_advisory(_attributes_advisory, explicit_bucket_boundaries_advisory)
 
@@ -299,7 +295,7 @@ class Meter(APIMeter):
         description="",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> APIGauge:
         advisory = _instrument_advisory(_attributes_advisory)
 
@@ -338,7 +334,7 @@ class Meter(APIMeter):
         description="",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> APIObservableGauge:
         advisory = _instrument_advisory(_attributes_advisory)
 
@@ -381,7 +377,7 @@ class Meter(APIMeter):
         description="",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> APIObservableUpDownCounter:
         advisory = _instrument_advisory(_attributes_advisory)
 
@@ -668,6 +664,7 @@ class MeterProvider(APIMeterProvider):
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
+        **_kwargs: Never,
     ) -> APIMeter:
         if self._disabled:
             return NoOpMeter(name, version=version, schema_url=schema_url)
