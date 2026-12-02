@@ -38,7 +38,9 @@ from dataclasses import dataclass
 from logging import getLogger
 from os import environ
 from threading import Lock
-from typing import TYPE_CHECKING, cast
+from typing import cast
+
+from typing_extensions import Never
 
 from opentelemetry.environment_variables import OTEL_PYTHON_METER_PROVIDER
 from opentelemetry.metrics._internal.instrument import (
@@ -76,11 +78,6 @@ from opentelemetry.util.types import (
     Attributes,
 )
 
-if TYPE_CHECKING:
-    from typing_extensions import Unpack
-
-    from opentelemetry.util.types import _NoExtraKwargs
-
 _logger = getLogger(__name__)
 
 
@@ -108,6 +105,7 @@ class MeterProvider(SignatureCompatABC):
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
+        **_kwargs: Never,
     ) -> Meter:
         """Returns a `Meter` for use by the given instrumentation library.
 
@@ -147,6 +145,7 @@ class NoOpMeterProvider(MeterProvider):
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
+        **_kwargs: Never,
     ) -> Meter:
         """Returns a NoOpMeter."""
         return NoOpMeter(name, version=version, schema_url=schema_url)
@@ -164,6 +163,7 @@ class _ProxyMeterProvider(MeterProvider):
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
+        **_kwargs: Never,
     ) -> Meter:
         with self._lock:
             if self._real_meter_provider is not None:
@@ -298,6 +298,7 @@ class Meter(SignatureCompatABC):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
+        **_kwargs: Never,
     ) -> Counter:
         """Creates a `Counter` instrument
 
@@ -316,6 +317,7 @@ class Meter(SignatureCompatABC):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
+        **_kwargs: Never,
     ) -> UpDownCounter:
         """Creates an `UpDownCounter` instrument
 
@@ -335,6 +337,7 @@ class Meter(SignatureCompatABC):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
+        **_kwargs: Never,
     ) -> ObservableCounter:
         """Creates an `ObservableCounter` instrument
 
@@ -481,6 +484,7 @@ class Meter(SignatureCompatABC):
         *,
         explicit_bucket_boundaries_advisory: Sequence[float] | None = None,
         _attributes_advisory: Sequence[str] | None = None,
+        **_kwargs: Never,
     ) -> Histogram:
         """Creates a :class:`~opentelemetry.metrics.Histogram` instrument
 
@@ -498,6 +502,7 @@ class Meter(SignatureCompatABC):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
+        **_kwargs: Never,
     ) -> Gauge:  # pyright: ignore[reportReturnType]
         """Creates a ``Gauge`` instrument
 
@@ -518,6 +523,7 @@ class Meter(SignatureCompatABC):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
+        **_kwargs: Never,
     ) -> ObservableGauge:
         """Creates an `ObservableGauge` instrument
 
@@ -540,6 +546,7 @@ class Meter(SignatureCompatABC):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
+        **_kwargs: Never,
     ) -> ObservableUpDownCounter:
         """Creates an `ObservableUpDownCounter` instrument
 
@@ -588,7 +595,7 @@ class _ProxyMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> Counter:
         with self._lock:
             if self._real_meter:
@@ -609,7 +616,7 @@ class _ProxyMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> UpDownCounter:
         with self._lock:
             if self._real_meter:
@@ -631,7 +638,7 @@ class _ProxyMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> ObservableCounter:
         with self._lock:
             if self._real_meter:
@@ -656,7 +663,7 @@ class _ProxyMeter(Meter):
         *,
         explicit_bucket_boundaries_advisory: Sequence[float] | None = None,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> Histogram:
         with self._lock:
             if self._real_meter:
@@ -682,7 +689,7 @@ class _ProxyMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> Gauge:
         with self._lock:
             if self._real_meter:
@@ -704,7 +711,7 @@ class _ProxyMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> ObservableGauge:
         with self._lock:
             if self._real_meter:
@@ -729,7 +736,7 @@ class _ProxyMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> ObservableUpDownCounter:
         with self._lock:
             if self._real_meter:
@@ -760,7 +767,7 @@ class NoOpMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> Counter:
         """Returns a no-op Counter."""
         status = self._register_instrument(
@@ -788,7 +795,7 @@ class NoOpMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> Gauge:
         """Returns a no-op Gauge."""
         status = self._register_instrument(
@@ -815,7 +822,7 @@ class NoOpMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> UpDownCounter:
         """Returns a no-op UpDownCounter."""
         status = self._register_instrument(
@@ -843,7 +850,7 @@ class NoOpMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> ObservableCounter:
         """Returns a no-op ObservableCounter."""
         status = self._register_instrument(
@@ -876,7 +883,7 @@ class NoOpMeter(Meter):
         *,
         explicit_bucket_boundaries_advisory: Sequence[float] | None = None,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> Histogram:
         """Returns a no-op Histogram."""
         status = self._register_instrument(
@@ -909,7 +916,7 @@ class NoOpMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> ObservableGauge:
         """Returns a no-op ObservableGauge."""
         status = self._register_instrument(
@@ -942,7 +949,7 @@ class NoOpMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        **_kwargs: Never,
     ) -> ObservableUpDownCounter:
         """Returns a no-op ObservableUpDownCounter."""
         status = self._register_instrument(
