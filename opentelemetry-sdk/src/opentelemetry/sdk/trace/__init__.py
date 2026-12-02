@@ -29,7 +29,7 @@ from typing import (
 )
 from warnings import filterwarnings
 
-from typing_extensions import deprecated
+from typing_extensions import Never, deprecated
 
 from opentelemetry import context as context_api
 from opentelemetry import metrics as metrics_api
@@ -553,7 +553,7 @@ class ReadableSpan:
         return self._status
 
     @property
-    def attributes(self) -> types.Attributes:
+    def attributes(self) -> Mapping[str, types.AnyValue]:
         return MappingProxyType(self._attributes or {})
 
     @property
@@ -1230,6 +1230,7 @@ class Tracer(trace_api.Tracer):
         end_on_exit: bool = True,
         *,
         _type: str | None = None,
+        **_kwargs: Never,
     ) -> Iterator[trace_api.Span]:
         span = self.start_span(
             name=name,
@@ -1262,6 +1263,7 @@ class Tracer(trace_api.Tracer):
         set_status_on_exception: bool = True,
         *,
         _type: str | None = None,
+        **_kwargs: Never,
     ) -> trace_api.Span:
         # Spec: validate before ShouldSample; empty is the same as unset.
         _type = _checked_span_type(_type) if _type else None
@@ -1315,6 +1317,11 @@ class Tracer(trace_api.Tracer):
 
         # Only record if is_recording() is true
         if sampling_result.decision.is_recording():
+            span_attributes = attributes
+            if not span_attributes:
+                span_attributes = sampling_result.attributes
+            elif sampling_result.attributes:
+                span_attributes = {**span_attributes, **sampling_result.attributes}
             # pylint:disable=protected-access
             span = _Span(
                 name=name,
@@ -1322,7 +1329,7 @@ class Tracer(trace_api.Tracer):
                 parent=parent_span_context,
                 sampler=self.sampler,
                 resource=self.resource,
-                attributes=sampling_result.attributes,
+                attributes=span_attributes,
                 span_processor=self.span_processor,
                 kind=kind,
                 _type=_type,
@@ -1458,6 +1465,7 @@ class TracerProvider(trace_api.TracerProvider):
         instrumenting_library_version: str | None = None,
         schema_url: str | None = None,
         attributes: types.Attributes = None,
+        **_kwargs: Never,
     ) -> "trace_api.Tracer":
         if self._disabled:
             return NoOpTracer()

@@ -27,20 +27,20 @@ from typing import (  # noqa
 )
 from weakref import WeakMethod, WeakSet
 
-from typing_extensions import deprecated
+from typing_extensions import Never, deprecated
 
-from opentelemetry._logs import Logger as APILogger
-from opentelemetry._logs import LoggerProvider as APILoggerProvider
-from opentelemetry._logs import (
+from opentelemetry.attributes import BoundedAttributes
+from opentelemetry.context import get_current
+from opentelemetry.context.context import Context
+from opentelemetry.logs import Logger as APILogger
+from opentelemetry.logs import LoggerProvider as APILoggerProvider
+from opentelemetry.logs import (
     LogRecord,
     NoOpLogger,
     SeverityNumber,
     get_logger,
     get_logger_provider,
 )
-from opentelemetry.attributes import BoundedAttributes
-from opentelemetry.context import get_current
-from opentelemetry.context.context import Context
 from opentelemetry.metrics import MeterProvider, get_meter_provider
 from opentelemetry.sdk._logs._internal._exceptions import (
     _copy_log_record_with_exception,
@@ -263,6 +263,9 @@ class ReadableLogRecord:
                 ),
                 "trace_flags": self.log_record.trace_flags,
                 "resource": json.loads(self.resource.to_json()),
+                "instrumentation_scope": json.loads(self.instrumentation_scope.to_json())
+                if self.instrumentation_scope is not None
+                else None,
                 "event_name": self.log_record.event_name if self.log_record.event_name else "",
             },
             indent=indent,
@@ -500,6 +503,7 @@ class ConcurrentMultiLogRecordProcessor(LogRecordProcessor):
         self._log_record_processors = ()  # type: tuple[LogRecordProcessor, ...]
         self._lock = threading.Lock()
         self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
+        self._shutdown = False
 
     def add_log_record_processor(self, log_record_processor: LogRecordProcessor) -> None:
         with self._lock:
@@ -511,10 +515,10 @@ class ConcurrentMultiLogRecordProcessor(LogRecordProcessor):
         *args: Any,
         **kwargs: Any,
     ):
-        futures = []
-        for lp in self._log_record_processors:
-            future = self._executor.submit(func(lp), *args, **kwargs)
-            futures.append(future)
+        with self._lock:
+            if self._shutdown:
+                return
+            futures = [self._executor.submit(func(lp), *args, **kwargs) for lp in self._log_record_processors]
         for future in futures:
             future.result()
 
@@ -529,6 +533,8 @@ class ConcurrentMultiLogRecordProcessor(LogRecordProcessor):
         severity_number: SeverityNumber | None = None,
         event_name: str | None = None,
     ) -> bool:
+        if self._shutdown:
+            return False
         for lp in self._log_record_processors:
             if lp.enabled(
                 context=context,
@@ -540,7 +546,16 @@ class ConcurrentMultiLogRecordProcessor(LogRecordProcessor):
         return False
 
     def shutdown(self) -> None:
-        self._submit_and_wait(lambda lp: lp.shutdown)
+        with self._lock:
+            if self._shutdown:
+                return
+            self._shutdown = True
+            futures = [self._executor.submit(lp.shutdown) for lp in self._log_record_processors]
+        try:
+            for future in futures:
+                future.result()
+        finally:
+            self._executor.shutdown()
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         """Force flush the log processors in parallel.
@@ -553,10 +568,10 @@ class ConcurrentMultiLogRecordProcessor(LogRecordProcessor):
             True if all the log processors flushes the logs within timeout,
             False otherwise.
         """
-        futures = []
-        for lp in self._log_record_processors:
-            future = self._executor.submit(lp.force_flush, timeout_millis)
-            futures.append(future)
+        with self._lock:
+            if self._shutdown:
+                return False
+            futures = [self._executor.submit(lp.force_flush, timeout_millis) for lp in self._log_record_processors]
 
         done_futures, not_done_futures = concurrent.futures.wait(futures, timeout_millis / 1e3)
 
@@ -770,6 +785,7 @@ class Logger(APILogger):
         context: Context | None = None,
         severity_number: SeverityNumber | None = None,
         event_name: str | None = None,
+        **_kwargs: Never,
     ) -> bool:
         if not self._logger_config.is_enabled:
             return False
@@ -804,7 +820,7 @@ class Logger(APILogger):
     def resource(self):
         return self._resource
 
-    # pylint: disable=arguments-differ
+    # pylint: disable=arguments-differ,too-many-locals
     def emit(
         self,
         record: LogRecord | None = None,
@@ -818,6 +834,7 @@ class Logger(APILogger):
         attributes: Attributes = None,
         event_name: str | None = None,
         exception: BaseException | None = None,
+        **_kwargs: Never,
     ) -> None:
         """Emits the :class:`ReadWriteLogRecord` by setting instrumentation scope
         and forwarding to the processor.
@@ -993,9 +1010,11 @@ class LoggerProvider(APILoggerProvider):
     def get_logger(
         self,
         name: str,
+        *,
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
+        **_kwargs: Never,
     ) -> APILogger:
         if self._disabled:
             return NoOpLogger(
