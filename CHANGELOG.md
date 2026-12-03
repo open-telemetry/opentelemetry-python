@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- changelog start -->
 
+## Version 1.45.3/0.66b3 (2026-12-01)
+
 ## Version 1.45.2/0.66b2 (2026-10-29)
 
 ### Added

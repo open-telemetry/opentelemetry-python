@@ -25,6 +25,8 @@ from typing import (  # noqa
 )
 from weakref import WeakMethod, WeakSet
 
+from typing_extensions import Never
+
 from opentelemetry.attributes import BoundedAttributes
 from opentelemetry.context import get_current
 from opentelemetry.context.context import Context
@@ -604,6 +606,7 @@ class Logger(APILogger):
         context: Context | None = None,
         severity_number: SeverityNumber | None = None,
         event_name: str | None = None,
+        **_kwargs: Never,
     ) -> bool:
         if not self._logger_config.is_enabled:
             return False
@@ -638,7 +641,7 @@ class Logger(APILogger):
     def resource(self):
         return self._resource
 
-    # pylint: disable=arguments-differ
+    # pylint: disable=arguments-differ,too-many-locals
     def emit(
         self,
         record: LogRecord | None = None,
@@ -652,6 +655,7 @@ class Logger(APILogger):
         attributes: Attributes = None,
         event_name: str | None = None,
         exception: BaseException | None = None,
+        **_kwargs: Never,
     ) -> None:
         """Emits the :class:`ReadWriteLogRecord` by setting instrumentation scope
         and forwarding to the processor.
@@ -831,6 +835,7 @@ class LoggerProvider(APILoggerProvider):
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
+        **_kwargs: Never,
     ) -> APILogger:
         if self._disabled:
             return NoOpLogger(

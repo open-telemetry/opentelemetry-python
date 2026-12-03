@@ -34,7 +34,7 @@ from opentelemetry.logs._internal import (
     set_logger_provider,
 )
 
-for obj in [
+for _obj in [
     LogRecord,
     Logger,
     LoggerProvider,
@@ -45,7 +45,7 @@ for obj in [
     get_logger_provider,
     set_logger_provider,
 ]:
-    obj.__module__ = __name__
+    _obj.__module__ = __name__
 
 __all__ = [
     "LogRecord",
