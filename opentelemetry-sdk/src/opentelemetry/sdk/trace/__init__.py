@@ -28,7 +28,7 @@ from typing import (
 )
 from warnings import filterwarnings
 
-from typing_extensions import deprecated
+from typing_extensions import Never, deprecated
 
 from opentelemetry import context as context_api
 from opentelemetry import metrics as metrics_api
@@ -178,7 +178,10 @@ class SynchronousMultiSpanProcessor(SpanProcessor):
         parent_context: context_api.Context | None = None,
     ) -> None:
         for sp in self._span_processors:
-            sp.on_start(span, parent_context=parent_context)
+            try:
+                sp.on_start(span, parent_context=parent_context)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while calling SpanProcessor.on_start.")
 
     def _on_ending(self, span: "Span") -> None:
         for sp in self._span_processors:
@@ -190,12 +193,18 @@ class SynchronousMultiSpanProcessor(SpanProcessor):
 
     def on_end(self, span: "ReadableSpan") -> None:
         for sp in self._span_processors:
-            sp.on_end(span)
+            try:
+                sp.on_end(span)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while calling SpanProcessor.on_end.")
 
     def shutdown(self) -> None:
         """Sequentially shuts down all underlying span processors."""
         for sp in self._span_processors:
-            sp.shutdown()
+            try:
+                sp.shutdown()
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while calling SpanProcessor.shutdown.")
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         """Sequentially calls force_flush on all underlying
@@ -218,7 +227,11 @@ class SynchronousMultiSpanProcessor(SpanProcessor):
             if current_time_ns >= deadline_ns:
                 return False
 
-            if sp.force_flush((deadline_ns - current_time_ns) // 1000000) is False:
+            try:
+                if sp.force_flush((deadline_ns - current_time_ns) // 1000000) is False:
+                    all_flushed = False
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while calling SpanProcessor.force_flush.")
                 all_flushed = False
 
         return all_flushed
@@ -275,10 +288,16 @@ class ConcurrentMultiSpanProcessor(SpanProcessor):
     ):
         futures = []
         for sp in self._span_processors:
-            future = self._executor.submit(func(sp), *args, **kwargs)
-            futures.append(future)
+            try:
+                future = self._executor.submit(func(sp), *args, **kwargs)
+                futures.append(future)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while submitting task to SpanProcessor executor.")
         for future in futures:
-            future.result()
+            try:
+                future.result()
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while executing SpanProcessor task.")
 
     def on_start(
         self,
@@ -316,21 +335,30 @@ class ConcurrentMultiSpanProcessor(SpanProcessor):
             True if all span processors flushed their spans within the given
             timeout, False otherwise.
         """
+        all_flushed = True
         futures = []
         for sp in self._span_processors:
-            future = self._executor.submit(sp.force_flush, timeout_millis)
-            futures.append(future)
+            try:
+                future = self._executor.submit(sp.force_flush, timeout_millis)
+                futures.append(future)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while submitting task to SpanProcessor executor.")
+                all_flushed = False
 
         timeout_sec = timeout_millis / 1e3
         done_futures, not_done_futures = concurrent.futures.wait(futures, timeout_sec)
         if not_done_futures:
-            return False
+            all_flushed = False
 
         for future in done_futures:
-            if future.result() is False:
-                return False
+            try:
+                if future.result() is False:
+                    all_flushed = False
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while executing SpanProcessor force_flush.")
+                all_flushed = False
 
-        return True
+        return all_flushed
 
 
 class EventBase(abc.ABC):
@@ -497,7 +525,7 @@ class ReadableSpan:
         return self._status
 
     @property
-    def attributes(self) -> types.Attributes:
+    def attributes(self) -> Mapping[str, types.AnyValue]:
         return MappingProxyType(self._attributes or {})
 
     @property
@@ -1169,6 +1197,7 @@ class Tracer(trace_api.Tracer):
         record_exception: bool = True,
         set_status_on_exception: bool = True,
         end_on_exit: bool = True,
+        **_kwargs: Never,
     ) -> Iterator[trace_api.Span]:
         span = self.start_span(
             name=name,
@@ -1198,6 +1227,7 @@ class Tracer(trace_api.Tracer):
         start_time: int | None = None,
         record_exception: bool = True,
         set_status_on_exception: bool = True,
+        **_kwargs: Never,
     ) -> trace_api.Span:
         links = links or ()
         parent_span_context = trace_api.get_current_span(context).get_span_context()
@@ -1249,6 +1279,11 @@ class Tracer(trace_api.Tracer):
 
         # Only record if is_recording() is true
         if sampling_result.decision.is_recording():
+            span_attributes = attributes
+            if not span_attributes:
+                span_attributes = sampling_result.attributes
+            elif sampling_result.attributes:
+                span_attributes = {**span_attributes, **sampling_result.attributes}
             # pylint:disable=protected-access
             span = _Span(
                 name=name,
@@ -1256,7 +1291,7 @@ class Tracer(trace_api.Tracer):
                 parent=parent_span_context,
                 sampler=self.sampler,
                 resource=self.resource,
-                attributes=sampling_result.attributes,
+                attributes=span_attributes,
                 span_processor=self.span_processor,
                 kind=kind,
                 links=links,
@@ -1391,6 +1426,7 @@ class TracerProvider(trace_api.TracerProvider):
         instrumenting_library_version: str | None = None,
         schema_url: str | None = None,
         attributes: types.Attributes = None,
+        **_kwargs: Never,
     ) -> "trace_api.Tracer":
         if self._disabled:
             return NoOpTracer()

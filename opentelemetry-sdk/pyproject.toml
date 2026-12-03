@@ -23,6 +23,7 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Typing :: Typed",
 ]
 dependencies = [
@@ -55,10 +56,10 @@ traceidratio = "opentelemetry.sdk.trace.sampling:TraceIdRatioBased"
 parentbased_traceidratio = "opentelemetry.sdk.trace.sampling:ParentBasedTraceIdRatio"
 
 [project.entry-points.opentelemetry_logger_provider]
-sdk_logger_provider = "opentelemetry.sdk._logs:LoggerProvider"
+sdk_logger_provider = "opentelemetry.sdk.logs:LoggerProvider"
 
 [project.entry-points.opentelemetry_logs_exporter]
-console = "opentelemetry.sdk._logs.export:ConsoleLogRecordExporter"
+console = "opentelemetry.sdk.logs.export:ConsoleLogRecordExporter"
 
 [project.entry-points.opentelemetry_meter_provider]
 sdk_meter_provider = "opentelemetry.sdk.metrics:MeterProvider"
