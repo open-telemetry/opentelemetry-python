@@ -13,7 +13,7 @@ from opentelemetry.sdk.logs._internal import (
     SynchronousMultiLogRecordProcessor,
 )
 
-for obj in [
+for _obj in [
     ConcurrentMultiLogRecordProcessor,
     LogRecordDroppedAttributesWarning,
     LogRecordLimits,
@@ -24,7 +24,7 @@ for obj in [
     ReadableLogRecord,
     SynchronousMultiLogRecordProcessor,
 ]:
-    obj.__module__ = __name__
+    _obj.__module__ = __name__
 
 __all__ = [
     "ConcurrentMultiLogRecordProcessor",

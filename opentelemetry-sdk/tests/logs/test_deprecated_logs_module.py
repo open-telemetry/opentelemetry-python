@@ -83,11 +83,15 @@ class TestDeprecatedLogsModule(unittest.TestCase):
                 self.assertIs(getattr(deprecated, name), getattr(opentelemetry.sdk.logs, name))
 
     def test_public_symbols_use_public_module(self) -> None:
-        for name in opentelemetry.sdk.logs.__all__:
-            with self.subTest(name=name):
-                symbol = getattr(opentelemetry.sdk.logs, name)
-                self.assertEqual(symbol.__module__, "opentelemetry.sdk.logs")
-                self.assertIs(pickle.loads(pickle.dumps(symbol)), symbol)
+        for module in (opentelemetry.sdk.logs, opentelemetry.sdk.logs.export):
+            for name in module.__all__:
+                with self.subTest(module=module.__name__, name=name):
+                    symbol = getattr(module, name)
+                    self.assertEqual(symbol.__module__, module.__name__)
+                    self.assertIs(pickle.loads(pickle.dumps(symbol)), symbol)
+
+        result = opentelemetry.sdk.logs.export.LogRecordExportResult.SUCCESS
+        self.assertIs(pickle.loads(pickle.dumps(result)), result)
 
     def test_export_reexports_are_identical(self) -> None:
         with self.assertWarns(DeprecationWarning):
