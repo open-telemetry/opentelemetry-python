@@ -253,11 +253,11 @@ class BatchLogRecordProcessor(LogRecordProcessor):
     def __init__(
         self,
         exporter: LogRecordExporter,
+        *,
         schedule_delay_millis: float | None = None,
         max_export_batch_size: int | None = None,
         export_timeout_millis: float | None = None,
         max_queue_size: int | None = None,
-        *,
         meter_provider: MeterProvider | None = None,
     ):
         if max_queue_size is None:

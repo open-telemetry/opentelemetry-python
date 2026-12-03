@@ -141,6 +141,7 @@ class LogRecordLimits:
 
     def __init__(
         self,
+        *,
         max_attributes: int | None = None,
         max_attribute_length: int | None = None,
         max_log_record_attributes: int | None = None,
@@ -774,11 +775,11 @@ class LoggerProvider(APILoggerProvider):
     def __init__(
         self,
         resource: Resource | None = None,
+        *,
         shutdown_on_exit: bool = True,
         multi_log_record_processor: SynchronousMultiLogRecordProcessor
         | ConcurrentMultiLogRecordProcessor
         | None = None,
-        *,
         meter_provider: MeterProvider | None = None,
         log_record_limits: LogRecordLimits | None = None,
         _logger_configurator: _LoggerConfiguratorT | None = None,
