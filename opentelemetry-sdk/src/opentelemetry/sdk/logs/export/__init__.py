@@ -14,6 +14,16 @@ from opentelemetry.sdk.logs._internal.export.in_memory_log_exporter import (
     InMemoryLogRecordExporter,
 )
 
+for _obj in [
+    BatchLogRecordProcessor,
+    ConsoleLogRecordExporter,
+    InMemoryLogRecordExporter,
+    LogRecordExporter,
+    LogRecordExportResult,
+    SimpleLogRecordProcessor,
+]:
+    _obj.__module__ = __name__
+
 __all__ = [
     "BatchLogRecordProcessor",
     "ConsoleLogRecordExporter",
