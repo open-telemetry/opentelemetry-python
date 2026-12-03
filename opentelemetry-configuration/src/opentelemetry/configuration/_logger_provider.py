@@ -62,13 +62,12 @@ from opentelemetry.configuration.models import (
     SimpleLogRecordProcessor as SimpleLogRecordProcessorConfig,
 )
 from opentelemetry.logs import set_logger_provider
-from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs import LoggerProvider, LogRecordLimits
 from opentelemetry.sdk.logs._internal import (
-    LogRecordLimits,
     _LoggerConfig,
     _RuleBasedLoggerConfigurator,
 )
-from opentelemetry.sdk.logs._internal.export import (
+from opentelemetry.sdk.logs.export import (
     BatchLogRecordProcessor,
     ConsoleLogRecordExporter,
     LogRecordExporter,

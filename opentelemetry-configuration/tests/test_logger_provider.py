@@ -75,7 +75,7 @@ from opentelemetry.configuration.models import (
 )
 from opentelemetry.logs import get_logger_provider
 from opentelemetry.sdk.logs import LoggerProvider
-from opentelemetry.sdk.logs._internal.export import (
+from opentelemetry.sdk.logs.export import (
     BatchLogRecordProcessor,
     ConsoleLogRecordExporter,
     SimpleLogRecordProcessor,

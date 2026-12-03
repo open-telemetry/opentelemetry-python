@@ -10,9 +10,7 @@ from opentelemetry.exporter.otlp.common.http import (
     Compression,
     _OTLPHTTPClient,
 )
-from opentelemetry.exporter.otlp.json.common._internal.log_encoder import (
-    encode_logs,
-)
+from opentelemetry.exporter.otlp.json.common.log_encoder import encode_logs
 from opentelemetry.exporter.otlp.json.http._internal import (
     _build_transport,
     _resolve_compression,
