@@ -568,6 +568,26 @@ class TestOTLPExporterMixin(TestCase):
             (),
         )
 
+    def test_otlp_headers_normalized_to_lowercase(self):
+        # pylint: disable=protected-access
+        exporter_from_dict = OTLPSpanExporterForTesting(
+            insecure=True,
+            headers={"Authorization": "Bearer token", "X-Custom-Header": "val"},
+        )
+        self.assertEqual(
+            exporter_from_dict._headers,
+            (("authorization", "Bearer token"), ("x-custom-header", "val")),
+        )
+
+        exporter_from_seq = OTLPSpanExporterForTesting(
+            insecure=True,
+            headers=(("Authorization", "Bearer token"), ("X-Custom-Header", "val")),
+        )
+        self.assertEqual(
+            exporter_from_seq._headers,
+            (("authorization", "Bearer token"), ("x-custom-header", "val")),
+        )
+
     @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
     def test_permanent_failure(self):
         exporter = OTLPSpanExporterForTesting(insecure=True, meter_provider=self.meter_provider)

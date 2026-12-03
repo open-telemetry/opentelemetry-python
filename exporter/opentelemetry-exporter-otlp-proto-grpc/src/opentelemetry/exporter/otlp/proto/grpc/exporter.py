@@ -315,7 +315,11 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
             temp_headers = parse_env_headers(self._headers, liberal=True)
             self._headers = tuple(temp_headers.items())
         elif isinstance(self._headers, dict):
-            self._headers = tuple(self._headers.items())
+            self._headers = tuple(
+                (k.lower(), v) for k, v in self._headers.items()
+            )
+        elif self._headers is not None:
+            self._headers = tuple((k.lower(), v) for k, v in self._headers)
         if self._headers is None:
             self._headers = tuple()
 
