@@ -35,7 +35,7 @@ class AnotherLogRecordProcessor(LogRecordProcessor):
             )
         )
 
-    def shutdown(self):
+    def shutdown(self, timeout_millis: float = 30_000, **kwargs):
         self._closed = True
         self._exporter.shutdown()
 
@@ -98,6 +98,24 @@ class TestLogRecordProcessor(unittest.TestCase):
         self.assertEqual(logs_list_1, expected_list_1)
         self.assertEqual(logs_list_2, expected_list_2)
 
+    def test_logger_provider_shutdown_forwards_timeout(self):
+        multi_log_record_processor = Mock(spec=SynchronousMultiLogRecordProcessor)
+        provider = LoggerProvider(
+            shutdown_on_exit=False,
+            multi_log_record_processor=multi_log_record_processor,
+        )
+        provider.shutdown(timeout_millis=1234)
+        multi_log_record_processor.shutdown.assert_called_once_with(timeout_millis=1234)
+
+    def test_logger_provider_shutdown_default_timeout(self):
+        multi_log_record_processor = Mock(spec=SynchronousMultiLogRecordProcessor)
+        provider = LoggerProvider(
+            shutdown_on_exit=False,
+            multi_log_record_processor=multi_log_record_processor,
+        )
+        provider.shutdown()
+        multi_log_record_processor.shutdown.assert_called_once_with(timeout_millis=30_000)
+
 
 class MultiLogRecordProcessorTestBase(ABC):
     @abstractmethod
@@ -132,7 +150,22 @@ class MultiLogRecordProcessorTestBase(ABC):
             multi_log_record_processor.add_log_record_processor(mock)
         multi_log_record_processor.shutdown()
         for mock in mocks:
-            mock.shutdown.assert_called_once_with()
+            mock.shutdown.assert_called_once()
+            timeout_millis = mock.shutdown.call_args.kwargs["timeout_millis"]
+            self.assertGreater(timeout_millis, 0)
+            self.assertLessEqual(timeout_millis, 30_000)
+
+    def test_on_shutdown_with_timeout(self):
+        multi_log_record_processor = self._get_multi_log_record_processor()
+        mocks = [Mock(spec=LogRecordProcessor) for _ in range(5)]
+        for mock in mocks:
+            multi_log_record_processor.add_log_record_processor(mock)
+        multi_log_record_processor.shutdown(timeout_millis=1000)
+        for mock in mocks:
+            mock.shutdown.assert_called_once()
+            timeout_millis = mock.shutdown.call_args.kwargs["timeout_millis"]
+            self.assertGreater(timeout_millis, 0)
+            self.assertLessEqual(timeout_millis, 1000)
 
     def test_on_force_flush(self):
         multi_log_record_processor = self._get_multi_log_record_processor()
@@ -166,6 +199,27 @@ class TestSynchronousMultiLogRecordProcessor(MultiLogRecordProcessorTestBase, un
         self.assertFalse(ret_value)
         self.assertEqual(mock_processor1.force_flush.call_count, 1)
         self.assertEqual(mock_processor2.force_flush.call_count, 0)
+
+    def test_shutdown_delayed(self):
+        multi_log_record_processor = SynchronousMultiLogRecordProcessor()
+
+        def delay(**_kwargs):
+            time.sleep(0.09)
+
+        mock_processor1 = Mock(spec=LogRecordProcessor)
+        mock_processor1.shutdown = Mock(side_effect=delay)
+        multi_log_record_processor.add_log_record_processor(mock_processor1)
+        mock_processor2 = Mock(spec=LogRecordProcessor)
+        multi_log_record_processor.add_log_record_processor(mock_processor2)
+
+        multi_log_record_processor.shutdown(timeout_millis=50)
+
+        timeout_millis_1 = mock_processor1.shutdown.call_args.kwargs["timeout_millis"]
+        self.assertGreater(timeout_millis_1, 0)
+        self.assertLessEqual(timeout_millis_1, 50)
+        # The deadline has passed, but the processor is still shut down so it
+        # can release its resources.
+        mock_processor2.shutdown.assert_called_once_with(timeout_millis=0)
 
     def test_force_flush_processor_returns_false(self):
         multi_log_record_processor = SynchronousMultiLogRecordProcessor()
@@ -290,3 +344,55 @@ class TestConcurrentMultiLogRecordProcessor(MultiLogRecordProcessorTestBase, uni
 
         with self.assertRaises(RuntimeError):
             multi_log_record_processor._executor.submit(lambda: None)
+
+    def test_shutdown_timeout(self):
+        multi_log_record_processor = ConcurrentMultiLogRecordProcessor()
+        wait_event = threading.Event()
+
+        def delay(**_kwargs):
+            wait_event.wait()
+
+        slow_processor = Mock(spec=LogRecordProcessor)
+        slow_processor.shutdown = Mock(side_effect=delay)
+        mocks = [slow_processor, Mock(spec=LogRecordProcessor)]
+        for mock_processor in mocks:
+            multi_log_record_processor.add_log_record_processor(mock_processor)
+
+        try:
+            start = time.monotonic()
+            multi_log_record_processor.shutdown(timeout_millis=50)
+            # Returns at the deadline without waiting on the slow processor.
+            self.assertLess(time.monotonic() - start, 5)
+            self.assertFalse(wait_event.is_set())
+        finally:
+            wait_event.set()
+
+        for mock in mocks:
+            mock.shutdown.assert_called_once()
+            timeout_millis = mock.shutdown.call_args.kwargs["timeout_millis"]
+            self.assertGreaterEqual(timeout_millis, 0)
+            self.assertLessEqual(timeout_millis, 50)
+        with self.assertRaises(RuntimeError):
+            multi_log_record_processor._executor.submit(lambda: None)
+
+    def test_shutdown_more_processors_than_workers(self):
+        multi_log_record_processor = ConcurrentMultiLogRecordProcessor(max_workers=1)
+        release_slow = threading.Event()
+        queued_done = threading.Event()
+
+        slow_processor = Mock(spec=LogRecordProcessor)
+        slow_processor.shutdown = Mock(side_effect=lambda **_kwargs: release_slow.wait())
+        queued_processor = Mock(spec=LogRecordProcessor)
+        queued_processor.shutdown = Mock(side_effect=lambda **_kwargs: queued_done.set())
+        multi_log_record_processor.add_log_record_processor(slow_processor)
+        multi_log_record_processor.add_log_record_processor(queued_processor)
+
+        try:
+            multi_log_record_processor.shutdown(timeout_millis=50)
+        finally:
+            release_slow.set()
+
+        # The queued processor only starts once the worker is free, after the
+        # deadline, so it is still shut down but with no time remaining.
+        self.assertTrue(queued_done.wait(5))
+        queued_processor.shutdown.assert_called_once_with(timeout_millis=0)

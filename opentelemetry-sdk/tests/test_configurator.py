@@ -246,7 +246,7 @@ class DummyOTLPLogExporter(LogRecordExporter):
     def export(self, batch):
         self.export_called = True
 
-    def shutdown(self):
+    def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
         pass
 
     def force_flush(self, timeout_millis: int = 10_000) -> bool:

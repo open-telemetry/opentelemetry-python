@@ -120,7 +120,7 @@ class OTLPLogExporter(LogRecordExporter):
         export_result = self._client.export(body)
         return LogRecordExportResult.SUCCESS if export_result.success else LogRecordExportResult.FAILURE
 
-    def shutdown(self) -> None:
+    def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
         if self._shutdown:
             _logger.warning("Exporter already shutdown, ignoring call")
             return
