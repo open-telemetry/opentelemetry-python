@@ -525,6 +525,7 @@ class NoOpTracer(Tracer):
             start_time=start_time,
             record_exception=record_exception,
             set_status_on_exception=set_status_on_exception,
+            _type=_type,
         )
         with use_span(
             span,
