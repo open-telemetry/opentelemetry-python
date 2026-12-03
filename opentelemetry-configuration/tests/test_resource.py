@@ -670,3 +670,63 @@ class TestPluginResourceDetector(unittest.TestCase):
 
         self.assertIn("no_such_detector", logs.output[0])
         self.assertEqual(resource.attributes[TELEMETRY_SDK_LANGUAGE], "python")
+
+    # pylint: disable=protected-access
+    def test_fork_refresh_reruns_only_process_dependent_plugins_in_order(self):
+        class ProcessDependentDetector:
+            calls = 0
+
+            # pylint: disable=no-self-use
+            def is_process_dependent(self):
+                return True
+
+            def detect(self):
+                type(self).calls += 1
+                pid = os.getpid()
+                attributes = {"plugin.conflict": f"dynamic-{pid}"}
+                if pid == 100:
+                    attributes["plugin.optional"] = "initial"
+                return Resource(attributes)
+
+        class StaticDetector:
+            calls = 0
+
+            # pylint: disable=no-self-use
+            def is_process_dependent(self):
+                return False
+
+            def detect(self):
+                type(self).calls += 1
+                return Resource({"plugin.conflict": "static-later", "plugin.static": "cached"})
+
+        detectors = ExperimentalResourceDetector()
+        detectors.additional_properties = {"dynamic": {}, "static": {}}
+        config = ResourceConfig(detection_development=ExperimentalResourceDetection(detectors=[detectors]))
+        detector_classes = {"dynamic": ProcessDependentDetector, "static": StaticDetector}
+        with (
+            patch(
+                "opentelemetry.configuration._resource._load_detector",
+                side_effect=lambda name: detector_classes[name],
+            ),
+            patch("opentelemetry.configuration._resource.os.getpid", return_value=100),
+        ):
+            resource = create_resource(config)
+            self.assertEqual(resource.attributes["plugin.conflict"], "static-later")
+            self.assertEqual(resource.attributes["plugin.optional"], "initial")
+            self.assertEqual(ProcessDependentDetector.calls, 1)
+            self.assertEqual(StaticDetector.calls, 1)
+
+            with patch("opentelemetry.configuration._resource.os.getpid", return_value=200):
+                refreshed = resource._get_fork_resource()  # pyright: ignore[reportPrivateUsage]
+            self.assertEqual(refreshed.attributes["plugin.conflict"], "static-later")
+            self.assertEqual(refreshed.attributes["plugin.static"], "cached")
+            self.assertNotIn("plugin.optional", refreshed.attributes)
+            self.assertEqual(ProcessDependentDetector.calls, 2)
+            self.assertEqual(StaticDetector.calls, 1)
+
+            with patch("opentelemetry.configuration._resource.os.getpid", return_value=300):
+                refreshed_again = refreshed._get_fork_resource()  # pyright: ignore[reportPrivateUsage]
+            self.assertNotIn("plugin.optional", refreshed_again.attributes)
+            self.assertEqual(refreshed_again.attributes["plugin.conflict"], "static-later")
+            self.assertEqual(ProcessDependentDetector.calls, 3)
+            self.assertEqual(StaticDetector.calls, 1)

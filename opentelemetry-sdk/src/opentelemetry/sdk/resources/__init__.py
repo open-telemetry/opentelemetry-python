@@ -62,7 +62,7 @@ import subprocess
 import sys
 import threading
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from json import dumps
 from os import environ
 from types import ModuleType
@@ -169,6 +169,7 @@ class Resource:
     _attributes: BoundedAttributes
     _schema_url: str
     _schema_url_conflict: bool
+    _fork_resource_factory: Callable[[], "Resource"] | None
 
     def __init__(self, attributes: Attributes, schema_url: str | None = None):
         # Immutable set to true so attributes cannot be added or removed after creation.
@@ -177,6 +178,17 @@ class Resource:
             schema_url = ""
         self._schema_url = schema_url
         self._schema_url_conflict = False
+        self._fork_resource_factory = None
+
+    def _set_fork_resource_factory(self, factory: Callable[[], "Resource"]) -> None:
+        """Set a private factory used to refresh this resource after fork."""
+        self._fork_resource_factory = factory
+
+    def _get_fork_resource(self) -> "Resource | None":
+        """Return a declarative refresh resource, if this resource has one."""
+        if self._fork_resource_factory is None:
+            return None
+        return self._fork_resource_factory()
 
     @staticmethod
     def create(
@@ -747,6 +759,14 @@ def _get_process_dependent_resource() -> Resource:  # pyright: ignore[reportUnus
         [detector for detector in _build_resource_detectors() if detector.is_process_dependent()],
         Resource.get_empty(),
     )
+
+
+def _refresh_resource_after_fork(resource: Resource) -> Resource:  # pyright: ignore[reportUnusedFunction]
+    """Return a complete resource refreshed for the current process."""
+    # pylint: disable=protected-access
+    if refreshed := resource._get_fork_resource():  # pyright: ignore[reportPrivateUsage]
+        return refreshed
+    return resource.merge(_get_process_dependent_resource())
 
 
 def get_aggregated_resources(
