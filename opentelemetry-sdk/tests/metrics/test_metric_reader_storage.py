@@ -850,3 +850,43 @@ class TestMetricReaderStorage(ConcurrencyTestBase):
         with self.assertRaises(AssertionError):
             with self.assertLogs(level=WARNING):
                 metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter, Context()))
+
+    def test_view_instrument_match_conflict_12(self):
+        # Default explicit-bucket histogram and exponential-bucket histogram
+        # views matching the same instrument produce conflicting stream
+        # identities, so a warning is logged while both views are still applied.
+
+        histogram = _Histogram(
+            "latency",
+            Mock(),
+            [Mock()],
+            unit="ms",
+            description="description",
+        )
+        metric_reader_storage = MetricReaderStorage(
+            SdkConfiguration(
+                exemplar_filter=Mock(),
+                resource=Mock(),
+                views=(
+                    View(instrument_name="latency"),
+                    View(
+                        instrument_name="latency",
+                        aggregation=ExponentialBucketHistogramAggregation(),
+                    ),
+                ),
+            ),
+            MagicMock(**{"__getitem__.return_value": AggregationTemporality.CUMULATIVE}),
+            MagicMock(**{"__getitem__.return_value": DefaultAggregation()}),
+        )
+
+        with self.assertLogs(level=WARNING) as log:
+            metric_reader_storage.consume_measurement(Measurement(1, time_ns(), histogram, Context()))
+
+        self.assertIn(
+            "will cause conflicting metrics",
+            log.records[0].message,
+        )
+        self.assertEqual(
+            len(metric_reader_storage._instrument_view_instrument_matches[histogram]),
+            2,
+        )
