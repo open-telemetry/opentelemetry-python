@@ -11,8 +11,14 @@ from opentelemetry.exporter.otlp.common._exporter_metrics import (
     NoOpExporterMetrics,
     create_exporter_metrics,
 )
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
+)
+from opentelemetry.semconv.attributes.error_attributes import ERROR_TYPE
+from opentelemetry.semconv.attributes.http_attributes import (
+    HTTP_RESPONSE_STATUS_CODE,
 )
 from opentelemetry.semconv.attributes.server_attributes import (
     SERVER_ADDRESS,
@@ -120,3 +126,52 @@ class TestExporterMetrics(unittest.TestCase):
                 self.assertEqual(metrics._standard_attrs[SERVER_ADDRESS], "otlp.example.com")
                 # pylint: disable-next=protected-access
                 self.assertEqual(metrics._standard_attrs[SERVER_PORT], expected_port)
+
+
+class TestExportOperation(unittest.TestCase):
+    def setUp(self):
+        self.metric_reader = InMemoryMetricReader()
+        self.metrics = ExporterMetrics(
+            OtelComponentTypeValues.OTLP_HTTP_SPAN_EXPORTER,
+            "traces",
+            "http://localhost:4318/v1/traces",
+            MeterProvider(metric_readers=[self.metric_reader]),
+        )
+
+    def _attrs(self):
+        scope_metrics = self.metric_reader.get_metrics_data().resource_metrics[0].scope_metrics[0]
+        attrs = {m.name: m.data.data_points[0].attributes for m in scope_metrics.metrics}
+        return (
+            attrs["otel.sdk.exporter.span.exported"],
+            attrs["otel.sdk.exporter.operation.duration"],
+        )
+
+    def test_success_records_response_attrs_on_duration_only(self):
+        with self.metrics.export_operation(2) as result:
+            result.response_attrs = {HTTP_RESPONSE_STATUS_CODE: 200}
+
+        exported, duration = self._attrs()
+        self.assertNotIn(ERROR_TYPE, exported)
+        self.assertNotIn(HTTP_RESPONSE_STATUS_CODE, exported)
+        self.assertNotIn(ERROR_TYPE, duration)
+        self.assertEqual(duration[HTTP_RESPONSE_STATUS_CODE], 200)
+
+    def test_error_type_without_exception(self):
+        with self.metrics.export_operation(2) as result:
+            result.error_type = "503"
+            result.response_attrs = {HTTP_RESPONSE_STATUS_CODE: 503}
+
+        exported, duration = self._attrs()
+        self.assertEqual(exported[ERROR_TYPE], "503")
+        self.assertNotIn(HTTP_RESPONSE_STATUS_CODE, exported)
+        self.assertEqual(duration[ERROR_TYPE], "503")
+        self.assertEqual(duration[HTTP_RESPONSE_STATUS_CODE], 503)
+
+    def test_exception_takes_precedence_over_error_type(self):
+        with self.metrics.export_operation(2) as result:
+            result.error = ConnectionError("boom")
+            result.error_type = "503"
+
+        exported, duration = self._attrs()
+        self.assertEqual(exported[ERROR_TYPE], "ConnectionError")
+        self.assertEqual(duration[ERROR_TYPE], "ConnectionError")

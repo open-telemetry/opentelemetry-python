@@ -538,6 +538,19 @@ class TestOTLPMetricExporter(TestCase):
         exported = next(m for m in metrics if m.name == "otel.sdk.exporter.metric_data_point.exported")
         self.assertEqual(exported.data.data_points[0].attributes["error.type"], "401")
 
+    @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    def test_failure_without_status_code_records_other_error_type(self):
+        # e.g. shutdown interrupting the retry backoff: no response, no exception.
+        exporter = OTLPMetricExporter(endpoint=_TEST_ENDPOINT, meter_provider=self.meter_provider)
+        with patch.object(exporter._client, "export", return_value=_http._ExportResult(False, None, None, None)):
+            self.assertEqual(exporter.export(self.metrics["sum_int"]), MetricExportResult.FAILURE)
+
+        scope_metrics = self.metric_reader.get_metrics_data().resource_metrics[0].scope_metrics[0]
+        attrs = {m.name: m.data.data_points[0].attributes for m in scope_metrics.metrics}
+        self.assertEqual(attrs["otel.sdk.exporter.operation.duration"]["error.type"], "_OTHER")
+        self.assertNotIn("http.response.status_code", attrs["otel.sdk.exporter.operation.duration"])
+        self.assertEqual(attrs["otel.sdk.exporter.metric_data_point.exported"]["error.type"], "_OTHER")
+
     @mocketize
     def test_export_max_export_batch_size_single_batch_integration(self):
         Entry.single_register(Entry.POST, _TEST_ENDPOINT, status=200)

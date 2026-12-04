@@ -602,6 +602,19 @@ class TestOTLPHTTPLogExporter(unittest.TestCase):
         self.assertEqual(attrs["otel.sdk.exporter.operation.duration"]["http.response.status_code"], 400)
         self.assertEqual(attrs["otel.sdk.exporter.log.exported"]["error.type"], "400")
 
+    @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    def test_failure_without_status_code_records_other_error_type(self):
+        # e.g. shutdown interrupting the retry backoff: no response, no exception.
+        exporter = OTLPLogExporter(endpoint=_TEST_ENDPOINT, meter_provider=self.meter_provider)
+        with patch.object(exporter._client, "export", return_value=_http._ExportResult(False, None, None, None)):
+            self.assertEqual(exporter.export([_make_log_record()]), LogRecordExportResult.FAILURE)
+
+        scope_metrics = self.metric_reader.get_metrics_data().resource_metrics[0].scope_metrics[0]
+        attrs = {m.name: m.data.data_points[0].attributes for m in scope_metrics.metrics}
+        self.assertEqual(attrs["otel.sdk.exporter.operation.duration"]["error.type"], "_OTHER")
+        self.assertNotIn("http.response.status_code", attrs["otel.sdk.exporter.operation.duration"])
+        self.assertEqual(attrs["otel.sdk.exporter.log.exported"]["error.type"], "_OTHER")
+
     @mocketize
     def test_export_after_shutdown(self):
         exporter = OTLPLogExporter(endpoint=_TEST_ENDPOINT)

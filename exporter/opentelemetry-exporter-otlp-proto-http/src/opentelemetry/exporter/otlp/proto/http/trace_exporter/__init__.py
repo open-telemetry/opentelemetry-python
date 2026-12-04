@@ -45,6 +45,7 @@ from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
 )
+from opentelemetry.semconv.attributes.error_attributes import ErrorTypeValues
 from opentelemetry.semconv.attributes.http_attributes import (
     HTTP_RESPONSE_STATUS_CODE,
 )
@@ -201,8 +202,11 @@ class OTLPSpanExporter(SpanExporter):
                 result.response_attrs = {HTTP_RESPONSE_STATUS_CODE: export_result.status_code}
             if not export_result.success:
                 result.error = export_result.error
-                if export_result.status_code is not None:
-                    result.error_type = str(export_result.status_code)
+                result.error_type = (
+                    str(export_result.status_code)
+                    if export_result.status_code is not None
+                    else ErrorTypeValues.OTHER.value
+                )
                 return SpanExportResult.FAILURE
         return SpanExportResult.SUCCESS
 
