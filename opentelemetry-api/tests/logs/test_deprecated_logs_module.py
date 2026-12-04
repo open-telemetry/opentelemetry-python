@@ -8,6 +8,7 @@ import pickle
 import sys
 import unittest
 import warnings
+from unittest import mock
 
 import opentelemetry.logs
 
@@ -77,8 +78,39 @@ class TestDeprecatedLogsModule(unittest.TestCase):
 
         self.assertEqual(deprecated.__all__, opentelemetry.logs.__all__)
         for name in opentelemetry.logs.__all__:
+            if name == "get_logger_provider":
+                continue
             with self.subTest(name=name):
                 self.assertIs(getattr(deprecated, name), getattr(opentelemetry.logs, name))
+
+    def test_get_logger_provider_preserves_legacy_proxy_module(self) -> None:
+        with self.assertWarns(DeprecationWarning):
+            deprecated = importlib.import_module("opentelemetry._logs")
+
+        new_proxy = opentelemetry.logs.get_logger_provider()
+        legacy_proxy = deprecated.get_logger_provider()
+
+        self.assertEqual(
+            (type(new_proxy).__module__, type(new_proxy).__name__),
+            ("opentelemetry.logs._internal", "ProxyLoggerProvider"),
+        )
+        self.assertEqual(
+            (type(legacy_proxy).__module__, type(legacy_proxy).__name__),
+            ("opentelemetry._logs._internal", "ProxyLoggerProvider"),
+        )
+        self.assertIsInstance(legacy_proxy, type(new_proxy))
+
+    def test_get_logger_provider_returns_configured_provider(self) -> None:
+        with self.assertWarns(DeprecationWarning):
+            deprecated = importlib.import_module("opentelemetry._logs")
+
+        custom_provider = opentelemetry.logs.NoOpLoggerProvider()
+        with mock.patch(
+            "opentelemetry.logs._internal._LOGGER_PROVIDER",
+            custom_provider,
+        ):
+            self.assertIs(deprecated.get_logger_provider(), custom_provider)
+            self.assertIs(opentelemetry.logs.get_logger_provider(), custom_provider)
 
     def test_legacy_severity_reexports_public_enum(self) -> None:
         with self.assertWarns(DeprecationWarning):
