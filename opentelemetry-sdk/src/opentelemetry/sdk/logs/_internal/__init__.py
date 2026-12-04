@@ -141,6 +141,7 @@ class LogRecordLimits:
 
     def __init__(
         self,
+        *,
         max_attributes: int | None = None,
         max_attribute_length: int | None = None,
         max_log_record_attributes: int | None = None,
@@ -374,8 +375,13 @@ class LogRecordProcessor(abc.ABC):
         return True
 
     @abc.abstractmethod
-    def shutdown(self) -> None:
-        """Called when a :class:`opentelemetry.sdk.logs.Logger` is shutdown"""
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
+        """Called when a :class:`opentelemetry.sdk.logs.LoggerProvider` is shutdown.
+
+        Args:
+            timeout_millis: The maximum amount of time to wait for the shutdown
+                to complete, in milliseconds.
+        """
 
     @abc.abstractmethod
     def force_flush(self, timeout_millis: int = 30000) -> bool:
@@ -434,10 +440,19 @@ class SynchronousMultiLogRecordProcessor(LogRecordProcessor):
                 return True
         return False
 
-    def shutdown(self) -> None:
-        """Shutdown the log processors one by one"""
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
+        """Shutdown the log processors one by one
+
+        Args:
+            timeout_millis: The maximum amount of time to wait for all log
+                processors to shut down. Each log processor is passed the time
+                remaining until the deadline. Log processors are still shut down
+                (with a timeout of 0) once the deadline has passed, so that they
+                release their resources.
+        """
+        deadline_ns = time_ns() + int(timeout_millis * 1e6)
         for lp in self._log_record_processors:
-            lp.shutdown()
+            lp.shutdown(timeout_millis=max(0, (deadline_ns - time_ns()) / 1e6))
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         """Force flush the log processors one by one
@@ -525,17 +540,37 @@ class ConcurrentMultiLogRecordProcessor(LogRecordProcessor):
                 return True
         return False
 
-    def shutdown(self) -> None:
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
+        """Shutdown the log processors in parallel.
+
+        Args:
+            timeout_millis: The maximum amount of time to wait for all log
+                processors to shut down. Each log processor is passed the time
+                remaining until the deadline when its shutdown starts, which can
+                be later than this call if there are more log processors than
+                worker threads. Log processors whose shutdown starts after the
+                deadline are still shut down, with a timeout of 0. This call
+                returns at the deadline even if some log processors are still
+                shutting down.
+        """
+        deadline_ns = time_ns() + int(timeout_millis * 1e6)
+
+        def _shutdown(lp: LogRecordProcessor) -> None:
+            lp.shutdown(timeout_millis=max(0, (deadline_ns - time_ns()) / 1e6))
+
         with self._lock:
             if self._shutdown:
                 return
             self._shutdown = True
-            futures = [self._executor.submit(lp.shutdown) for lp in self._log_record_processors]
+            futures = [self._executor.submit(_shutdown, lp) for lp in self._log_record_processors]
         try:
-            for future in futures:
+            done_futures, _ = concurrent.futures.wait(futures, max(0, (deadline_ns - time_ns()) / 1e9))
+            for future in done_futures:
                 future.result()
         finally:
-            self._executor.shutdown()
+            # Return at the deadline instead of waiting on log processors or
+            # in-flight operations still running on the executor.
+            self._executor.shutdown(wait=False)
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         """Force flush the log processors in parallel.
@@ -742,11 +777,11 @@ class LoggerProvider(APILoggerProvider):
     def __init__(
         self,
         resource: Resource | None = None,
+        *,
         shutdown_on_exit: bool = True,
         multi_log_record_processor: SynchronousMultiLogRecordProcessor
         | ConcurrentMultiLogRecordProcessor
         | None = None,
-        *,
         meter_provider: MeterProvider | None = None,
         log_record_limits: LogRecordLimits | None = None,
         _logger_configurator: _LoggerConfiguratorT | None = None,
@@ -884,9 +919,14 @@ class LoggerProvider(APILoggerProvider):
             )
             return _LoggerConfig.default()
 
-    def shutdown(self) -> None:
-        """Shuts down the log processors."""
-        self._multi_log_record_processor.shutdown()
+    def shutdown(self, timeout_millis: float = 30_000) -> None:
+        """Shuts down the log processors.
+
+        Args:
+            timeout_millis: The maximum amount of time to wait for the log
+                processors to shut down.
+        """
+        self._multi_log_record_processor.shutdown(timeout_millis=timeout_millis)
         if self._at_exit_handler is not None:
             atexit.unregister(self._at_exit_handler)
             self._at_exit_handler = None

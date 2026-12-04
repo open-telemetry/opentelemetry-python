@@ -53,6 +53,7 @@ from opentelemetry.semconv.attributes.http_attributes import (
 
 if TYPE_CHECKING:
     import requests
+    from typing_extensions import Never
 
     from opentelemetry.exporter.http.transport._base import BaseHTTPTransport
 
@@ -215,7 +216,7 @@ class OTLPLogExporter(LogRecordExporter):
         """Nothing is buffered in this exporter, so this method does nothing."""
         return True
 
-    def shutdown(self):
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         if self._shutdown:
             _logger.warning("Exporter already shutdown, ignoring call")
             return

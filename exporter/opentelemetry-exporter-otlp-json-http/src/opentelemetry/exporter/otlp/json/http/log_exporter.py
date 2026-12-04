@@ -1,9 +1,11 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+from __future__ import annotations
+
 import logging
 from collections.abc import Mapping, Sequence
-from typing import overload
+from typing import TYPE_CHECKING, overload
 
 from opentelemetry.exporter.http.transport._base import BaseHTTPTransport
 from opentelemetry.exporter.otlp.common.http import (
@@ -33,6 +35,9 @@ from opentelemetry.sdk.logs.export import (
     LogRecordExporter,
     LogRecordExportResult,
 )
+
+if TYPE_CHECKING:
+    from typing_extensions import Never
 
 _DEFAULT_LOGS_EXPORT_PATH = "v1/logs"
 
@@ -120,7 +125,7 @@ class OTLPLogExporter(LogRecordExporter):
         export_result = self._client.export(body)
         return LogRecordExportResult.SUCCESS if export_result.success else LogRecordExportResult.FAILURE
 
-    def shutdown(self) -> None:
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         if self._shutdown:
             _logger.warning("Exporter already shutdown, ignoring call")
             return
