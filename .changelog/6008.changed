@@ -1,0 +1,5 @@
+[BREAKING] `opentelemetry-sdk`: add a `timeout_millis` argument to Logs SDK `shutdown()`
+
+`LoggerProvider.shutdown()`, `LogRecordProcessor.shutdown()` and `LogRecordExporter.shutdown()` now take a `timeout_millis` argument, matching the metrics SDK. Custom `LogRecordProcessor` and `LogRecordExporter` implementations must accept `timeout_millis` in `shutdown()`.
+
+`SynchronousMultiLogRecordProcessor` and `ConcurrentMultiLogRecordProcessor` pass each log record processor the time remaining until the deadline. Processors whose shutdown starts after the deadline are still shut down, with a timeout of 0. `ConcurrentMultiLogRecordProcessor.shutdown()` returns at the deadline instead of waiting on processors that are still shutting down.
