@@ -38,7 +38,7 @@ class _SeverityFilteringProcessor(LogRecordProcessor):
     ):
         return severity_number is None or severity_number >= self._min_severity
 
-    def shutdown(self):
+    def shutdown(self, **kwargs):
         pass
 
     def force_flush(self, timeout_millis=30000):

@@ -61,7 +61,7 @@ class TestSimpleLogRecordProcessor(unittest.TestCase):
         logger_provider = LoggerProvider()
 
         class Exporter(LogRecordExporter):
-            def shutdown(self):
+            def shutdown(self, **kwargs) -> None:
                 pass
 
             def force_flush(self, timeout_millis: int = 10_000) -> bool:
@@ -88,7 +88,7 @@ class TestSimpleLogRecordProcessor(unittest.TestCase):
         logger_provider = LoggerProvider()
 
         class Exporter(LogRecordExporter):
-            def shutdown(self):
+            def shutdown(self, **kwargs) -> None:
                 pass
 
             def force_flush(self, timeout_millis: int = 10_000) -> bool:
