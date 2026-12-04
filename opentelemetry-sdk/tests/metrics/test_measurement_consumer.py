@@ -4,6 +4,7 @@
 # pylint: disable=invalid-name,no-self-use
 
 import os
+import warnings
 from threading import Event, Thread
 from time import sleep
 from unittest import TestCase, skipUnless
@@ -233,13 +234,16 @@ class TestSynchronousMeasurementConsumerConcurrency(TestCase):
         collector.join(timeout)
         self.assertFalse(collector.is_alive(), "collect blocked on a lock held at fork time")
 
-    @skipUnless(hasattr(os, "register_at_fork"), "requires os.register_at_fork")
-    def test_collect_after_fork_with_collection_locks_held(self):
-        """Locks taken while a reader thread collects must not block collect in the child"""
+    @skipUnless(
+        hasattr(os, "fork") and hasattr(os, "register_at_fork"),
+        "requires os.fork and os.register_at_fork",
+    )
+    def test_collect_after_fork_with_collection_locks_held(self):  # pylint: disable=too-many-locals
+        """Locks taken while a reader thread collects must not block collect in a forked child"""
         timeout = 1
         reader = InMemoryMetricReader()
-        with patch("os.register_at_fork") as register_at_fork:
-            provider = MeterProvider(metric_readers=[reader])
+        provider = MeterProvider(metric_readers=[reader])
+        self.addCleanup(provider.shutdown)
         provider.get_meter("test").create_counter("counter").add(1)
 
         # pylint: disable=protected-access
@@ -271,14 +275,39 @@ class TestSynchronousMeasurementConsumerConcurrency(TestCase):
         self.addCleanup(release_locks.set)
         self.assertTrue(locks_held.wait(timeout))
 
-        # The child process has no holder thread, so nothing will release the locks.
-        for hook in register_at_fork.call_args_list:
-            hook.kwargs["after_in_child"]()
+        with warnings.catch_warnings():
+            # Python 3.12+ warns that forking a process with threads may deadlock the child.
+            warnings.filterwarnings("ignore", message="This process", category=DeprecationWarning)
+            pid = os.fork()
+        if pid == 0:
+            # The child process has no holder thread, so nothing will release the locks.
+            exit_code = 1
+            try:
+                errors = []
 
-        collector = Thread(target=reader.collect)
-        collector.start()
-        collector.join(timeout)
-        self.assertFalse(collector.is_alive(), "collect blocked on a lock held at fork time")
+                def collect():
+                    try:
+                        reader.collect()
+                    except Exception as error:  # pylint: disable=broad-exception-caught
+                        errors.append(error)
+
+                collector = Thread(target=collect, daemon=True)
+                collector.start()
+                collector.join(timeout)
+                if collector.is_alive():
+                    exit_code = 2
+                else:
+                    exit_code = 3 if errors else 0
+            finally:
+                os._exit(exit_code)
+
+        _, status = os.waitpid(pid, 0)
+        exit_code = os.waitstatus_to_exitcode(status)
+        self.assertEqual(
+            exit_code,
+            0,
+            f"forked child exited {exit_code} (2: collect blocked on a lock held at fork time, 3: collect raised)",
+        )
 
     def test_concurrent_changes_to_metric_readers(self):
         timeout = 1
