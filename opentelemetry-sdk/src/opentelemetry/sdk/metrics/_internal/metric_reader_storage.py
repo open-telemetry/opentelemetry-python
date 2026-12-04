@@ -267,6 +267,7 @@ class MetricReaderStorage:
         for existing_view_instrument_matches in self._instrument_view_instrument_matches.values():
             for existing_view_instrument_match in existing_view_instrument_matches:
                 if existing_view_instrument_match.conflicts(new_view_instrument_match):
+                    # pylint: disable=protected-access
                     _logger.warning(
                         "Views %s and %s will cause conflicting metrics identities",
                         existing_view_instrument_match._view,
