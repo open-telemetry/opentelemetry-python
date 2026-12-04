@@ -11,6 +11,8 @@ from collections.abc import Callable, Sequence
 from os import environ, linesep
 from typing import IO
 
+from typing_extensions import Never
+
 from opentelemetry.context import (
     _ON_EMIT_RECURSION_COUNT_KEY,
     _SUPPRESS_INSTRUMENTATION_KEY,
@@ -101,7 +103,7 @@ class LogRecordExporter(abc.ABC):
         """
 
     @abc.abstractmethod
-    def shutdown(self):
+    def shutdown(self, **_kwargs: Never) -> None:
         """Shuts down the exporter.
 
         Called when the SDK is shut down.
@@ -145,7 +147,7 @@ class ConsoleLogRecordExporter(LogRecordExporter):
         self.out.flush()
         return LogRecordExportResult.SUCCESS
 
-    def shutdown(self):
+    def shutdown(self, **_kwargs: Never) -> None:
         pass
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
@@ -221,7 +223,7 @@ class SimpleLogRecordProcessor(LogRecordProcessor):
         finally:
             detach(token)
 
-    def shutdown(self):
+    def shutdown(self, **_kwargs: Never) -> None:
         self._shutdown = True
         self._exporter.shutdown()
 
@@ -247,11 +249,11 @@ class BatchLogRecordProcessor(LogRecordProcessor):
     def __init__(
         self,
         exporter: LogRecordExporter,
+        *,
         schedule_delay_millis: float | None = None,
         max_export_batch_size: int | None = None,
         export_timeout_millis: float | None = None,
         max_queue_size: int | None = None,
-        *,
         meter_provider: MeterProvider | None = None,
     ):
         if max_queue_size is None:
@@ -307,7 +309,7 @@ class BatchLogRecordProcessor(LogRecordProcessor):
         )
         return self._batch_processor.emit(readable_log_record)
 
-    def shutdown(self):
+    def shutdown(self, **_kwargs: Never) -> None:
         return self._batch_processor.shutdown()
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:

@@ -141,6 +141,7 @@ class LogRecordLimits:
 
     def __init__(
         self,
+        *,
         max_attributes: int | None = None,
         max_attribute_length: int | None = None,
         max_log_record_attributes: int | None = None,
@@ -374,7 +375,7 @@ class LogRecordProcessor(abc.ABC):
         return True
 
     @abc.abstractmethod
-    def shutdown(self) -> None:
+    def shutdown(self, **_kwargs: Never) -> None:
         """Called when a :class:`opentelemetry.sdk.logs.Logger` is shutdown"""
 
     @abc.abstractmethod
@@ -434,7 +435,7 @@ class SynchronousMultiLogRecordProcessor(LogRecordProcessor):
                 return True
         return False
 
-    def shutdown(self) -> None:
+    def shutdown(self, **_kwargs: Never) -> None:
         """Shutdown the log processors one by one"""
         for lp in self._log_record_processors:
             lp.shutdown()
@@ -525,7 +526,7 @@ class ConcurrentMultiLogRecordProcessor(LogRecordProcessor):
                 return True
         return False
 
-    def shutdown(self) -> None:
+    def shutdown(self, **_kwargs: Never) -> None:
         with self._lock:
             if self._shutdown:
                 return
@@ -742,11 +743,11 @@ class LoggerProvider(APILoggerProvider):
     def __init__(
         self,
         resource: Resource | None = None,
+        *,
         shutdown_on_exit: bool = True,
         multi_log_record_processor: SynchronousMultiLogRecordProcessor
         | ConcurrentMultiLogRecordProcessor
         | None = None,
-        *,
         meter_provider: MeterProvider | None = None,
         log_record_limits: LogRecordLimits | None = None,
         _logger_configurator: _LoggerConfiguratorT | None = None,
