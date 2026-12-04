@@ -1,5 +1,0 @@
-[BREAKING] `opentelemetry-sdk`: make Logs SDK signatures forward-compatible
-
-The optional arguments of `BatchLogRecordProcessor` (after `exporter`), `LogRecordLimits` (all) and `LoggerProvider` (after `resource`) are now keyword-only, so they can be reordered or deprecated later. Passing them positionally raises `TypeError`.
-
-`LogRecordProcessor.shutdown()` and `LogRecordExporter.shutdown()` now accept `**kwargs`, so that new keyword arguments can be added later without breaking custom implementations. Custom implementations should accept `**kwargs` in `shutdown()` too.
