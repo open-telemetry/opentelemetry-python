@@ -8,11 +8,11 @@ from unittest import mock
 
 import pytest
 
-from opentelemetry._logs import LogRecord, SeverityNumber
-from opentelemetry._logs._internal import ProxyLogger
-from opentelemetry.sdk._logs import LoggerProvider, LogRecordProcessor
-from opentelemetry.sdk._logs._internal import _disable_logger_configurator
+from opentelemetry.logs import LogRecord, SeverityNumber
+from opentelemetry.logs._internal import ProxyLogger
 from opentelemetry.sdk.environment_variables import OTEL_SDK_DISABLED
+from opentelemetry.sdk.logs import LoggerProvider, LogRecordProcessor
+from opentelemetry.sdk.logs._internal import _disable_logger_configurator
 
 
 class _SeverityFilteringProcessor(LogRecordProcessor):
@@ -38,7 +38,7 @@ class _SeverityFilteringProcessor(LogRecordProcessor):
     ):
         return severity_number is None or severity_number >= self._min_severity
 
-    def shutdown(self):
+    def shutdown(self, **kwargs):
         pass
 
     def force_flush(self, timeout_millis=30000):
