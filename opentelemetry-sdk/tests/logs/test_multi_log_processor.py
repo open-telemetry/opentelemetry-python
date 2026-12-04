@@ -35,7 +35,7 @@ class AnotherLogRecordProcessor(LogRecordProcessor):
             )
         )
 
-    def shutdown(self):
+    def shutdown(self, **kwargs):
         self._closed = True
         self._exporter.shutdown()
 
