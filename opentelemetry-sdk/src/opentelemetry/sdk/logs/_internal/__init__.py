@@ -563,14 +563,14 @@ class ConcurrentMultiLogRecordProcessor(LogRecordProcessor):
                 return
             self._shutdown = True
             futures = [self._executor.submit(_shutdown, lp) for lp in self._log_record_processors]
-        not_done_futures = set()
         try:
-            done_futures, not_done_futures = concurrent.futures.wait(futures, timeout_millis / 1e3)
+            done_futures, _ = concurrent.futures.wait(futures, max(0, (deadline_ns - time_ns()) / 1e9))
             for future in done_futures:
                 future.result()
         finally:
-            # Return at the deadline instead of waiting on log processors that are still shutting down.
-            self._executor.shutdown(wait=not not_done_futures)
+            # Return at the deadline instead of waiting on log processors or
+            # in-flight operations still running on the executor.
+            self._executor.shutdown(wait=False)
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         """Force flush the log processors in parallel.

@@ -420,3 +420,38 @@ class TestConcurrentMultiLogRecordProcessor(MultiLogRecordProcessorTestBase, uni
         # deadline, so it is still shut down but with no time remaining.
         self.assertTrue(queued_done.wait(5))
         queued_processor.shutdown.assert_called_once_with(timeout_millis=0)
+
+    def test_shutdown_does_not_wait_for_inflight_on_emit(self):
+        multi_log_record_processor = ConcurrentMultiLogRecordProcessor(max_workers=2)
+        emit_started = threading.Event()
+        release_emit = threading.Event()
+
+        processor = Mock(spec=LogRecordProcessor)
+
+        def slow_on_emit(_log_record):
+            emit_started.set()
+            release_emit.wait()
+
+        processor.on_emit = Mock(side_effect=slow_on_emit)
+        multi_log_record_processor.add_log_record_processor(processor)
+
+        emit_thread = threading.Thread(
+            target=multi_log_record_processor.on_emit,
+            args=(self.make_record(),),
+            daemon=True,
+        )
+        emit_thread.start()
+        self.assertTrue(emit_started.wait(5))
+
+        try:
+            start = time.monotonic()
+            multi_log_record_processor.shutdown(timeout_millis=50)
+            # Even though processor.shutdown() completed on the second worker,
+            # shutdown() must not block waiting on the in-flight on_emit().
+            self.assertLess(time.monotonic() - start, 5)
+            self.assertFalse(release_emit.is_set())
+        finally:
+            release_emit.set()
+            emit_thread.join(5)
+
+        processor.shutdown.assert_called_once()
