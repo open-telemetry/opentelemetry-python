@@ -17,10 +17,17 @@ _component_counter = Counter()
 
 
 class MetricReaderMetricsT(Protocol):
+    @property
+    def component_id(self) -> int | None: ...
+
     def record_collection(self, duration: float) -> None: ...
 
 
 class NoOpMetricReaderMetrics:
+    @property
+    def component_id(self) -> int | None:
+        return None
+
     def record_collection(self, duration: float) -> None:
         pass
 
@@ -47,6 +54,10 @@ class MetricReaderMetrics:
         }
 
         self._collection_duration = create_otel_sdk_metric_reader_collection_duration(meter)
+
+    @property
+    def component_id(self) -> int | None:
+        return self._component_id
 
     def record_collection(self, duration: float) -> None:
         self._collection_duration.record(duration, self._standard_attrs)

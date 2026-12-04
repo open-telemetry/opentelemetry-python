@@ -68,7 +68,6 @@ from opentelemetry.semconv._incubating.attributes.otel_attributes import (
 from opentelemetry.util._once import Once
 
 from ._metric_reader_metrics import (
-    MetricReaderMetrics,
     MetricReaderMetricsT,
     NoOpMetricReaderMetrics,
     create_metric_reader_metrics,
@@ -447,8 +446,7 @@ class MetricReader(ABC):
             parse_boolean_environment_variable(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
             component_id=self._otel_component_id,
         )
-        if isinstance(self._metrics, MetricReaderMetrics):
-            self._otel_component_id = self._metrics._component_id
+        self._otel_component_id = self._metrics.component_id
 
     def force_flush(self, timeout_millis: float = 10_000) -> bool:
         self.collect(timeout_millis=timeout_millis)

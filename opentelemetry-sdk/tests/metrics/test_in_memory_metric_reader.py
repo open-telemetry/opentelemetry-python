@@ -175,6 +175,11 @@ class TestInMemoryMetricReader(TestCase):
 
     @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
     def test_add_metric_reader_wires_meter_provider(self):
+        from opentelemetry.sdk.metrics._internal.export._metric_reader_metrics import (  # noqa: PLC0415
+            _component_counter,
+        )
+
+        initial_count = _component_counter["InMemoryMetricReader"]
         reader = InMemoryMetricReader()
         meter_provider = MeterProvider()
         self.addCleanup(meter_provider.shutdown)
@@ -188,10 +193,10 @@ class TestInMemoryMetricReader(TestCase):
 
         # After registration via add_metric_reader, reader metrics is wired and component ID is allocated once
         self.assertIsInstance(reader._metrics, MetricReaderMetrics)
-        self.assertEqual(reader._otel_component_id, 0)
+        self.assertEqual(reader._otel_component_id, initial_count)
         self.assertEqual(
             reader._metrics._standard_attrs["otel.component.name"],
-            "InMemoryMetricReader/0",
+            f"InMemoryMetricReader/{initial_count}",
         )
 
         # First collection records duration
@@ -208,7 +213,7 @@ class TestInMemoryMetricReader(TestCase):
                         data_point = m.data.data_points[0]
                         self.assertEqual(
                             data_point.attributes["otel.component.name"],
-                            "InMemoryMetricReader/0",
+                            f"InMemoryMetricReader/{initial_count}",
                         )
                         self.assertEqual(
                             data_point.attributes["otel.component.type"],
