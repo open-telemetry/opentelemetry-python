@@ -244,7 +244,7 @@ class TestResources(unittest.TestCase):
     def test_hash_cached(self):
         with patch("opentelemetry.sdk.resources.dumps", wraps=_resources_module.dumps) as mock_dumps:
             resource = Resource(
-                {"service.name": "svc", "env": "prod"},
+                {"service.name": "svc", "env": "prod", "tags": ["a", "b"]},
                 "https://opentelemetry.io/schemas/1.2.0",
             )
             self.assertEqual(mock_dumps.call_count, 0)
@@ -258,12 +258,39 @@ class TestResources(unittest.TestCase):
             self.assertEqual(mock_dumps.call_count, 1)
 
             equal_resource = Resource(
-                {"env": "prod", "service.name": "svc"},
+                {"env": "prod", "service.name": "svc", "tags": ("a", "b")},
                 "https://opentelemetry.io/schemas/1.2.0",
             )
             self.assertEqual(hash(equal_resource), first_hash)
             self.assertEqual(lookup[equal_resource], "ok")
             self.assertEqual(mock_dumps.call_count, 2)
+
+    def test_hash_not_cached_with_mutable_nested_dict(self):
+        for name, initial, mutator, expected_attrs in (
+            (
+                "nested_dict",
+                {"nested": {"k": 1}},
+                lambda attrs: attrs["nested"].__setitem__("k", 2),
+                {"nested": {"k": 2}},
+            ),
+            (
+                "dict_in_sequence",
+                {"seq": [{"k": 1}]},
+                lambda attrs: attrs["seq"][0].__setitem__("k", 2),
+                {"seq": [{"k": 2}]},
+            ),
+        ):
+            with self.subTest(name):
+                resource = Resource(initial)
+                initial_hash = hash(resource)
+                self.assertEqual(initial_hash, hash(Resource(initial)))
+
+                mutator(resource.attributes)
+
+                updated = Resource(expected_attrs)
+                self.assertEqual(resource, updated)
+                self.assertEqual(hash(resource), hash(updated))
+                self.assertNotEqual(hash(resource), initial_hash)
 
     def test_resource_merge_empty_string(self):
         """Verify Resource.merge behavior with the empty string.
