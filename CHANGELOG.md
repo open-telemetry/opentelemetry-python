@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- changelog start -->
 
+## Version 1.46.1/0.67b1 (2026-12-04)
+
+### Fixed
+
+- `opentelemetry-api`, `opentelemetry-sdk`: allow the optional arguments of
+  `get_logger`to be passed positionally again
+  ([#6018](https://github.com/open-telemetry/opentelemetry-python/pull/6018))
+
 ## Version 1.46.0/0.67b0 (2026-12-04)
 
 ### Added
