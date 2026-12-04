@@ -65,7 +65,9 @@ class AnyValue(google.protobuf.message.Message):
     Profiling signal and process the data as if this value were absent or
     empty, ignoring its semantic content for the non-Profiling signal.
 
-    Status: [Development]
+    Status: [Alpha]
+
+    [Since v1.10.0]
     """
     def __init__(
         self,
@@ -149,14 +151,14 @@ class KeyValue(google.protobuf.message.Message):
     KEY_STRINDEX_FIELD_NUMBER: builtins.int
     key: builtins.str
     """The key name of the pair.
-    key_ref MUST NOT be set if key is used.
+    key_strindex MUST be zero if key is non-empty.
     """
     @property
     def value(self) -> global___AnyValue:
         """The value of the pair."""
     key_strindex: builtins.int
     """Reference to the string key in ProfilesDictionary.string_table.
-    key MUST NOT be set if key_strindex is used.
+    key MUST be empty if key_strindex is non-zero.
 
     Note: This is currently used exclusively in the Profiling signal.
     Implementers of OTLP receivers for signals other than Profiling should
@@ -165,7 +167,9 @@ class KeyValue(google.protobuf.message.Message):
     Profiling signal and process the data as if this value were absent or
     empty, ignoring its semantic content for the non-Profiling signal.
 
-    Status: [Development]
+    Status: [Alpha]
+
+    [Since v1.10.0]
     """
     def __init__(
         self,
@@ -229,6 +233,8 @@ class EntityRef(google.protobuf.message.Message):
     Entity represents an object of interest associated with produced telemetry: e.g spans, metrics, profiles, or logs.
 
     Status: [Development]
+
+    [Since v1.6.0]
     """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor

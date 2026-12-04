@@ -333,6 +333,7 @@ class Span(opentelemetry.proto_json._json_codec.JsonMessage):
     links: builtins.list[Span.Link] = dataclasses.field(default_factory=builtins.list)
     dropped_links_count: builtins.int | None = 0
     status: Status | None = None
+    type: builtins.str | None = ""
 
     def to_dict(self) -> builtins.dict[builtins.str, typing.Any]:
         """
@@ -374,6 +375,8 @@ class Span(opentelemetry.proto_json._json_codec.JsonMessage):
             _result["droppedLinksCount"] = self.dropped_links_count
         if self.status:
             _result["status"] = self.status.to_dict()
+        if self.type:
+            _result["type"] = self.type
         return _result
 
     @builtins.classmethod
@@ -428,6 +431,9 @@ class Span(opentelemetry.proto_json._json_codec.JsonMessage):
             _args["dropped_links_count"] = _value
         if (_value := data.get("status")) is not None:
             _args["status"] = Status.from_dict(_value)
+        if (_value := data.get("type")) is not None:
+            opentelemetry.proto_json._json_codec.validate_type(_value, builtins.str, "type")
+            _args["type"] = _value
 
         return cls(**_args)
 
