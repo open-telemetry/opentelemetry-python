@@ -67,23 +67,20 @@ class OtelTraceState:
         return OtelTraceState(random_value=random_value, threshold=threshold, rest=rest or ())
 
     def serialize(self) -> str:
-        if not is_valid_threshold(self.threshold) and not is_valid_random_value(self.random_value) and not self.rest:
-            return ""
-
         parts: list[str] = []
-        if is_valid_threshold(self.threshold) and self.threshold != MAX_THRESHOLD:
-            parts.append(f"th:{serialize_th(self.threshold)}")
         if is_valid_random_value(self.random_value):
             parts.append(f"rv:{_serialize_rv(self.random_value)}")
-        if self.rest:
-            parts.extend(self.rest)
-        res = ";".join(parts)
-        while len(res) > _TRACE_STATE_SIZE_LIMIT:
-            delim_idx = res.rfind(";")
-            if delim_idx == -1:
-                break
-            res = res[:delim_idx]
-        return res
+        parts.extend(self.rest)
+        base = ";".join(parts)
+
+        if is_valid_threshold(self.threshold) and self.threshold != MAX_THRESHOLD:
+            threshold = f"th:{serialize_th(self.threshold)}"
+            candidate = f"{threshold};{base}" if parts else threshold
+            if len(candidate) <= _TRACE_STATE_SIZE_LIMIT:
+                return candidate
+
+        # A threshold update may overflow even though the incoming sub-keys fit.
+        return base
 
 
 def _parse_th(value: str, default: int) -> int:
