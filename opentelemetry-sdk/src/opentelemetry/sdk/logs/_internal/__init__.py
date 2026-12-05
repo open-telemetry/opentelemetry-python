@@ -60,7 +60,7 @@ from opentelemetry.sdk.logs._internal._logger_metrics import (
 )
 from opentelemetry.sdk.resources import (
     Resource,
-    _get_process_dependent_resource,
+    _refresh_resource_after_fork,
 )
 from opentelemetry.sdk.util import ns_to_iso_str
 from opentelemetry.sdk.util._configurator import RuleBasedConfigurator
@@ -818,15 +818,16 @@ class LoggerProvider(APILoggerProvider):
     def _handle_fork(self) -> None:
         self._logger_cache_lock = Lock()
         self._active_loggers_lock = Lock()
-        self._update_resource(_get_process_dependent_resource())
+        resource = _refresh_resource_after_fork(self._resource)
+        self._update_resource(resource, replace=True)
 
     @property
     def resource(self):
         return self._resource
 
-    def _update_resource(self, resource: Resource) -> None:
+    def _update_resource(self, resource: Resource, replace: bool = False) -> None:
         with self._active_loggers_lock:
-            self._resource = self._resource.merge(resource)
+            self._resource = resource if replace else self._resource.merge(resource)
             for logger in list(self._active_loggers):
                 # pylint: disable-next=protected-access
                 logger._set_resource(self._resource)

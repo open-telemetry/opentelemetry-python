@@ -62,7 +62,7 @@ from opentelemetry.sdk.metrics._internal.sdk_configuration import (
 )
 from opentelemetry.sdk.resources import (
     Resource,
-    _get_process_dependent_resource,
+    _refresh_resource_after_fork,
 )
 from opentelemetry.sdk.util._configurator import RuleBasedConfigurator
 from opentelemetry.sdk.util.instrumentation import (
@@ -558,7 +558,7 @@ class MeterProvider(APIMeterProvider):
         self._lock = Lock()
         self._meter_lock = Lock()
         type(self)._all_metric_readers_lock = Lock()
-        self._update_resource(_get_process_dependent_resource())
+        self._update_resource(_refresh_resource_after_fork(self._sdk_config.resource), replace=True)
 
     def _set_meter_configurator(self, *, meter_configurator: _MeterConfiguratorT):
         """Set a new MeterConfigurator for this MeterProvider.
@@ -573,9 +573,9 @@ class MeterProvider(APIMeterProvider):
                 # pylint: disable-next=protected-access
                 meter._set_meter_config(self._apply_meter_configurator(instrumentation_scope))
 
-    def _update_resource(self, resource: Resource) -> None:
+    def _update_resource(self, resource: Resource, replace: bool = False) -> None:
         with self._meter_lock:
-            self._sdk_config.resource = self._sdk_config.resource.merge(resource)
+            self._sdk_config.resource = resource if replace else self._sdk_config.resource.merge(resource)
 
     def _apply_meter_configurator(self, instrumentation_scope: InstrumentationScope) -> _MeterConfig:
         try:

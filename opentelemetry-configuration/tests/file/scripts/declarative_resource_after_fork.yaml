@@ -1,0 +1,21 @@
+file_format: "1.0"
+resource:
+  detection/development:
+    detectors:
+      - process: {}
+    attributes:
+      included:
+        - process.pid
+        - process.parent_pid
+      excluded:
+        - process.runtime.name
+  attributes:
+    - name: process.parent_pid
+      value: -1
+      type: int
+meter_provider:
+  readers:
+    - periodic:
+        interval: 60000
+        exporter:
+          console:

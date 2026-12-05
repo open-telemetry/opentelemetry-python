@@ -7,7 +7,7 @@ import dataclasses
 import logging
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 from urllib import parse
 
@@ -16,6 +16,7 @@ from opentelemetry.configuration._exceptions import ConfigurationError
 from opentelemetry.configuration.models import (
     AttributeNameValue,
     AttributeType,
+    ExperimentalResourceDetection,
     ExperimentalResourceDetector,
     IncludeExclude,
 )
@@ -108,6 +109,8 @@ def create_resource(config: ResourceConfig | None) -> Resource:
     base = _DEFAULT_RESOURCE.merge(Resource({SERVICE_NAME: default_service_name}))
 
     if config is None:
+        # pylint: disable=protected-access
+        base._set_fork_resource_factory(lambda: base)  # pyright: ignore[reportPrivateUsage]
         return base
 
     # attributes_list is lower priority; explicit attributes overwrite conflicts.
@@ -133,19 +136,69 @@ def create_resource(config: ResourceConfig | None) -> Resource:
     # Run detectors only if detection_development is configured. Collect all
     # detected attributes, apply the include/exclude filter, then merge before
     # config attributes so explicit values always win.
-    result = base
-    if config.detection_development:
-        detected_attrs: dict[str, object] = {}
-        if config.detection_development.detectors:
-            for detector_config in config.detection_development.detectors:
-                _run_detectors(detector_config, detected_attrs)
-
-        filtered = _filter_attributes(detected_attrs, config.detection_development.attributes)
-        if filtered:
-            result = result.merge(Resource(filtered))  # type: ignore[arg-type]
+    result, detector_stages = _build_detected_resource(base, config.detection_development)
 
     config_resource = Resource(config_attrs, schema_url)  # type: ignore[arg-type]
-    return result.merge(config_resource)
+    final = result.merge(config_resource)
+    return _attach_fork_refresh(final, base, config_resource, config.detection_development, detector_stages)
+
+
+def _build_detected_resource(
+    base: Resource,
+    detection: ExperimentalResourceDetection | None,
+) -> tuple[Resource, list[dict[str, AnyValue] | Callable[[], dict[str, AnyValue]]]]:
+    """Detect configured resource attributes and retain ordered refresh stages."""
+    detected_attrs: dict[str, AnyValue] = {}
+    detector_stages: list[dict[str, AnyValue] | Callable[[], dict[str, AnyValue]]] = []
+    if detection and detection.detectors:
+        for detector_config in detection.detectors:
+            for is_dynamic, detect in _detector_stages(detector_config):
+                attrs = dict(detect())
+                detected_attrs.update(attrs)
+                detector_stages.append(detect if is_dynamic else attrs)
+
+    filtered = _filter_attributes(detected_attrs, detection.attributes if detection else None)
+    result = base.merge(Resource(filtered)) if filtered else base
+    return result, detector_stages
+
+
+def _attach_fork_refresh(
+    resource: Resource,
+    base: Resource,
+    config_resource: Resource,
+    detection: ExperimentalResourceDetection | None,
+    detector_stages: list[dict[str, AnyValue] | Callable[[], dict[str, AnyValue]]],
+) -> Resource:
+    """Attach the declarative strategy for refreshing this resource after fork."""
+    if not detection:
+        # pylint: disable=protected-access
+        resource._set_fork_resource_factory(lambda: resource)  # pyright: ignore[reportPrivateUsage]
+        return resource
+
+    cached_pid = os.getpid()
+    cached_resource = resource
+
+    def refresh_resource() -> Resource:
+        nonlocal cached_pid, cached_resource
+        pid = os.getpid()
+        if pid == cached_pid:
+            return cached_resource
+        detected: dict[str, AnyValue] = {}
+        for stage in detector_stages:
+            attrs = stage() if callable(stage) else stage
+            detected.update(attrs)
+        filtered = _filter_attributes(detected, detection.attributes)
+        refreshed = base.merge(Resource(filtered)) if filtered else base
+        refreshed = refreshed.merge(config_resource)
+        cached_pid = pid
+        cached_resource = refreshed
+        # pylint: disable=protected-access
+        refreshed._set_fork_resource_factory(refresh_resource)  # pyright: ignore[reportPrivateUsage]
+        return refreshed
+
+    # pylint: disable=protected-access
+    resource._set_fork_resource_factory(refresh_resource)  # pyright: ignore[reportPrivateUsage]
+    return resource
 
 
 def _detect_service(_config: Any) -> dict[str, AnyValue]:
@@ -188,22 +241,10 @@ def _load_detector(name: str) -> type | None:
         return None
 
 
-def _run_detectors(
+def _detector_stages(
     detector_config: ExperimentalResourceDetector,
-    detected_attrs: dict[str, object],
-) -> None:
-    """Run detectors present in a single detector config entry.
-
-    Known detectors (service, host, process) are handled directly via
-    _RESOURCE_DETECTOR_REGISTRY. All other detectors — including known
-    schema fields like container that require contrib packages, and
-    unknown plugin detectors captured in additional_properties — are
-    loaded via the ``opentelemetry_resource_detector`` entry point group.
-    Detectors that cannot be loaded are skipped with a warning.
-
-    The detected_attrs dict is updated in-place; later detectors overwrite
-    earlier ones for the same key.
-    """
+) -> Iterator[tuple[bool, Callable[[], dict[str, AnyValue]]]]:
+    """Yield detectors in configuration order with fork eligibility."""
     for field in dataclasses.fields(detector_config):
         if not field.init:
             continue
@@ -212,16 +253,27 @@ def _run_detectors(
         if value is None:
             continue
         if field.name in _RESOURCE_DETECTOR_REGISTRY:
-            detected_attrs.update(_RESOURCE_DETECTOR_REGISTRY[field.name](value))
+            yield (
+                field.name in ("process", "service"),
+                lambda value=value, name=field.name: _RESOURCE_DETECTOR_REGISTRY[name](value),
+            )
         elif (cls := _load_detector(field.name)) is not None:
-            detected_attrs.update(cls(**(value or {})).detect().attributes)
+            detector = cls(**(value or {}))
+            yield (
+                detector.is_process_dependent(),
+                lambda detector=detector: dict(detector.detect().attributes),
+            )
 
     for name, plugin_config in detector_config.additional_properties.items():
         if (cls := _load_detector(name)) is not None:
-            detected_attrs.update(cls(**(plugin_config or {})).detect().attributes)
+            detector = cls(**(plugin_config or {}))
+            yield (
+                detector.is_process_dependent(),
+                lambda detector=detector: dict(detector.detect().attributes),
+            )
 
 
-def _filter_attributes(attrs: dict[str, object], filter_config: IncludeExclude | None) -> dict[str, object]:
+def _filter_attributes(attrs: dict[str, AnyValue], filter_config: IncludeExclude | None) -> dict[str, AnyValue]:
     """Filter detected attribute keys using include/exclude glob patterns.
 
     Mirrors other SDK IncludeExcludePredicate.createPatternMatching behavior:

@@ -53,7 +53,7 @@ from opentelemetry.sdk.environment_variables._internal import (
 )
 from opentelemetry.sdk.resources import (
     Resource,
-    _get_process_dependent_resource,
+    _refresh_resource_after_fork,
 )
 from opentelemetry.sdk.trace import sampling
 from opentelemetry.sdk.trace._tracer_metrics import create_tracer_metrics
@@ -1424,7 +1424,8 @@ class TracerProvider(trace_api.TracerProvider):
 
     def _handle_fork(self) -> None:
         self._tracers_lock = threading.Lock()
-        self._update_resource(_get_process_dependent_resource())
+        resource = _refresh_resource_after_fork(self._resource)
+        self._update_resource(resource, replace=True)
 
     def _set_tracer_configurator(self, *, tracer_configurator: _TracerConfiguratorT):
         """This is the function used to update the TracerProvider TracerConfigurator
@@ -1443,9 +1444,9 @@ class TracerProvider(trace_api.TracerProvider):
     def resource(self) -> Resource:
         return self._resource
 
-    def _update_resource(self, resource: Resource) -> None:
+    def _update_resource(self, resource: Resource, replace: bool = False) -> None:
         with self._tracers_lock:
-            self._resource = self._resource.merge(resource)
+            self._resource = resource if replace else self._resource.merge(resource)
             for tracer in self._tracers.values():
                 tracer._set_resource(self._resource)  # pylint: disable=protected-access
 
