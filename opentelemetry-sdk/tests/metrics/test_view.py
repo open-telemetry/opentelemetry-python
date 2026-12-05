@@ -7,7 +7,8 @@ from unittest import TestCase
 from unittest.mock import Mock
 
 from opentelemetry.sdk.metrics import Counter, MeterProvider
-from opentelemetry.sdk.metrics.view import View
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+from opentelemetry.sdk.metrics.view import ExplicitBucketHistogramAggregation, View
 
 
 class TestView(TestCase):
@@ -236,3 +237,45 @@ class TestView(TestCase):
         self.assertEqual(view_with_counter._name, "custom_name")
         self.assertEqual(view_with_counter._instrument_name, "my_counter")
         self.assertIs(view_with_counter._instrument_type, Counter)
+
+    def test_view_with_explicit_bucket_boundaries_aggregation(self):
+        aggregation = ExplicitBucketHistogramAggregation(boundaries=[10, 20, 50])
+        reader = InMemoryMetricReader()
+        view = View(
+            instrument_name="latency",
+            aggregation=aggregation,
+        )
+        meter_provider = MeterProvider(metric_readers=[reader], views=[view])
+        meter = meter_provider.get_meter("test_meter")
+        histogram = meter.create_histogram("latency")
+
+        histogram.record(25)
+        histogram.record(10)
+
+        metrics_data = reader.get_metrics_data()
+        data_points = metrics_data.resource_metrics[0].scope_metrics[0].metrics[0].data.data_points
+        self.assertEqual(len(data_points), 1)
+        self.assertEqual(data_points[0].count, 2)
+        self.assertEqual(data_points[0].sum, 35)
+        self.assertEqual(data_points[0].explicit_bounds, (10, 20, 50))
+        self.assertEqual(data_points[0].bucket_counts, (1, 0, 1, 0))
+
+    def test_view_with_empty_boundaries_produces_single_bucket(self):
+        aggregation = ExplicitBucketHistogramAggregation(boundaries=[])
+        reader = InMemoryMetricReader()
+        view = View(
+            instrument_name="latency",
+            aggregation=aggregation,
+        )
+        meter_provider = MeterProvider(metric_readers=[reader], views=[view])
+        meter = meter_provider.get_meter("test_meter")
+        histogram = meter.create_histogram("latency")
+
+        histogram.record(25)
+
+        metrics_data = reader.get_metrics_data()
+        data_points = metrics_data.resource_metrics[0].scope_metrics[0].metrics[0].data.data_points
+        self.assertEqual(len(data_points), 1)
+        self.assertEqual(data_points[0].count, 1)
+        self.assertEqual(data_points[0].explicit_bounds, ())
+        self.assertEqual(data_points[0].bucket_counts, (1,))
