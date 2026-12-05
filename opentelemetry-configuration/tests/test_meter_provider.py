@@ -279,12 +279,9 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
             ]
         )
         with (
-            patch.dict(
-                sys.modules,
-                {
-                    "opentelemetry.exporter.otlp.proto.http.metric_exporter": None,
-                    "opentelemetry.exporter.otlp.proto.http": None,
-                },
+            patch(
+                "opentelemetry.configuration._meter_provider._create_otlp_http_metric_exporter",
+                side_effect=ConfigurationError("exporter failed"),
             ),
             patch.object(PeriodicExportingMetricReader, "shutdown", side_effect=RuntimeError("shutdown failed")),
             self.assertLogs("opentelemetry.configuration._common", level="ERROR") as logs,

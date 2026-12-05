@@ -685,12 +685,9 @@ class TestCreateSpanExporterAndProcessor(unittest.TestCase):  # pylint: disable=
 
     def test_failed_cleanup_does_not_mask_configuration_error(self):
         with (
-            patch.dict(
-                sys.modules,
-                {
-                    "opentelemetry.exporter.otlp.proto.http.trace_exporter": None,
-                    "opentelemetry.exporter.otlp.proto.http": None,
-                },
+            patch(
+                "opentelemetry.configuration._tracer_provider._create_otlp_http_span_exporter",
+                side_effect=ConfigurationError("exporter failed"),
             ),
             patch.object(TracerProvider, "shutdown", side_effect=RuntimeError("shutdown failed")),
             self.assertLogs("opentelemetry.configuration._common", level="ERROR") as logs,
