@@ -1,0 +1,1 @@
+`opentelemetry-configuration`: raise `ConfigurationError` when a resource attribute value does not match its declared `type` (`string` when omitted) instead of silently converting it
