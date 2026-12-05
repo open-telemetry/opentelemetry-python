@@ -214,6 +214,24 @@ class TestResolveInternal(unittest.TestCase):
                 float(_DEFAULT_TIMEOUT),
                 True,
             ),
+            (
+                "nan_logs_and_defaults",
+                {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "nan"},
+                float(_DEFAULT_TIMEOUT),
+                True,
+            ),
+            (
+                "inf_logs_and_defaults",
+                {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "inf"},
+                float(_DEFAULT_TIMEOUT),
+                True,
+            ),
+            (
+                "negative_logs_and_defaults",
+                {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "-5"},
+                float(_DEFAULT_TIMEOUT),
+                True,
+            ),
         ]
         for label, env, expected, errors in cases:
             with self.subTest(label), patch.dict(os.environ, env, clear=True):
