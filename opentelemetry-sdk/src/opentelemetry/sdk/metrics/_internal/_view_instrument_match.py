@@ -17,7 +17,15 @@ from opentelemetry.sdk.metrics._internal.aggregation import (
     AggregationTemporality,
     DefaultAggregation,
     _Aggregation,
+    _DropAggregation,
+    _ExplicitBucketHistogramAggregation,
+    _ExponentialBucketHistogramAggregation,
     _SumAggregation,
+)
+
+_HISTOGRAM_AGGREGATIONS = (
+    _ExplicitBucketHistogramAggregation,
+    _ExponentialBucketHistogramAggregation,
 )
 from opentelemetry.sdk.metrics._internal.instrument import _Instrument
 from opentelemetry.sdk.metrics._internal.measurement import Measurement
@@ -121,12 +129,22 @@ class _ViewInstrumentMatch:
     def conflicts(self, other: "_ViewInstrumentMatch") -> bool:
         # pylint: disable=protected-access
 
+        # Dropped streams are never exported, so they cannot conflict.
+        # This applies whether both views drop or one drops and the other does not.
+        if isinstance(self._aggregation, _DropAggregation) or isinstance(other._aggregation, _DropAggregation):
+            return False
+
+        same_aggregation = self._aggregation.__class__ == other._aggregation.__class__ or (
+            isinstance(self._aggregation, _HISTOGRAM_AGGREGATIONS)
+            and isinstance(other._aggregation, _HISTOGRAM_AGGREGATIONS)
+        )
+
         result = (
             self._name == other._name
             and self._instrument.unit == other._instrument.unit
             # The aggregation class is being used here instead of data point
             # type since they are functionally equivalent.
-            and self._aggregation.__class__ == other._aggregation.__class__
+            and same_aggregation
         )
         if not result:
             return result
