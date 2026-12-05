@@ -99,6 +99,7 @@ class _ViewInstrumentMatch:
         # instrument's attributes advisory. The advisory only applies when no
         # view configures this aspect of the stream
         self._attribute_keys = self._view._attribute_keys
+        self._exclude_attribute_keys = self._view._exclude_attribute_keys
         if self._attribute_keys is None:
             advisory = getattr(self._instrument, "_advisory", None)
             if isinstance(advisory, _InstrumentAdvisory):
@@ -152,8 +153,14 @@ class _ViewInstrumentMatch:
             # The user can still modify mutable attribute values (lists/dicts)
             # leading to unexpected behavior, but deep copying is expensive.
             attributes = dict(measurement.attributes)
+
         if self._attribute_keys is not None:
-            attributes = {k: v for k, v in attributes.items() if k in self._attribute_keys}
+            attributes = {key: value for key, value in attributes.items() if key in self._attribute_keys}
+
+        if self._exclude_attribute_keys is not None:
+            attributes = {
+                key: value for key, value in attributes.items() if key not in self._exclude_attribute_keys
+            }
 
         aggr_key = _hash_attributes(attributes)
 

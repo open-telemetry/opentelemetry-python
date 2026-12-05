@@ -164,6 +164,43 @@ class TestView(TestCase):
         self.assertEqual(view._name, "name")
         self.assertEqual(view._instrument_name, "instrument_name_1")
 
+    def test_attribute_keys_and_exclude_attribute_keys_overlap(self):
+        view = View(
+            instrument_name="instrument_name",
+            attribute_keys=("method", "status_code"),
+            exclude_attribute_keys=("method", "user_id"),
+        )
+        self.assertEqual(
+            view._attribute_keys,
+            frozenset(("method", "status_code")),
+        )
+        self.assertEqual(
+            view._exclude_attribute_keys,
+            frozenset(("method", "user_id")),
+        )
+
+    def test_attribute_key_normalization_preserves_none_and_empty(self):
+        no_filter = View(instrument_name="instrument_name")
+        empty_filter = View(
+            instrument_name="instrument_name",
+            attribute_keys=(),
+            exclude_attribute_keys=(),
+        )
+
+        self.assertIsNone(no_filter._attribute_keys)
+        self.assertIsNone(no_filter._exclude_attribute_keys)
+        self.assertEqual(empty_filter._attribute_keys, frozenset())
+        self.assertEqual(empty_filter._exclude_attribute_keys, frozenset())
+
+    def test_attribute_keys_and_exclude_attribute_keys_disjoint(self):
+        view = View(
+            instrument_name="instrument_name",
+            attribute_keys=("method", "status_code"),
+            exclude_attribute_keys=("user_id",),
+        )
+
+        self.assertIsNotNone(view)
+
     def test_view_name_without_instrument_name(self):
         cases = [
             ("custom_name", {"instrument_type": Mock}),
