@@ -6,7 +6,6 @@ import logging
 import unittest
 from unittest.mock import MagicMock, patch
 
-from opentelemetry._logs import NoOpLoggerProvider
 from opentelemetry.configuration import (
     ConfigurationError,
     SdkComponents,
@@ -36,6 +35,7 @@ from opentelemetry.configuration.models import (
 from opentelemetry.configuration.models import (
     TracerProvider as TracerProviderConfig,
 )
+from opentelemetry.logs import NoOpLoggerProvider
 from opentelemetry.metrics import NoOpMeterProvider
 from opentelemetry.propagators.composite import CompositePropagator
 from opentelemetry.sdk.metrics import MeterProvider as SdkMeterProvider

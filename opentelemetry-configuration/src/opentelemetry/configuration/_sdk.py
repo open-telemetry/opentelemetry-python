@@ -16,11 +16,6 @@ from dataclasses import dataclass
 from logging import CRITICAL, DEBUG, ERROR, INFO, WARNING, getLogger
 
 from opentelemetry import metrics, trace
-from opentelemetry._logs import (
-    LoggerProvider,
-    NoOpLoggerProvider,
-    set_logger_provider,
-)
 from opentelemetry.configuration._common import _shutdown_quietly
 from opentelemetry.configuration._logger_provider import (
     create_logger_provider,
@@ -43,9 +38,14 @@ from opentelemetry.configuration.models import (
     OpenTelemetryConfiguration,
     SeverityNumber,
 )
+from opentelemetry.logs import (
+    LoggerProvider,
+    NoOpLoggerProvider,
+    set_logger_provider,
+)
 from opentelemetry.propagate import set_global_textmap
 from opentelemetry.propagators.textmap import TextMapPropagator
-from opentelemetry.sdk._logs import LoggerProvider as SdkLoggerProvider
+from opentelemetry.sdk.logs import LoggerProvider as SdkLoggerProvider
 from opentelemetry.sdk.metrics import MeterProvider as SdkMeterProvider
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider as SdkTracerProvider
