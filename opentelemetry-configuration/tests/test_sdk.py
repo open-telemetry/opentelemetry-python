@@ -4,8 +4,6 @@
 import io
 import logging
 import unittest
-from concurrent.futures import ThreadPoolExecutor
-from threading import Event
 from unittest.mock import MagicMock, call, patch
 
 from opentelemetry.configuration import (
