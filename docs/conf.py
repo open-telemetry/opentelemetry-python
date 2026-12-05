@@ -153,10 +153,10 @@ nitpick_ignore = [
         "py:class",
         "opentelemetry.proto.collector.metrics.v1.metrics_service_pb2.ExportMetricsServiceRequest",
     ),
-    ("py:class", "opentelemetry.sdk._logs._internal.export.LogRecordExporter"),
+    ("py:class", "opentelemetry.sdk.logs._internal.export.LogRecordExporter"),
     (
         "py:class",
-        "opentelemetry.sdk._logs._internal.export.LogRecordExportResult",
+        "opentelemetry.sdk.logs._internal.export.LogRecordExportResult",
     ),
     (
         "py:class",
@@ -191,6 +191,10 @@ nitpick_ignore = [
     (
         "py:class",
         "opentelemetry.exporter.http.transport._base.BaseHTTPTransport",
+    ),
+    (
+        "py:class",
+        "opentelemetry.util._compat.SignatureCompatABC",
     ),
 ]
 
@@ -260,11 +264,31 @@ extlinks = {
 
 
 def on_missing_reference(app, env, node, contnode):
-    # FIXME Remove when opentelemetry.metrics._Gauge is renamed to
-    # opentelemetry.metrics.Gauge
-    if node["reftarget"] == "opentelemetry.metrics.Gauge":
+    # FIXME Remove when the API and SDK expose Gauge without the _ prefix.
+    if node["reftarget"] in (
+        "opentelemetry.metrics.Gauge",
+        "opentelemetry.sdk.metrics._internal.instrument.Gauge",
+    ):
         return contnode
+
+
+_LOGS_SOURCE_MODULES = {
+    "opentelemetry.logs": "opentelemetry.logs._internal",
+    "opentelemetry.sdk.logs": "opentelemetry.sdk.logs._internal",
+    "opentelemetry.sdk.logs.export": "opentelemetry.sdk.logs._internal.export",
+}
+
+
+def on_viewcode_follow_imported(_app, module, attribute):
+    # The logs re-exports report their public modules in __module__.
+    # Let Sphinx resolve methods using their own metadata.
+    if not attribute or "." in attribute:
+        return None
+    if (module, attribute) == ("opentelemetry.sdk.logs.export", "InMemoryLogRecordExporter"):
+        return "opentelemetry.sdk.logs._internal.export.in_memory_log_exporter"
+    return _LOGS_SOURCE_MODULES.get(module)
 
 
 def setup(app):
     app.connect("missing-reference", on_missing_reference)
+    app.connect("viewcode-follow-imported", on_viewcode_follow_imported)
