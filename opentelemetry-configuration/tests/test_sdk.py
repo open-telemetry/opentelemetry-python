@@ -148,10 +148,12 @@ class TestConfigureSdkLogLevel(unittest.TestCase):
     @patch("opentelemetry.configuration._sdk.configure_meter_provider")
     @patch("opentelemetry.configuration._sdk.configure_tracer_provider")
     @patch("opentelemetry.configuration._sdk.create_resource")
-    def test_absent_log_level_leaves_logger_unchanged(self, *_mocks):
-        logging.getLogger("opentelemetry").setLevel(logging.ERROR)
-        configure_sdk(_config())
-        self.assertEqual(logging.getLogger("opentelemetry").level, logging.ERROR)
+    def test_absent_log_level_defaults_to_info(self, *_mocks):
+        for initial_level in (logging.NOTSET, logging.DEBUG, logging.WARNING, logging.ERROR):
+            with self.subTest(initial_level=logging.getLevelName(initial_level)):
+                logging.getLogger("opentelemetry").setLevel(initial_level)
+                configure_sdk(_config())
+                self.assertEqual(logging.getLogger("opentelemetry").level, logging.INFO)
 
     @patch("opentelemetry.configuration._sdk.configure_propagator")
     @patch("opentelemetry.configuration._sdk.configure_logger_provider")
