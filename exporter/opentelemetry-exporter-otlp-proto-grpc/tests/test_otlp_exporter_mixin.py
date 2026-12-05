@@ -377,6 +377,38 @@ class TestOTLPExporterMixin(TestCase):
                 "Exporter already shutdown, ignoring batch",
             )
 
+    @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    def test_success_records_rpc_status_code(self):
+        add_TraceServiceServicer_to_server(
+            TraceServiceServicerWithExportParams(StatusCode.OK),
+            self.server,
+        )
+        exporter = OTLPSpanExporterForTesting(insecure=True, meter_provider=self.meter_provider)
+        self.assertEqual(exporter.export([self.span]), SpanExportResult.SUCCESS)
+
+        scope_metrics = self.metric_reader.get_metrics_data().resource_metrics[0].scope_metrics[0]
+        attrs = {m.name: m.data.data_points[0].attributes for m in scope_metrics.metrics}
+        self.assertEqual(attrs["otel.sdk.exporter.operation.duration"]["rpc.status_code"], "OK")
+        self.assertNotIn("error.type", attrs["otel.sdk.exporter.operation.duration"])
+        self.assertNotIn("rpc.status_code", attrs["otel.sdk.exporter.span.exported"])
+
+    @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    def test_shutdown_during_retry_records_error_type(self):
+        add_TraceServiceServicer_to_server(
+            TraceServiceServicerWithExportParams(StatusCode.UNAVAILABLE),
+            self.server,
+        )
+        exporter = OTLPSpanExporterForTesting(insecure=True, meter_provider=self.meter_provider)
+        # Shutdown interrupts the backoff after the first failed attempt.
+        exporter._shutdown_in_progress.set()  # pylint: disable=protected-access
+        with self.assertLogs(level=WARNING):
+            self.assertEqual(exporter.export([self.span]), SpanExportResult.FAILURE)
+
+        scope_metrics = self.metric_reader.get_metrics_data().resource_metrics[0].scope_metrics[0]
+        attrs = {m.name: m.data.data_points[0].attributes for m in scope_metrics.metrics}
+        self.assertEqual(attrs["otel.sdk.exporter.operation.duration"]["error.type"], "_OTHER")
+        self.assertEqual(attrs["otel.sdk.exporter.span.exported"]["error.type"], "_OTHER")
+
     @unittest.skipIf(
         system() == "Windows",
         "For gRPC + windows there's some added delay in the RPCs which breaks the assertion over amount of time passed.",
@@ -461,7 +493,7 @@ class TestOTLPExporterMixin(TestCase):
             "_InactiveRpcError",
         )
         self.assertEqual(
-            metrics[0].data.data_points[0].attributes["rpc.response.status_code"],
+            metrics[0].data.data_points[0].attributes["rpc.status_code"],
             "UNAVAILABLE",
         )
         self.assertEqual(metrics[1].name, "otel.sdk.exporter.span.exported")
@@ -471,14 +503,14 @@ class TestOTLPExporterMixin(TestCase):
             "_InactiveRpcError",
         )
         self.assertNotIn(
-            "rpc.response.status_code",
+            "rpc.status_code",
             metrics[1].data.data_points[0].attributes,
         )
         self.assertEqual(metrics[2].name, "otel.sdk.exporter.span.inflight")
         self.assert_standard_metric_attrs(metrics[2].data.data_points[0].attributes)
         self.assertNotIn("error.type", metrics[2].data.data_points[0].attributes)
         self.assertNotIn(
-            "rpc.response.status_code",
+            "rpc.status_code",
             metrics[2].data.data_points[0].attributes,
         )
 
@@ -597,7 +629,7 @@ class TestOTLPExporterMixin(TestCase):
             "_InactiveRpcError",
         )
         self.assertEqual(
-            metrics[0].data.data_points[0].attributes["rpc.response.status_code"],
+            metrics[0].data.data_points[0].attributes["rpc.status_code"],
             "ALREADY_EXISTS",
         )
         self.assertEqual(metrics[1].name, "otel.sdk.exporter.span.exported")
@@ -607,14 +639,14 @@ class TestOTLPExporterMixin(TestCase):
             "_InactiveRpcError",
         )
         self.assertNotIn(
-            "rpc.response.status_code",
+            "rpc.status_code",
             metrics[1].data.data_points[0].attributes,
         )
         self.assertEqual(metrics[2].name, "otel.sdk.exporter.span.inflight")
         self.assert_standard_metric_attrs(metrics[2].data.data_points[0].attributes)
         self.assertNotIn("error.type", metrics[2].data.data_points[0].attributes)
         self.assertNotIn(
-            "rpc.response.status_code",
+            "rpc.status_code",
             metrics[2].data.data_points[0].attributes,
         )
 

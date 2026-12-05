@@ -103,9 +103,8 @@ from opentelemetry.sdk.trace.export import SpanExportResult
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
 )
-from opentelemetry.semconv._incubating.attributes.rpc_attributes import (
-    RPC_RESPONSE_STATUS_CODE,
-)
+from opentelemetry.semconv.attributes.error_attributes import ErrorTypeValues
+from opentelemetry.semconv.attributes.rpc_attributes import RPC_STATUS_CODE
 from opentelemetry.util._importlib_metadata import entry_points
 from opentelemetry.util.re import parse_env_headers
 
@@ -430,6 +429,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
             for retry_num in range(_MAX_RETRYS):
                 try:
                     if self._client is None:
+                        result.error_type = ErrorTypeValues.OTHER.value
                         return self._result.FAILURE
                     self._client.Export(
                         request=self._translate_data(data),
@@ -437,6 +437,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
                         # An infinite deadline means no limit, which gRPC expresses as None.
                         timeout=None if math.isinf(deadline_sec) else deadline_sec - time(),
                     )
+                    result.response_attrs = {RPC_STATUS_CODE: StatusCode.OK.name}
                     return self._result.SUCCESS  # type: ignore [reportReturnType]
                 except RpcError as error:
                     retry_info_bin = dict(error.trailing_metadata()).get(  # type: ignore [reportAttributeAccessIssue]
@@ -483,7 +484,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
                             exc_info=error.code() == StatusCode.UNKNOWN,  # type: ignore [reportAttributeAccessIssue]
                         )
                         result.error = error
-                        result.error_attrs = {RPC_RESPONSE_STATUS_CODE: error.code().name}
+                        result.response_attrs = {RPC_STATUS_CODE: error.code().name}
                         return self._result.FAILURE  # type: ignore [reportReturnType]
                     logger.warning(
                         "Transient error %s encountered while exporting %s to %s, retrying in %.2fs. Error details: %s",
@@ -497,7 +498,8 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
                 if shutdown:
                     logger.warning("Shutdown in progress, aborting retry.")
                     break
-            # Not possible to reach here but the linter is complaining.
+            # Reached when shutdown interrupts the retry backoff.
+            result.error_type = ErrorTypeValues.OTHER.value
             return self._result.FAILURE  # type: ignore [reportReturnType]
 
     def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
