@@ -1053,17 +1053,22 @@ class _ExponentialBucketHistogramAggregation(_Aggregation[HistogramPoint]):
             if current_bucket == 0:
                 continue
 
-            # Not considering the case where len(previous_buckets) == 0. This
-            # would not happen because self._previous_point is only assigned to
-            # an ExponentialHistogramDataPoint object if self._count != 0.
-
             current_index = current_buckets.index_base + current_bucket_index
             if current_index > current_buckets.index_end:
                 current_index -= len(current_buckets.counts)
 
             index = current_index >> current_change
 
-            if index < previous_buckets.index_start:
+            # The previous buckets can be empty even if earlier collections
+            # had measurements, for example when they only recorded zeros or
+            # only values of the other sign. Start them at the incoming index,
+            # the same way aggregate does for empty buckets.
+            if len(previous_buckets) == 0:
+                previous_buckets.index_start = index
+                previous_buckets.index_end = index
+                previous_buckets.index_base = index
+
+            elif index < previous_buckets.index_start:
                 span = previous_buckets.index_end - index
 
                 if span >= self._max_size:
