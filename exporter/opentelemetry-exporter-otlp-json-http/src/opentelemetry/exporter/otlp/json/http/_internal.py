@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Literal
@@ -68,7 +69,10 @@ def _resolve_timeout(
     raw = os.environ.get(timeout_env_var) or os.environ.get(OTEL_EXPORTER_OTLP_TIMEOUT) or _DEFAULT_TIMEOUT
 
     try:
-        return float(raw)
+        timeout = float(raw)
+        if not math.isfinite(timeout) or timeout < 0:
+            raise ValueError("timeout must be a non-negative finite number")
+        return timeout
     except ValueError:
         _logger.warning(
             "Invalid timeout value %r, using default of %s seconds",

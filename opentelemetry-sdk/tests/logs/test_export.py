@@ -318,6 +318,14 @@ class TestBatchLogRecordProcessor(unittest.TestCase):
             BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=0)
         with self.assertRaises(ValueError):
             BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=-500)
+        with self.assertRaises(ValueError):
+            BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=float("nan"))
+        with self.assertRaises(ValueError):
+            BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=float("inf"))
+        with self.assertRaises(ValueError):
+            BatchLogRecordProcessor(InMemoryLogRecordExporter(), schedule_delay_millis=float("nan"))
+        with self.assertRaises(ValueError):
+            BatchLogRecordProcessor(InMemoryLogRecordExporter(), schedule_delay_millis=float("inf"))
 
     def test_emit_call_log_record(self):
         exporter = InMemoryLogRecordExporter()
