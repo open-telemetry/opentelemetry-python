@@ -86,9 +86,7 @@ def _validate_explicit_bucket_boundaries_advisory(
         except (KeyError, TypeError):
             pass
 
-    _logger.warning(
-        "explicit_bucket_boundaries_advisory must be a sequence of finite, strictly increasing numbers"
-    )
+    _logger.warning("explicit_bucket_boundaries_advisory must be a sequence of finite, strictly increasing numbers")
     return None
 
 
