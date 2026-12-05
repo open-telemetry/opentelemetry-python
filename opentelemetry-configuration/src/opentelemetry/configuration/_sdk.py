@@ -12,11 +12,15 @@ process global providers and propagator.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from contextlib import ExitStack
 from dataclasses import dataclass
 from logging import CRITICAL, DEBUG, ERROR, INFO, WARNING, getLogger
+from threading import Lock
 
 from opentelemetry import metrics, trace
 from opentelemetry.configuration._common import _shutdown_quietly
+from opentelemetry.configuration._exceptions import ConfigurationError
 from opentelemetry.configuration._logger_provider import (
     create_logger_provider,
 )
@@ -51,6 +55,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider as SdkTracerProvider
 
 _logger = getLogger(__name__)
+_CONFIGURE_SDK_LOCK = Lock()
 
 # Maps OTel SeverityNumber groups to Python logging levels.
 # The numbered variants (debug2, info3, …) are sub-levels within the same
@@ -100,11 +105,12 @@ class SdkComponents:
 
     def shutdown(self) -> None:
         """Shut down every SDK provider; no-op providers are skipped."""
-        _shutdown_providers([self.tracer_provider, self.meter_provider, self.logger_provider])
+        # The tracer and logger providers can record metrics during shutdown.
+        _shutdown_providers((self.logger_provider, self.tracer_provider, self.meter_provider))
 
 
 def _shutdown_providers(
-    providers: list[trace.TracerProvider | metrics.MeterProvider | LoggerProvider],
+    providers: Iterable[trace.TracerProvider | metrics.MeterProvider | LoggerProvider],
 ) -> None:
     """Shut down SDK providers, logging rather than raising on failure."""
     for provider in providers:
@@ -188,7 +194,7 @@ def create_sdk(config: OpenTelemetryConfiguration) -> SdkComponents:
             )
             created.append(logger_provider)
     except Exception:
-        _shutdown_providers(created)
+        _shutdown_providers(reversed(created))
         raise
 
     return SdkComponents(
@@ -203,39 +209,49 @@ def create_sdk(config: OpenTelemetryConfiguration) -> SdkComponents:
 def configure_sdk(config: OpenTelemetryConfiguration) -> SdkComponents:
     """Configure the global SDK from a declarative configuration model.
 
-    Creates every component with :func:`create_sdk` before any global is
-    touched, so a creation error leaves the global providers and propagator
-    unchanged. On success, installs the tracer, meter, and logger providers
-    (no-op ones included, so the API never falls back to
-    environment-selected providers) and the text map propagator as globals,
-    applies ``log_level`` to the internal ``opentelemetry`` logger, and,
-    unless the configuration is disabled, activates the instrumentation
-    listed under ``instrumentation/development``.
+    Applies ``log_level`` to the internal ``opentelemetry`` logger during
+    creation and restores its previous level if creation fails.
+
+    After all components are created, calls the global setters for the
+    providers and text map propagator. Each provider setter accepts a single
+    assignment. When enabled, activates the instrumentation listed under
+    ``instrumentation/development``.
 
     Args:
         config: Configuration model, from ``load_config`` or built in code.
 
     Returns:
-        The installed SDK components, e.g. for shutting them down.
+        The created SDK components, e.g. for shutting them down.
 
     Raises:
-        ConfigurationError: If the configuration is invalid or a component
-            cannot be created.
+        ConfigurationError: If another installation is in progress, the
+            configuration is invalid, or a component cannot be created.
 
     Example:
         >>> from opentelemetry.configuration import configure_sdk, load_config
         >>> components = configure_sdk(load_config("otel-config.yaml"))
     """
-    components = create_sdk(config)
+    # A component factory may call configure_sdk again on the same thread.
+    # pylint: disable-next=consider-using-with
+    if not _CONFIGURE_SDK_LOCK.acquire(blocking=False):
+        raise ConfigurationError("An SDK installation is already in progress")
 
-    trace.set_tracer_provider(components.tracer_provider)
-    metrics.set_meter_provider(components.meter_provider)
-    set_logger_provider(components.logger_provider)
-    set_global_textmap(components.propagator)
+    try:
+        with ExitStack() as restore_log_level:
+            if config.log_level is not None:
+                sdk_logger = getLogger("opentelemetry")
+                restore_log_level.callback(sdk_logger.setLevel, sdk_logger.level)
+                sdk_logger.setLevel(_SEVERITY_TO_LOGGING_LEVEL.get(config.log_level, INFO))
 
-    if config.log_level is not None:
-        level = _SEVERITY_TO_LOGGING_LEVEL.get(config.log_level, INFO)
-        getLogger("opentelemetry").setLevel(level)
+            components = create_sdk(config)
+            restore_log_level.pop_all()
+
+        trace.set_tracer_provider(components.tracer_provider)
+        metrics.set_meter_provider(components.meter_provider)
+        set_logger_provider(components.logger_provider)
+        set_global_textmap(components.propagator)
+    finally:
+        _CONFIGURE_SDK_LOCK.release()
 
     if not config.disabled:
         configure_instrumentation(config.instrumentation_development)

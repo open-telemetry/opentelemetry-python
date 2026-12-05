@@ -9,8 +9,8 @@ tracer_provider:
         exporter:
           otlp_http:
             endpoint: http://${OTEL_COLLECTOR_ENDPOINT}:4318/v1/traces
-meter_provider:
-  readers:
-    - periodic:
+logger_provider:
+  processors:
+    - simple:
         exporter:
           bogus_exporter: {}

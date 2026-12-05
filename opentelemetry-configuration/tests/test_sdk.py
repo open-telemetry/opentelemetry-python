@@ -4,7 +4,9 @@
 import io
 import logging
 import unittest
-from unittest.mock import MagicMock, patch
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from unittest.mock import MagicMock, call, patch
 
 from opentelemetry.configuration import (
     ConfigurationError,
@@ -35,10 +37,14 @@ from opentelemetry.configuration.models import (
 from opentelemetry.configuration.models import (
     TracerProvider as TracerProviderConfig,
 )
-from opentelemetry.logs import NoOpLoggerProvider
+from opentelemetry.logs import LogRecord, NoOpLoggerProvider
 from opentelemetry.metrics import NoOpMeterProvider
 from opentelemetry.propagators.composite import CompositePropagator
+from opentelemetry.sdk.environment_variables import OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED
+from opentelemetry.sdk.logs import LoggerProvider as SdkLoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor, InMemoryLogRecordExporter
 from opentelemetry.sdk.metrics import MeterProvider as SdkMeterProvider
+from opentelemetry.sdk.metrics.export import ConsoleMetricExporter, PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider as SdkTracerProvider
 from opentelemetry.trace import NoOpTracerProvider
@@ -163,6 +169,9 @@ class TestCreateSdk(_PatchedGlobalsTestCase):
     def test_failure_shuts_down_created_providers(self):
         created_meter_provider = MagicMock(spec=SdkMeterProvider)
         created_tracer_provider = MagicMock(spec=SdkTracerProvider)
+        shutdown_calls = MagicMock()
+        shutdown_calls.attach_mock(created_meter_provider.shutdown, "meter")
+        shutdown_calls.attach_mock(created_tracer_provider.shutdown, "tracer")
         with (
             patch(
                 "opentelemetry.configuration._sdk.create_meter_provider",
@@ -187,8 +196,7 @@ class TestCreateSdk(_PatchedGlobalsTestCase):
                 )
 
         self.assertEqual(str(ctx.exception), "boom")
-        created_meter_provider.shutdown.assert_called_once_with()
-        created_tracer_provider.shutdown.assert_called_once_with()
+        self.assertEqual(shutdown_calls.mock_calls, [call.tracer(), call.meter()])
 
     def test_failure_during_cleanup_still_raises_original_error(self):
         created_tracer_provider = MagicMock(spec=SdkTracerProvider)
@@ -234,6 +242,40 @@ class TestSdkComponentsShutdown(unittest.TestCase):
         components.shutdown()
 
         tracer_provider.shutdown.assert_called_once_with()
+
+    @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    def test_shutdown_exports_metrics_for_drained_logs(self):
+        resource = Resource.get_empty()
+        metric_exporter = ConsoleMetricExporter()
+        reader = PeriodicExportingMetricReader(metric_exporter, export_interval_millis=60_000)
+        meter_provider = SdkMeterProvider(metric_readers=[reader], resource=resource, shutdown_on_exit=False)
+        logger_provider = SdkLoggerProvider(resource=resource, shutdown_on_exit=False, meter_provider=meter_provider)
+        log_exporter = InMemoryLogRecordExporter()
+        logger_provider.add_log_record_processor(
+            BatchLogRecordProcessor(log_exporter, schedule_delay_millis=60_000, meter_provider=meter_provider)
+        )
+        components = SdkComponents(
+            NoOpTracerProvider(), meter_provider, logger_provider, CompositePropagator([]), resource
+        )
+
+        with patch.object(metric_exporter, "export") as export:
+            try:
+                logger_provider.get_logger(__name__).emit(LogRecord(body="queued"))
+            finally:
+                components.shutdown()
+
+        self.assertEqual([log.log_record.body for log in log_exporter.get_finished_logs()], ["queued"])
+        export.assert_called_once()
+        metrics_data = export.call_args.args[0]
+        processed = [
+            point.value
+            for resource_metrics in metrics_data.resource_metrics
+            for scope_metrics in resource_metrics.scope_metrics
+            for metric in scope_metrics.metrics
+            if metric.name == "otel.sdk.processor.log.processed"
+            for point in metric.data.data_points
+        ]
+        self.assertEqual(processed, [1])
 
 
 class TestConfigureSdk(_PatchedGlobalsTestCase):
@@ -343,16 +385,27 @@ class TestConfigureSdkLogLevel(_PatchedGlobalsTestCase):
 
     def test_log_level_applied_when_disabled(self):
         logging.getLogger("opentelemetry").setLevel(logging.WARNING)
-        with self.assertLogs("opentelemetry.configuration._sdk", level="WARNING"):
+        with self.assertNoLogs("opentelemetry", level="WARNING"):
             configure_sdk(_config(disabled=True, log_level=SeverityNumber.error))
-        self.assertEqual(logging.getLogger("opentelemetry").level, logging.ERROR)
+            self.assertEqual(logging.getLogger("opentelemetry").level, logging.ERROR)
 
-    def test_log_level_not_applied_on_failure(self):
-        logging.getLogger("opentelemetry").setLevel(logging.WARNING)
+    def test_create_sdk_does_not_set_log_level(self):
+        with self.assertLogs("opentelemetry", level="WARNING"):
+            create_sdk(_config(disabled=True, log_level=SeverityNumber.error))
+            self.assertEqual(logging.getLogger("opentelemetry").level, logging.WARNING)
+
+    def test_log_level_restored_on_creation_failure(self):
+        sdk_logger = logging.getLogger("opentelemetry")
+        sdk_logger.setLevel(logging.NOTSET)
+
+        def fail_during_creation(_):
+            self.assertEqual(sdk_logger.level, logging.ERROR)
+            raise ConfigurationError("boom")
+
         with patch(
             "opentelemetry.configuration._sdk.create_propagator",
-            side_effect=ConfigurationError("boom"),
+            side_effect=fail_during_creation,
         ):
-            with self.assertRaises(ConfigurationError):
+            with self.assertRaisesRegex(ConfigurationError, "boom"):
                 configure_sdk(_config(log_level=SeverityNumber.error))
-        self.assertEqual(logging.getLogger("opentelemetry").level, logging.WARNING)
+        self.assertEqual(sdk_logger.level, logging.NOTSET)

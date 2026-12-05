@@ -271,6 +271,27 @@ class TestParseConfigSource(unittest.TestCase):
                 self.assertIsInstance(config, OpenTelemetryConfiguration)
                 self.assertEqual(config.file_format, "1.0")
 
+    def test_stream_read_failure_preserves_cause(self):
+        read_error = OSError("read failed")
+        with (
+            io.StringIO() as stream,
+            patch.object(stream, "name", "config.yaml", create=True),
+            patch.object(stream, "read", side_effect=read_error),
+            self.assertRaisesRegex(ConfigurationError, "Failed to read configuration stream: config.yaml") as ctx,
+        ):
+            load_config(stream, file_format="yaml")
+
+        self.assertIs(ctx.exception.__cause__, read_error)
+
+    def test_closed_stream_read_failure(self):
+        stream = io.StringIO()
+        stream.close()
+
+        with self.assertRaisesRegex(ConfigurationError, "Failed to read configuration stream: <stream>") as ctx:
+            load_config(stream, file_format="yaml")
+
+        self.assertIsInstance(ctx.exception.__cause__, ValueError)
+
     def test_stream_without_file_format_raises(self):
         with self.assertRaises(ValueError) as ctx:
             load_config(io.StringIO('file_format: "1.0"\n'))

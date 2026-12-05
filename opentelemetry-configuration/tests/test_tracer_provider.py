@@ -105,7 +105,7 @@ from opentelemetry.configuration.models import (
     TracerProvider as TracerProviderConfig,
 )
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import SynchronousMultiSpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import (
     BatchSpanProcessor,
     ConsoleSpanExporter,
@@ -677,21 +677,35 @@ class TestCreateSpanExporterAndProcessor(unittest.TestCase):  # pylint: disable=
                     "opentelemetry.exporter.otlp.proto.http": None,
                 },
             ),
-            patch.object(BatchSpanProcessor, "shutdown") as mock_shutdown,
+            patch.object(
+                BatchSpanProcessor, "shutdown", autospec=True, side_effect=BatchSpanProcessor.shutdown
+            ) as mock_shutdown,
             self.assertRaises(ConfigurationError),
         ):
             create_tracer_provider(self._make_partial_failure_config())
         mock_shutdown.assert_called_once()
 
     def test_failed_cleanup_does_not_mask_configuration_error(self):
+        shutdown = SynchronousMultiSpanProcessor.shutdown
+
+        def fail_after_shutdown(processor):
+            shutdown(processor)
+            raise RuntimeError("shutdown failed")
+
+        def create_provider(*args, **kwargs):
+            provider = TracerProvider(*args, **kwargs)
+            self.addCleanup(provider.shutdown)
+            return provider
+
         with (
+            patch("opentelemetry.configuration._tracer_provider.TracerProvider", side_effect=create_provider),
             patch(
                 "opentelemetry.configuration._tracer_provider._create_otlp_http_span_exporter",
                 side_effect=ConfigurationError("exporter failed"),
             ),
-            patch.object(TracerProvider, "shutdown", side_effect=RuntimeError("shutdown failed")),
+            patch.object(SynchronousMultiSpanProcessor, "shutdown", autospec=True, side_effect=fail_after_shutdown),
             self.assertLogs("opentelemetry.configuration._common", level="ERROR") as logs,
-            self.assertRaises(ConfigurationError),
+            self.assertRaisesRegex(ConfigurationError, "exporter failed"),
         ):
             create_tracer_provider(self._make_partial_failure_config())
         self.assertIn("Failed to shut down TracerProvider", logs.output[0])

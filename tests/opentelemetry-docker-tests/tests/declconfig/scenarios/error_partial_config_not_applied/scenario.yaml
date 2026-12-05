@@ -1,6 +1,6 @@
 description: >
-  A meter exporter that fails to load fails configuration without installing
-  the tracer provider that was already created, so nothing is exported.
+  A log exporter fails to load after the tracer provider has been created.
+  Configuration fails, the tracer provider stays unset, and no spans are exported.
 until:
   - exited: {}
 expect:

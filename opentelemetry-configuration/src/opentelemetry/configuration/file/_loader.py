@@ -299,7 +299,11 @@ def load_config(
         if file_format is None:
             raise ValueError("file_format is required when parsing configuration from a stream")
         source_name = getattr(source, "name", "<stream>")
-        content = source.read()
+        try:
+            content = source.read()
+        except Exception as exc:
+            _logger.exception("Failed to read configuration stream: %s", source_name)
+            raise ConfigurationError(f"Failed to read configuration stream: {source_name}") from exc
 
     data = _parse_config_content(content, file_format, source_name)
 
