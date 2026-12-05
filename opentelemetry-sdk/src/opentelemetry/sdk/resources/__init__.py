@@ -65,7 +65,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from json import dumps
 from os import environ
-from types import ModuleType, NoneType
+from types import ModuleType
 from urllib import parse
 
 from opentelemetry.attributes import BoundedAttributes
@@ -279,15 +279,12 @@ class Resource:
         )
 
     def __hash__(self) -> int:
-        if self._hash is not None:
-            return self._hash
-        computed = hash(
-            f"{dumps(self._attributes.copy(), sort_keys=True, default=_json_default)}"
-            f"|{self._schema_url}|{self._schema_url_conflict}"
-        )
-        if all(_is_immutable_value(v) for v in self._attributes.values()):
-            self._hash = computed
-        return computed
+        if self._hash is None:
+            self._hash = hash(
+                f"{dumps(self._attributes.copy(), sort_keys=True, default=_json_default)}"
+                f"|{self._schema_url}|{self._schema_url_conflict}"
+            )
+        return self._hash
 
     def to_json(self, indent: int | None = 4) -> str:
         return dumps(
@@ -298,15 +295,6 @@ class Resource:
             indent=indent,
             default=_json_default,
         )
-
-
-def _is_immutable_value(value: AnyValue) -> bool:
-    """Return True if a cleaned attribute value contains no mutable containers."""
-    if isinstance(value, (NoneType, bool, int, float, str, bytes)):
-        return True
-    if isinstance(value, tuple):
-        return all(_is_immutable_value(item) for item in value)
-    return False
 
 
 def _json_default(value: object) -> str:
