@@ -396,3 +396,137 @@ class TestW3CBaggagePropagator(TestCase):
         self.assertEqual(carrier, {"baggage": "transaction=string%20with%20spaces"})
 
         self.assertEqual(context, {"abc": {"transaction": "string with spaces"}})
+
+    def test_extract_raw_header_length_limit_boundaries(self):
+        max_raw = W3CBaggagePropagator._MAX_RAW_HEADER_LENGTH
+
+        exact_single = "k1=v1" + " " * (max_raw - 5)
+        with self.assertNoLogs(level=WARNING):
+            self.assertEqual(self._extract(exact_single), {"k1": "v1"})
+
+        exact_trailing_comma = "k1=v1" + " " * (max_raw - 6) + ","
+        with self.assertNoLogs(level=WARNING):
+            self.assertEqual(self._extract(exact_trailing_comma), {"k1": "v1"})
+
+        over_trailing_comma = "k1=v1" + " " * (max_raw - 5) + ","
+        with self.assertLogs(level=WARNING) as warning:
+            result = self._extract(over_trailing_comma)
+        self.assertEqual(result, {})
+        self.assertEqual(len(warning.output), 1)
+        self.assertIn(
+            "exceeded the maximum number of scanned characters",
+            warning.output[0],
+        )
+
+        over_single = "a" * (max_raw + 1) + ",k1=v1"
+        with self.assertLogs(level=WARNING) as warning:
+            result = self._extract(over_single)
+        self.assertEqual(result, {})
+        self.assertEqual(len(warning.output), 1)
+        self.assertIn(
+            "exceeded the maximum number of scanned characters",
+            warning.output[0],
+        )
+
+        # Combined length with implicit separator comma equals max_raw (32767 + 1 + 32768).
+        exact_multi = ["k1=v1" + " " * 32762, "k2=v2" + " " * 32763]
+        with self.assertNoLogs(level=WARNING):
+            self.assertEqual(
+                get_all(self.propagator.extract({"baggage": exact_multi})),
+                {"k1": "v1", "k2": "v2"},
+            )
+
+        # Combined length with implicit separator comma is max_raw + 1 (32768 + 1 + 32768).
+        over_multi = ["k1=v1" + " " * 32763, "k2=v2" + " " * 32763]
+        with self.assertLogs(level=WARNING) as warning:
+            result = get_all(self.propagator.extract({"baggage": over_multi}))
+        self.assertEqual(result, {"k1": "v1"})
+        self.assertEqual(len(warning.output), 1)
+        self.assertIn(
+            "exceeded the maximum number of scanned characters",
+            warning.output[0],
+        )
+
+    def test_extract_raw_entries_limit_boundaries(self):
+        max_entries = W3CBaggagePropagator._MAX_RAW_ENTRIES
+
+        exact_header = "," * (max_entries - 1) + "key1=val1"
+        with self.assertNoLogs(level=WARNING):
+            self.assertEqual(self._extract(exact_header), {"key1": "val1"})
+
+        over_header = "," * max_entries + "key1=val1"
+        with self.assertLogs(level=WARNING) as warning:
+            result = self._extract(over_header)
+        self.assertEqual(result, {})
+        self.assertEqual(len(warning.output), 1)
+        self.assertIn(
+            "exceeded the maximum number of scanned list-members",
+            warning.output[0],
+        )
+
+    def test_extract_truncates_key_at_exact_boundary(self):
+        exact_key = "a" * 64
+        with self.assertLogs(level=WARNING) as exact_warning:
+            self._extract(f"{exact_key}=\u00e9")
+        self.assertEqual(len(exact_warning.output), 1)
+        self.assertIn(f"`{exact_key}`", exact_warning.output[0])
+        self.assertNotIn("...", exact_warning.output[0])
+
+        over_key = "b" * 65
+        with self.assertLogs(level=WARNING) as over_warning:
+            self._extract(f"{over_key}=\u00e9")
+        self.assertEqual(len(over_warning.output), 1)
+        self.assertIn(f"`{'b' * 64}...`", over_warning.output[0])
+
+    def test_extract_deduplicates_and_truncates_warnings(self):
+        long_key = "k" * 100
+        long_val = "v" * (W3CBaggagePropagator._MAX_PAIR_LENGTH + 1)
+        header = ",".join(
+            [
+                f"{long_key}=\u00e9",
+                f"{long_key}2=\u00e9",
+                f"{long_key}={long_val}",
+                f"{long_key}2={long_val}",
+                f"{long_key}bad1",
+                f"{long_key}bad2",
+                f"invalid key={'x' * 80}",
+                f"invalid key2={'y' * 80}",
+                "key1=val1",
+            ]
+        )
+        with self.assertLogs(level=WARNING) as warning:
+            result = self._extract(header)
+        self.assertEqual(result, {"key1": "val1"})
+        self.assertEqual(len(warning.output), 4)
+        self.assertTrue(any("contains non-ASCII characters" in msg for msg in warning.output))
+        self.assertTrue(any("exceeded the maximum number of bytes per list-member" in msg for msg in warning.output))
+        self.assertTrue(any("doesn't match the format" in msg for msg in warning.output))
+        self.assertTrue(any("Invalid baggage entry" in msg for msg in warning.output))
+        for msg in warning.output:
+            self.assertIn("...", msg)
+            self.assertNotIn("k" * 65, msg)
+            self.assertNotIn("x" * 65, msg)
+
+    def test_inject_deduplicates_and_truncates_warnings(self):
+        invalid_key_1 = "bad key " * 12
+        invalid_key_2 = "bad/key " * 12
+        long_val = "v" * W3CBaggagePropagator._MAX_PAIR_LENGTH
+        with self.assertLogs(level=WARNING) as warning:
+            baggage_str = self._inject(
+                {
+                    invalid_key_1: "v1",
+                    invalid_key_2: "v2",
+                    "k1": long_val,
+                    "k2": long_val,
+                    "valid": "ok",
+                }
+            )
+        self.assertEqual(baggage_str, "valid=ok")
+        self.assertEqual(len(warning.output), 2)
+        self.assertIn("is not a valid token", warning.output[0])
+        self.assertIn("...", warning.output[0])
+        self.assertNotIn("bad key " * 9, warning.output[0])
+        self.assertIn(
+            "exceeded the maximum number of bytes per list-member",
+            warning.output[1],
+        )
