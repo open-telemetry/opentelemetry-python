@@ -408,6 +408,16 @@ class TestW3CBaggagePropagator(TestCase):
         with self.assertNoLogs(level=WARNING):
             self.assertEqual(self._extract(exact_trailing_comma), {"k1": "v1"})
 
+        over_trailing_comma = "k1=v1" + " " * (max_raw - 5) + ","
+        with self.assertLogs(level=WARNING) as warning:
+            result = self._extract(over_trailing_comma)
+        self.assertEqual(result, {})
+        self.assertEqual(len(warning.output), 1)
+        self.assertIn(
+            "exceeded the maximum number of scanned characters",
+            warning.output[0],
+        )
+
         over_single = "a" * (max_raw + 1) + ",k1=v1"
         with self.assertLogs(level=WARNING) as warning:
             result = self._extract(over_single)

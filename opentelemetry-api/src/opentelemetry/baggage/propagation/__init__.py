@@ -241,7 +241,7 @@ def _split_baggage_entries(
                     max_raw_entries,
                 )
                 return
-            end = header.find(",", start, min(header_len, start + remaining + 1)) if remaining >= 0 else -1
+            end = header.find(",", start, min(header_len, start + remaining)) if remaining >= 0 else -1
             if end == -1:
                 segment_len = header_len - start
                 if segment_len > remaining:
