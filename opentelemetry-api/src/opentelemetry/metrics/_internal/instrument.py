@@ -4,6 +4,7 @@
 # pylint: disable=too-many-ancestors
 
 
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Generator, Iterable, Sequence
 from dataclasses import dataclass
@@ -71,11 +72,21 @@ def _validate_explicit_bucket_boundaries_advisory(
     if isinstance(explicit_bucket_boundaries_advisory, Sequence):
         try:
             if all(isinstance(entry, (float, int)) for entry in explicit_bucket_boundaries_advisory):
-                return tuple(explicit_bucket_boundaries_advisory)
+                boundaries = tuple(explicit_bucket_boundaries_advisory)
+                # Mirrors the check _ExplicitBucketHistogramAggregation.__init__
+                # raises on. Catching it here means a bad advisory is dropped
+                # with a warning when the histogram is created, instead of
+                # raising uncaught out of every record() call once the
+                # aggregation is actually built.
+                if all(
+                    math.isfinite(bound) and (idx == 0 or boundaries[idx - 1] < bound)
+                    for idx, bound in enumerate(boundaries)
+                ):
+                    return boundaries
         except (KeyError, TypeError):
             pass
 
-    _logger.warning("explicit_bucket_boundaries_advisory must be a sequence of numbers")
+    _logger.warning("explicit_bucket_boundaries_advisory must be a sequence of finite, strictly increasing numbers")
     return None
 
 
