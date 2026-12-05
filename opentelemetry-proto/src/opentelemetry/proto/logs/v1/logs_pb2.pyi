@@ -343,6 +343,8 @@ class LogRecord(google.protobuf.message.Message):
     as an event.
 
     [Optional].
+
+    [Since v1.5.0]
     """
     def __init__(
         self,

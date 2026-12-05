@@ -75,17 +75,17 @@ class ProfilesDictionary(google.protobuf.message.Message):
       │                                n-1
       │ 1-n         ┌───────────────────────────────────────┐
       ▼             │                                       ▽
-    ┌──────────────────┐   1-n   ┌─────────────────┐   ┌──────────┐
+    ┌──────────────────┐   n-n   ┌─────────────────┐   ┌──────────┐
     │      Sample      │ ──────▷ │ KeyValueAndUnit │   │   Link   │
     └──────────────────┘         └─────────────────┘   └──────────┘
       │                              △      △
-      │ n-1                          │      │ 1-n
+      │ n-1                          │      │ n-n
       ▽                              │      │
     ┌──────────────────┐             │      │
     │      Stack       │             │      │
     └──────────────────┘             │      │
-      │                     1-n      │      │
-      │ 1-n         ┌────────────────┘      │
+      │                     n-n      │      │
+      │ n-n         ┌────────────────┘      │
       ▽             │                       │
     ┌──────────────────┐   n-1   ┌─────────────┐
     │     Location     │ ──────▷ │   Mapping   │
@@ -97,35 +97,40 @@ class ProfilesDictionary(google.protobuf.message.Message):
     │       Line       │
     └──────────────────┘
       │
-      │ 1-1
+      │ n-1
       ▽
     ┌──────────────────┐
     │     Function     │
     └──────────────────┘
 
-    ProfilesDictionary represents the profiles data shared across the
-    entire message being sent. The following applies to all fields in this
-    message:
+    ProfilesDictionary contains all the dictionary tables that are shared
+    across the entire ProfilesData message.
+
+    The following applies to all fields in this message:
 
     - A dictionary is an array of dictionary items. Users of the dictionary
       compactly reference the items using the index within the array.
 
-    - A dictionary MUST have a zero value encoded as the first element. This
+    - The element at index 0 MUST be the zero value for the dictionary's element
+      type (e.g. `""` for `string_table`, `Location{}` for `location_table`). This
       allows for _index fields pointing into the dictionary to use a 0 pointer
       value to indicate 'null' / 'not set'. Unless otherwise defined, a 'zero
       value' message value is one with all default field values, so as to
       minimize wire encoded size.
 
-    - There SHOULD NOT be dupes in a dictionary. The identity of dictionary
-      items is based on their value, recursively as needed. If a particular
-      implementation does emit duplicated items, it MUST NOT attempt to give them
-      meaning based on the index or order. A profile processor may remove
-      duplicate items and this MUST NOT have any observable effects for
-      consumers.
+    - There SHOULD NOT be duplicate items in a dictionary. The identity of a
+      dictionary item is based on its value, recursively as needed. If a particular
+      implementation does emit duplicate items, it MUST NOT attempt to give them
+      meaning based on the index or order. A profile processor MAY remove
+      duplicates and this MUST NOT have any observable effects for consumers.
 
     - There SHOULD NOT be orphaned (unreferenced) items in a dictionary. A
-      profile processor may remove ("garbage-collect") orphaned items and this
+      profile processor MAY remove ("garbage-collect") orphaned items and this
       MUST NOT have any observable effects for consumers.
+
+    Status: [Alpha]
+
+    [Since v1.7.0]
     """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -142,40 +147,56 @@ class ProfilesDictionary(google.protobuf.message.Message):
         """Mappings from address ranges to the image/binary/library mapped
         into that address range referenced by locations via Location.mapping_index.
 
-        mapping_table[0] must always be zero value (Mapping{}) and present.
+        mapping_table[0] MUST be the zero value (Mapping{}) and present.
+
+        [Since v1.7.0]
         """
     @property
     def location_table(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___Location]:
         """Locations referenced by samples via Stack.location_indices.
 
-        location_table[0] must always be zero value (Location{}) and present.
+        location_table[0] MUST be the zero value (Location{}) and present.
+
+        [Since v1.7.0]
         """
     @property
     def function_table(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___Function]:
         """Functions referenced by locations via Line.function_index.
 
-        function_table[0] must always be zero value (Function{}) and present.
+        function_table[0] MUST be the zero value (Function{}) and present.
+
+        [Since v1.7.0]
         """
     @property
     def link_table(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___Link]:
         """Links referenced by samples via Sample.link_index.
 
-        link_table[0] must always be zero value (Link{}) and present.
+        link_table[0] MUST be the zero value (Link{}) and present.
+        Note that whilst Link{trace_id=array[0], span_id=array[0]} and
+        Link{trace_id=array[16], span_id=array[8]} filled with zero-value bytes
+        are both appropriate zero/invalid values per the trace.proto:Span definition,
+        the latter SHOULD be used for link_table[0] for better compatibility with codecs
+        strictly expecting 16/8 byte array lengths.
+
+        [Since v1.7.0]
         """
     @property
     def string_table(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.str]:
         """A common table for strings referenced by various messages.
 
-        string_table[0] must always be "" and present.
+        string_table[0] MUST be "" and present.
+
+        [Since v1.7.0]
         """
     @property
     def attribute_table(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___KeyValueAndUnit]:
         """A common table for attributes referenced by the Profile, Sample, Mapping
-        and Location messages below through attribute_indices field. Each entry is
-        a key/value pair with an optional unit. Since this is a dictionary table,
-        multiple entries with the same key may be present, unlike direct attribute
-        tables like Resource.attributes. The referencing attribute_indices fields,
-        though, do maintain the key uniqueness requirement.
+        and Location messages, through their attribute_indices field. Each entry is
+        a key/value pair with an optional unit in UCUM format. Since this is a
+        dictionary table, multiple entries with the same key MAY be present,
+        unlike direct attribute tables like Resource.attributes.
+        However, the referencing attribute_indices fields MUST maintain the key
+        uniqueness requirement.
 
         It's recommended to use attributes for variables with bounded cardinality,
         such as categorical variables
@@ -185,17 +206,21 @@ class ProfilesDictionary(google.protobuf.message.Message):
         impractically increasing the profile size.
 
         Examples of attributes:
-            "/http/user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/71.0.3578.98 Safari/537.36"
-            "abc.com/myattribute": true
+            "user_agent.original": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/71.0.3578.98 Safari/537.36"
+            "com.example.myattribute": true
             "allocation_size": 128 bytes
 
-        attribute_table[0] must always be zero value (KeyValueAndUnit{}) and present.
+        attribute_table[0] MUST be the zero value (KeyValueAndUnit{}) and present.
+
+        [Since v1.7.0]
         """
     @property
     def stack_table(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___Stack]:
         """Stacks referenced by samples via Sample.stack_index.
 
-        stack_table[0] must always be zero value (Stack{}) and present.
+        stack_table[0] MUST be the zero value (Stack{}) and present.
+
+        [Since v1.8.0]
         """
     def __init__(
         self,
@@ -224,6 +249,10 @@ class ProfilesData(google.protobuf.message.Message):
 
     When new fields are added into this message, the OTLP request MUST be updated
     as well.
+
+    Status: [Alpha]
+
+    [Since v1.4.0]
     """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -239,12 +268,17 @@ class ProfilesData(google.protobuf.message.Message):
         from non-containerized processes.
         Other resource groupings are possible as well and clarified via
         Resource.attributes and semantic conventions.
-        Tools that visualize profiles should prefer displaying
-        resources_profiles[0].scope_profiles[0].profiles[0] by default.
+        Tools that visualize profiles SHOULD prefer displaying
+        resource_profiles[0].scope_profiles[0].profiles[0] by default.
+
+        [Since v1.4.0]
         """
     @property
     def dictionary(self) -> global___ProfilesDictionary:
-        """One instance of ProfilesDictionary"""
+        """A single instance of ProfilesDictionary shared across the entire message.
+
+        [Since v1.7.0]
+        """
     def __init__(
         self,
         *,
@@ -258,7 +292,12 @@ global___ProfilesData = ProfilesData
 
 @typing_extensions.final
 class ResourceProfiles(google.protobuf.message.Message):
-    """A collection of ScopeProfiles from a Resource."""
+    """A collection of ScopeProfiles from a Resource.
+
+    Status: [Alpha]
+
+    [Since v1.4.0]
+    """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
@@ -269,17 +308,24 @@ class ResourceProfiles(google.protobuf.message.Message):
     def resource(self) -> opentelemetry.proto.resource.v1.resource_pb2.Resource:
         """The resource for the profiles in this message.
         If this field is not set then no resource info is known.
+
+        [Since v1.4.0]
         """
     @property
     def scope_profiles(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___ScopeProfiles]:
-        """A list of ScopeProfiles that originate from a resource."""
+        """A list of ScopeProfiles that originate from this resource.
+
+        [Since v1.4.0]
+        """
     schema_url: builtins.str
     """The Schema URL, if known. This is the identifier of the Schema that the resource data
     is recorded in. Notably, the last part of the URL path is the version number of the
     schema: http[s]://server[:port]/path/<version>. To learn more about Schema URL see
     https://opentelemetry.io/docs/specs/otel/schemas/#schema-url
     This schema_url applies to the data in the "resource" field. It does not apply
-    to the data in the "scope_profiles" field which have their own schema_url field.
+    to the data in the "scope_profiles" field, which has its own schema_url field.
+
+    [Since v1.4.0]
     """
     def __init__(
         self,
@@ -295,7 +341,12 @@ global___ResourceProfiles = ResourceProfiles
 
 @typing_extensions.final
 class ScopeProfiles(google.protobuf.message.Message):
-    """A collection of Profiles produced by an InstrumentationScope."""
+    """A collection of Profiles produced by an InstrumentationScope.
+
+    Status: [Alpha]
+
+    [Since v1.4.0]
+    """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
@@ -307,10 +358,15 @@ class ScopeProfiles(google.protobuf.message.Message):
         """The instrumentation scope information for the profiles in this message.
         Semantically when InstrumentationScope isn't set, it is equivalent with
         an empty instrumentation scope name (unknown).
+
+        [Since v1.4.0]
         """
     @property
     def profiles(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___Profile]:
-        """A list of Profiles that originate from an instrumentation scope."""
+        """A list of Profiles that originate from this instrumentation scope.
+
+        [Since v1.4.0]
+        """
     schema_url: builtins.str
     """The Schema URL, if known. This is the identifier of the Schema that the profile data
     is recorded in. Notably, the last part of the URL path is the version number of the
@@ -318,6 +374,8 @@ class ScopeProfiles(google.protobuf.message.Message):
     https://opentelemetry.io/docs/specs/otel/schemas/#schema-url
     This schema_url applies to the data in the "scope" field and all profiles in the
     "profiles" field.
+
+    [Since v1.4.0]
     """
     def __init__(
         self,
@@ -338,21 +396,24 @@ class Profile(google.protobuf.message.Message):
     Measurements represented with this format should follow the
     following conventions:
 
-    - Consumers should treat unset optional fields as if they had been
-      set with their default value.
+    - Consumers SHOULD treat unset optional fields as if they had been
+      set with their default value. We discourage using the protobuf
+      presence semantics, even if available in the protobuf generated API.
 
-    - When possible, measurements should be stored in "unsampled" form
-      that is most useful to humans.  There should be enough
+    - When possible, measurements SHOULD be stored in "unsampled" form
+      that is most useful to humans. There should be enough
       information present to determine the original sampled values.
 
     - The profile is represented as a set of samples, where each sample
       references a stack trace which is a list of locations, each belonging
       to a mapping.
+
     - There is a N->1 relationship from Stack.location_indices entries to
-      locations. For every Stack.location_indices entry there must be a
+      locations. For every Stack.location_indices entry there MUST be a
       unique Location with that index.
+
     - There is an optional N->1 relationship from locations to
-      mappings. For every nonzero Location.mapping_id there must be a
+      mappings. For every nonzero Location.mapping_index there MUST be a
       unique Mapping with that index.
 
     Represents a complete profile, including sample types, samples, mappings to
@@ -360,9 +421,9 @@ class Profile(google.protobuf.message.Message):
     metadata. It modifies and annotates pprof Profile with OpenTelemetry
     specific fields.
 
-    Note that whilst fields in this message retain the name and field id from pprof in most cases
-    for ease of understanding data migration, it is not intended that pprof:Profile and
-    OpenTelemetry:Profile encoding be wire compatible.
+    Status: [Alpha]
+
+    [Since v1.4.0]
     """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -385,72 +446,101 @@ class Profile(google.protobuf.message.Message):
           ["cpu","nanoseconds"] or ["off_cpu","nanoseconds"]
         For a heap profile, this might be:
           ["allocated_objects","count"] or ["allocated_space","bytes"],
+
+        [Since v1.4.0]
         """
     @property
     def samples(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___Sample]:
-        """The set of samples recorded in this profile."""
+        """The set of samples recorded in this profile.
+
+        [Since v1.9.0]
+        """
     time_unix_nano: builtins.int
     """The following fields 3-12 are informational, do not affect
     interpretation of results.
 
-    Time of collection. Value is UNIX Epoch time in nanoseconds since 00:00:00
-    UTC on 1 January 1970.
+    Start time of the profile, in nanoseconds since the UNIX epoch (UTC).
+
+    [Since v1.4.0]
     """
     duration_nano: builtins.int
-    """Duration of the profile. For instant profiles like live heap snapshot, the
-    duration can be zero but it may be preferable to set time_unix_nano to the
-    process start time and duration_nano to the relative time when the profile
-    was gathered. This ensures Sample.timestamps_unix_nano values such as
-    allocation timestamp fall into the profile time range.
+    """Duration of the profile in nanoseconds. For instant profiles like
+    live heap snapshot, the duration can be zero but it may be preferable
+    to set time_unix_nano to the process start time and duration_nano to
+    the relative time when the profile was gathered so that Sample.timestamps_unix_nano
+    values fall within the profile time range.
+
+    [Since v1.8.0]
     """
     @property
     def period_type(self) -> global___ValueType:
-        """The kind of events between sampled occurrences.
-        e.g [ "cpu","cycles" ] or [ "heap","bytes" ]
+        """The type and the unit of the events between sampled occurrences for
+        periodic sampling profiles. It can be the same as sample_type or it can be
+        different depending on the case, for example:
+        - sample_type=(cpu, milliseconds), period_type=(cpu, milliseconds),
+          period=10 signals that we sample the program every 10 milliseconds and
+          capture samples that each represent that sampling distance.
+        - sample_type=(off_cpu, nanoseconds), period_type=(context_switch, count),
+          period=1000 describes a profile where sampling is done every so often in
+          terms of context switches, but the recorded metric is the time spent by
+          the thread off CPU.
+        - sample_type=(inuse_space, bytes), period_type=(allocated_bytes, bytes),
+          period=262144 might represent a heap profile where the recorded sample
+          metric is the size of the live heap while the periodic sampling is done
+          using the number of cumulatively allocated bytes.
+
+        [Since v1.8.0]
         """
     period: builtins.int
-    """The number of events between sampled occurrences."""
+    """The distance between sampled occurrences for periodic sampling profiles.
+    The value is of the period_type type and unit.
+
+    [Since v1.8.0]
+    """
     profile_id: builtins.bytes
     """A globally unique identifier for a profile. The ID is a 16-byte array. An ID with
-    all zeroes is considered invalid. It may be used for deduplication and signal
+    all zeroes is considered invalid. It MAY be used for deduplication and signal
     correlation purposes. It is acceptable to treat two profiles with different values
     in this field as not equal, even if they represented the same object at an earlier
     time.
     This field is optional; an ID may be assigned to an ID-less profile in a later step.
+
+    [Since v1.9.0]
     """
     dropped_attributes_count: builtins.int
     """The number of attributes that were discarded. Attributes
     can be discarded because their keys are too long or because there are too many
     attributes. If this value is 0, then no attributes were dropped.
+
+    [Since v1.9.0]
     """
     original_payload_format: builtins.str
-    """The original payload format. See also original_payload. Optional, but the
-    format and the bytes must be set or unset together.
+    """The original payload format. See also original_payload. It MUST be set
+    together with original_payload or both left unset [optional].
 
     The allowed values for the format string are defined by the OpenTelemetry
     specification. Some examples are "jfr", "pprof", "linux_perf".
 
-    The original payload may be optionally provided when the conversion to the
-    OLTP format was done from a different format with some loss of the fidelity
-    and the receiver may want to store the original payload to allow future
-    lossless export or reinterpretation. Some examples of the original format
-    are JFR (Java Flight Recorder), pprof, Linux perf.
+    The original_payload MAY be used when converting from a source format (e.g. JFR)
+    that carries information which cannot be losslessly represented in the
+    Profiles format. Including the original data allows receivers to store or
+    reexport the data without loss. Because the original payload can be large,
+    its inclusion is optional.
 
-    Even when the original payload is in a format that is semantically close to
-    OTLP, such as pprof, a conversion may still be lossy in some cases (e.g. if
-    the pprof file contains custom extensions or conventions).
-
-    The original payload can be large in size, so including the original
-    payload should be configurable by the profiler or collector options. The
-    default behavior should be to not include the original payload.
+    [Since v1.9.0]
     """
     original_payload: builtins.bytes
-    """The original payload bytes. See also original_payload_format. Optional, but
-    format and the bytes must be set or unset together.
+    """The original payload bytes. See also original_payload_format. It MUST be set
+    together with original_payload_format or both left unset [optional].
+
+    [Since v1.9.0]
     """
     @property
     def attribute_indices(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.int]:
-        """References to attributes in attribute_table. [optional]"""
+        """References to attributes in attribute_table. [optional]
+
+        [Since v1.9.0]
+        """
     def __init__(
         self,
         *,
@@ -475,6 +565,10 @@ global___Profile = Profile
 class Link(google.protobuf.message.Message):
     """A pointer from a profile Sample to a trace Span.
     Connects a profile sample to a trace span, identified by unique trace and span IDs.
+
+    Status: [Alpha]
+
+    [Since v1.4.0]
     """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -482,11 +576,16 @@ class Link(google.protobuf.message.Message):
     TRACE_ID_FIELD_NUMBER: builtins.int
     SPAN_ID_FIELD_NUMBER: builtins.int
     trace_id: builtins.bytes
-    """A unique identifier of a trace that this linked span is part of. The ID is a
+    """A unique identifier of the trace that this linked span is part of. The ID is a
     16-byte array.
+
+    [Since v1.4.0]
     """
     span_id: builtins.bytes
-    """A unique identifier for the linked span. The ID is an 8-byte array."""
+    """A unique identifier for the linked span. The ID is an 8-byte array.
+
+    [Since v1.4.0]
+    """
     def __init__(
         self,
         *,
@@ -499,16 +598,27 @@ global___Link = Link
 
 @typing_extensions.final
 class ValueType(google.protobuf.message.Message):
-    """ValueType describes the type and units of a value."""
+    """ValueType describes the type and units of a value.
+
+    Status: [Alpha]
+
+    [Since v1.4.0]
+    """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     TYPE_STRINDEX_FIELD_NUMBER: builtins.int
     UNIT_STRINDEX_FIELD_NUMBER: builtins.int
     type_strindex: builtins.int
-    """Index into ProfilesDictionary.string_table."""
+    """Index into ProfilesDictionary.string_table.
+
+    [Since v1.4.0]
+    """
     unit_strindex: builtins.int
-    """Index into ProfilesDictionary.string_table."""
+    """Index into ProfilesDictionary.string_table.
+
+    [Since v1.4.0]
+    """
     def __init__(
         self,
         *,
@@ -526,30 +636,35 @@ class Sample(google.protobuf.message.Message):
     information like the thread-id, some indicator of a higher level request
     being handled etc.
 
-    A Sample MUST have have at least one values or timestamps_unix_nano entry. If
-    both fields are populated, they MUST contain the same number of elements, and
-    the elements at the same index MUST refer to the same event.
+    A Sample MUST have have at least one entry in values or timestamps_unix_nano.
+    If both fields are populated, they MUST contain the same number of elements,
+    and the elements at the same index MUST refer to the same event.
 
     For the purposes of efficiently representing aggregated data observations, a Sample is regarded
     as having a shared identity and an associated collection of per-observation data points.
-    Samples having the same identity SHOULD be combined by inserting timestamps and values to the data arrays.
+    A Sample's identity (i.e. primary key) is the tuple of {stack_index, set_of(attribute_indices), link_index}.
+    Samples having the same identity SHOULD be combined by appending timestamps and values to the data arrays.
 
     Examples of different ways ('shapes') of representing a sample with the total value of 10:
 
-    Report of a stacktrace at 10 timestamps (consumers must assume the value is 1 for each point):
+    Timestamps only (consumers must assume the value is 1 for each timestamp):
        values: []
        timestamps_unix_nano: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
-    Report of a stacktrace with an aggregated value without timestamps:
-      values: [10]
+    Single aggregated value without timestamps (one element representing the total):
+       values: [10]
        timestamps_unix_nano: []
 
-    Report of a stacktrace at 4 timestamps where each point records a specific value:
+    Per-timestamp value (each point in time records a specific value):
        values: [2, 2, 3, 3]
        timestamps_unix_nano: [1, 2, 3, 4]
 
     All Samples for a Profile SHOULD have the same shape, i.e. all data observation series should consistently
     adopt the same data recording style.
+
+    Status: [Alpha]
+
+    [Since v1.4.0]
     """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -560,29 +675,36 @@ class Sample(google.protobuf.message.Message):
     VALUES_FIELD_NUMBER: builtins.int
     TIMESTAMPS_UNIX_NANO_FIELD_NUMBER: builtins.int
     stack_index: builtins.int
-    """A Sample's identity (i.e. 'primary key') is the tuple of {stack_index, set_of(attribute_indices), link_index}
+    """Reference to stack in ProfilesDictionary.stack_table.
 
-    Reference to stack in ProfilesDictionary.stack_table.
+    [Since v1.8.0]
     """
     @property
     def attribute_indices(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.int]:
-        """References to attributes in ProfilesDictionary.attribute_table. [optional]"""
+        """References to attributes in ProfilesDictionary.attribute_table. [optional]
+
+        [Since v1.5.0]
+        """
     link_index: builtins.int
     """Reference to link in ProfilesDictionary.link_table. [optional]
-    It can be unset / set to 0 if no link exists, as link_table[0] is always a 'null' default value.
+    0 means no link exists.
+
+    [Since v1.10.0]
     """
     @property
     def values(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.int]:
         """The following fields may contain per-observation data and do not form part of the Sample's identity.
 
-        The type and unit of each value is defined by Profile.sample_type.
+        Measured values. The type and unit of each value is defined by Profile.sample_type.
+
+        [Since v1.10.0]
         """
     @property
     def timestamps_unix_nano(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.int]:
-        """Timestamps associated with Sample. Value is UNIX Epoch time in nanoseconds
-        since 00:00:00 UTC on 1 January 1970. The timestamps should fall within the
-        [Profile.time_unix_nano, Profile.time_unix_nano + Profile.duration_nano)
-        time range.
+        """Timestamps (UTC) as nanoseconds since the UNIX epoch. The timestamps SHOULD fall within the
+        [Profile.time_unix_nano, Profile.time_unix_nano + Profile.duration_nano) interval.
+
+        [Since v1.8.0]
         """
     def __init__(
         self,
@@ -601,6 +723,10 @@ global___Sample = Sample
 class Mapping(google.protobuf.message.Message):
     """Describes the mapping of a binary in memory, including its address range,
     file offset, and metadata like build ID
+
+    Status: [Alpha]
+
+    [Since v1.4.0]
     """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -611,20 +737,34 @@ class Mapping(google.protobuf.message.Message):
     FILENAME_STRINDEX_FIELD_NUMBER: builtins.int
     ATTRIBUTE_INDICES_FIELD_NUMBER: builtins.int
     memory_start: builtins.int
-    """Address at which the binary (or DLL) is loaded into memory."""
+    """Address at which the binary (or DLL) is loaded into memory.
+
+    [Since v1.4.0]
+    """
     memory_limit: builtins.int
-    """The limit of the address range occupied by this mapping."""
+    """The limit of the address range occupied by this mapping.
+
+    [Since v1.4.0]
+    """
     file_offset: builtins.int
-    """Offset in the binary that corresponds to the first mapped address."""
+    """Offset in the binary that corresponds to the first mapped address.
+
+    [Since v1.4.0]
+    """
     filename_strindex: builtins.int
     """The object this entry is loaded from.  This can be a filename on
-    disk for the main binary and shared libraries, or virtual
-    abstractions like "[vdso]".
+    disk for the main binary and shared libraries, or a virtual
+    abstraction like "[vdso]".
+
+    [Since v1.4.0]
     Index into ProfilesDictionary.string_table.
     """
     @property
     def attribute_indices(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.int]:
-        """References to attributes in ProfilesDictionary.attribute_table. [optional]"""
+        """References to attributes in ProfilesDictionary.attribute_table. [optional]
+
+        [Since v1.4.0]
+        """
     def __init__(
         self,
         *,
@@ -640,7 +780,16 @@ global___Mapping = Mapping
 
 @typing_extensions.final
 class Stack(google.protobuf.message.Message):
-    """A Stack represents a stack trace as a list of locations."""
+    """A Stack represents a stack trace as a list of locations (leaf first).
+    For example, the stack trace resulting from the call stack
+    main -> foo -> bar would be encoded into the location_indices list
+    [3, 2, 1] which references the locations in location_table as:
+    [Location{}, Location{"main"}, Location{"foo"}, Location{"bar"}].
+
+    Status: [Alpha]
+
+    [Since v1.8.0]
+    """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
@@ -649,6 +798,8 @@ class Stack(google.protobuf.message.Message):
     def location_indices(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.int]:
         """References to locations in ProfilesDictionary.location_table.
         The first location is the leaf frame.
+
+        [Since v1.8.0]
         """
     def __init__(
         self,
@@ -661,7 +812,12 @@ global___Stack = Stack
 
 @typing_extensions.final
 class Location(google.protobuf.message.Message):
-    """Describes function and line table debug information."""
+    """Contains function and line table debug information for a single frame.
+
+    Status: [Alpha]
+
+    [Since v1.4.0]
+    """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
@@ -671,29 +827,37 @@ class Location(google.protobuf.message.Message):
     ATTRIBUTE_INDICES_FIELD_NUMBER: builtins.int
     mapping_index: builtins.int
     """Reference to mapping in ProfilesDictionary.mapping_table.
-    It can be unset / set to 0 if the mapping is unknown or not applicable for
-    this profile type, as mapping_table[0] is always a 'null' default mapping.
+    0 means unknown or not applicable.
+
+    [Since v1.4.0]
     """
     address: builtins.int
     """The instruction address for this location, if available.  It
-    should be within [Mapping.memory_start...Mapping.memory_limit]
+    SHOULD be within [Mapping.memory_start, Mapping.memory_limit]
     for the corresponding mapping. A non-leaf address may be in the
     middle of a call instruction. It is up to display tools to find
     the beginning of the instruction if necessary.
+
+    [Since v1.4.0]
     """
     @property
     def lines(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[global___Line]:
-        """Multiple line indicates this location has inlined functions,
+        """Multiple lines indicate this location has inlined functions,
         where the last entry represents the caller into which the
         preceding entries were inlined.
 
         E.g., if memcpy() is inlined into printf:
            lines[0].function_name == "memcpy"
            lines[1].function_name == "printf"
+
+        [Since v1.9.0]
         """
     @property
     def attribute_indices(self) -> google.protobuf.internal.containers.RepeatedScalarFieldContainer[builtins.int]:
-        """References to attributes in ProfilesDictionary.attribute_table. [optional]"""
+        """References to attributes in ProfilesDictionary.attribute_table. [optional]
+
+        [Since v1.4.0]
+        """
     def __init__(
         self,
         *,
@@ -708,7 +872,12 @@ global___Location = Location
 
 @typing_extensions.final
 class Line(google.protobuf.message.Message):
-    """Details a specific line in a source code, linked to a function."""
+    """Details a specific line in a source code, linked to a function.
+
+    Status: [Alpha]
+
+    [Since v1.4.0]
+    """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
@@ -716,11 +885,20 @@ class Line(google.protobuf.message.Message):
     LINE_FIELD_NUMBER: builtins.int
     COLUMN_FIELD_NUMBER: builtins.int
     function_index: builtins.int
-    """Reference to function in ProfilesDictionary.function_table."""
+    """Reference to function in ProfilesDictionary.function_table.
+
+    [Since v1.4.0]
+    """
     line: builtins.int
-    """Line number in source code. 0 means unset."""
+    """Line number in source code. 1-based, 0 means unset.
+
+    [Since v1.4.0]
+    """
     column: builtins.int
-    """Column number in source code. 0 means unset."""
+    """Column number in source code. 1-based, 0 means unset.
+
+    [Since v1.4.0]
+    """
     def __init__(
         self,
         *,
@@ -735,7 +913,12 @@ global___Line = Line
 @typing_extensions.final
 class Function(google.protobuf.message.Message):
     """Describes a function, including its human-readable name, system name,
-    source file, and starting line number in the source.
+    source file, and starting line number in the source.  At least one of
+    {name_strindex, system_name_strindex, filename_strindex} MUST be present.
+
+    Status: [Alpha]
+
+    [Since v1.4.0]
     """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -745,15 +928,26 @@ class Function(google.protobuf.message.Message):
     FILENAME_STRINDEX_FIELD_NUMBER: builtins.int
     START_LINE_FIELD_NUMBER: builtins.int
     name_strindex: builtins.int
-    """The function name. Empty string if not available."""
+    """The function name. Empty string if not available.
+
+    [Since v1.4.0]
+    """
     system_name_strindex: builtins.int
     """Function name, as identified by the system. For instance,
     it can be a C++ mangled name. Empty string if not available.
+
+    [Since v1.4.0]
     """
     filename_strindex: builtins.int
-    """Source file containing the function. Empty string if not available."""
+    """Source file containing the function. Empty string if not available.
+
+    [Since v1.4.0]
+    """
     start_line: builtins.int
-    """Line number in source file. 0 means unset."""
+    """Line number in source file. 1-based, 0 means unset.
+
+    [Since v1.4.0]
+    """
     def __init__(
         self,
         *,
@@ -770,7 +964,12 @@ global___Function = Function
 class KeyValueAndUnit(google.protobuf.message.Message):
     """A custom 'dictionary native' style of encoding attributes which is more convenient
     for profiles than opentelemetry.proto.common.v1.KeyValue
-    Specifically, uses the string table for keys and allows optional unit information.
+    Specifically, uses the ProfilesDictionary.string_table for keys
+    and allows optional unit information.
+
+    Status: [Alpha]
+
+    [Since v1.8.0]
     """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -779,13 +978,22 @@ class KeyValueAndUnit(google.protobuf.message.Message):
     VALUE_FIELD_NUMBER: builtins.int
     UNIT_STRINDEX_FIELD_NUMBER: builtins.int
     key_strindex: builtins.int
-    """The index into the string table for the attribute's key."""
+    """The index into the string table for the attribute's key.
+
+    [Since v1.8.0]
+    """
     @property
     def value(self) -> opentelemetry.proto.common.v1.common_pb2.AnyValue:
-        """The value of the attribute."""
+        """The value of the attribute.
+
+        [Since v1.8.0]
+        """
     unit_strindex: builtins.int
     """The index into the string table for the attribute's unit.
     zero indicates implicit (by semconv) or non-defined unit.
+    If present, the unit string SHOULD be in UCUM format.
+
+    [Since v1.8.0]
     """
     def __init__(
         self,

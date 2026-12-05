@@ -155,6 +155,14 @@ class TestOTLPTraceEncoder(unittest.TestCase):
             int(JSONSpanFlags.SPAN_FLAGS_CONTEXT_HAS_IS_REMOTE_MASK),
         )
 
+    def test_encode_span_type(self):
+        span = make_span()
+        span._type_value = "http.client"
+        self.assertEqual(_get_span(encode_spans([span])).type, "http.client")
+
+    def test_encode_span_no_type(self):
+        self.assertIsNone(_get_span(encode_spans([make_span()])).type)
+
     def test_encode_span_grouping_by_resource(self):
         r1 = Resource({"svc": "svc1"})
         r2 = Resource({"svc": "svc2"})
