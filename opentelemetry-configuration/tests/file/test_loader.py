@@ -259,6 +259,17 @@ class TestParseConfigSource(unittest.TestCase):
 
         self.assertEqual(config.file_format, "1.0")
 
+    def test_path_read_failure_preserves_decoding_error(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "config.yaml"
+            path.write_bytes(b'file_format: "1.0"\n# \xff\n')
+
+            with self.assertRaisesRegex(ConfigurationError, "Failed to read configuration file") as ctx:
+                load_config(path)
+
+        self.assertIn("config.yaml", str(ctx.exception))
+        self.assertIsInstance(ctx.exception.__cause__, UnicodeDecodeError)
+
     def test_load_stream(self):
         cases = [
             ("yaml", 'file_format: "1.0"\n'),

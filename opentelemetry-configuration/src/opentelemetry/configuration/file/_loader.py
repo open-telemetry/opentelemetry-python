@@ -254,7 +254,7 @@ def _read_config_path(
     try:
         with open(path, encoding="utf-8") as config_file:
             return config_file.read(), file_format
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         _logger.exception("Failed to read configuration file: %s", file_path)
         raise ConfigurationError(f"Failed to read configuration file: {file_path}") from exc
 
