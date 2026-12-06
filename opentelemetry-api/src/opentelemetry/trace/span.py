@@ -62,7 +62,12 @@ class Span(abc.ABC):
 
     @abc.abstractmethod
     def end(self, end_time: int | None = None) -> None:
-        """Sets the current time as the span's end time.
+        """Ends the span.
+
+        Args:
+            end_time: The end time as an integer number of nanoseconds since
+                the Unix epoch (for example, the value returned by
+                ``time.time_ns()``). If omitted, the current time is used.
 
         The span's end time is the wall time at which the operation finished.
 

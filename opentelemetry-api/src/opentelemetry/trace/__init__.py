@@ -319,7 +319,9 @@ class Tracer(SignatureCompatABC):
                 meaningful even if there is no parent.
             attributes: The span's attributes.
             links: Links span to other spans
-            start_time: Sets the start time of a span
+            start_time: Sets the start time of a span as an integer number of
+                nanoseconds since the Unix epoch (for example, the value returned
+                by ``time.time_ns()``). If omitted, the current time is used.
             record_exception: Whether to record any exceptions raised within the
                 context as error event on the span.
             set_status_on_exception: Only relevant if the returned span is used
@@ -409,7 +411,9 @@ class Tracer(SignatureCompatABC):
                 meaningful even if there is no parent.
             attributes: The span's attributes.
             links: Links span to other spans
-            start_time: Sets the start time of a span
+            start_time: Sets the start time of a span as an integer number of
+                nanoseconds since the Unix epoch (for example, the value returned
+                by ``time.time_ns()``). If omitted, the current time is used.
             record_exception: Whether to record any exceptions raised within the
                 context as error event on the span.
             set_status_on_exception: Only relevant if the returned span is used
