@@ -27,7 +27,7 @@ class ComposableTraceIDRatioBased(ComposableSampler):
         if threshold != MAX_THRESHOLD:
             intent = SamplingIntent(threshold=threshold)
         else:
-            intent = SamplingIntent(threshold=INVALID_THRESHOLD, threshold_reliable=False)
+            intent = SamplingIntent(threshold=INVALID_THRESHOLD, adjusted_count_reliable=False)
         self._intent = intent
         self._description = f"ComposableTraceIDRatioBased{{threshold={threshold_str}, ratio={ratio}}}"
 
@@ -52,7 +52,7 @@ def composable_traceid_ratio_based(
     """Returns a composable sampler that samples each span with a fixed ratio.
 
     - Returns a SamplingIntent with threshold determined by the configured sampling ratio
-    - Sets threshold_reliable to true
+    - Sets adjusted_count_reliable to true
     - Does not add any attributes
 
     Note:
