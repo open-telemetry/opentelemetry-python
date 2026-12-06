@@ -459,6 +459,18 @@ class TestMeterProvider(ConcurrencyTestBase, TestCase):
 
         sync_consumer_instance.consume_measurement.assert_called()
 
+    def test_view_matching_mode(self):
+        self.assertEqual(MeterProvider()._sdk_config.view_matching_mode, "independent")
+        for mode in ("independent", "composable"):
+            with self.subTest(mode=mode):
+                self.assertEqual(MeterProvider(_view_matching_mode=mode)._sdk_config.view_matching_mode, mode)
+
+    def test_view_matching_mode_unsupported(self):
+        for mode in ("", "Composable", "merged", None):
+            with self.subTest(mode=mode):
+                with self.assertRaises(ValueError):
+                    MeterProvider(_view_matching_mode=mode)
+
     def test_meter_provider_with_disabled_configurator(self):
         mp = MeterProvider(_meter_configurator=_disable_meter_configurator)
         meter = mp.get_meter("test")

@@ -176,7 +176,9 @@ class View:
         self._description = description
         self._attribute_keys = attribute_keys
         self._aggregation = aggregation or self._default_aggregation
+        self._aggregation_specified = aggregation is not None
         self._exemplar_reservoir_factory = exemplar_reservoir_factory or _default_reservoir_factory
+        self._exemplar_reservoir_factory_specified = exemplar_reservoir_factory is not None
         self._aggregation_cardinality_limit = aggregation_cardinality_limit
         self._enabled = _enabled
 

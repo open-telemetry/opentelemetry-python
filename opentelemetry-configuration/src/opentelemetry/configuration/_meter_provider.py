@@ -693,13 +693,17 @@ def create_meter_provider(
         if config.views:
             for view_config in config.views:
                 views.append(_create_view(view_config))
-        if config.view_matching_mode_development is not None:
-            _logger.warning("view_matching_mode/development is not yet supported and will be ignored.")
 
     meter_configurator = (
         _create_meter_configurator(config.meter_configurator_development)
         if config is not None and config.meter_configurator_development is not None
         else None
+    )
+
+    view_matching_mode = (
+        config.view_matching_mode_development.value
+        if config is not None and config.view_matching_mode_development is not None
+        else "independent"
     )
 
     return MeterProvider(
@@ -708,6 +712,7 @@ def create_meter_provider(
         exemplar_filter=exemplar_filter,  # type: ignore[arg-type]
         views=views,
         _meter_configurator=meter_configurator,
+        _view_matching_mode=view_matching_mode,
     )
 
 
