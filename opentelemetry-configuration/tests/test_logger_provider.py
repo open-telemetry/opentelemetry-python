@@ -3,6 +3,7 @@
 
 # Tests access private members of SDK classes to assert correct configuration.
 # pylint: disable=protected-access
+# pylint: disable=too-many-lines
 
 import math
 import os
@@ -75,7 +76,7 @@ from opentelemetry.configuration.models import (
     SimpleLogRecordProcessor as SimpleLogRecordProcessorConfig,
 )
 from opentelemetry.logs import get_logger_provider
-from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs import LoggerProvider, LogRecordProcessor
 from opentelemetry.sdk.logs.export import (
     BatchLogRecordProcessor,
     ConsoleLogRecordExporter,
@@ -998,7 +999,7 @@ class TestCreateLogRecordProcessorPlugin(unittest.TestCase):
     def test_plugin_processor_loaded_via_entry_point(self):
         for plugin_config, expected_kwargs in (({"x": 1}, {"x": 1}), (None, {}), ({}, {})):
             with self.subTest(plugin_config=plugin_config):
-                mock_processor = MagicMock()
+                mock_processor = MagicMock(spec=LogRecordProcessor)
                 mock_class = MagicMock(return_value=mock_processor)
                 with self._patch_entry_points(mock_class) as mock_entry_points:
                     provider = create_logger_provider(
@@ -1012,7 +1013,7 @@ class TestCreateLogRecordProcessorPlugin(unittest.TestCase):
                 self.assertEqual(self._processors(provider), (mock_processor,))
 
     def test_plugin_processor_from_parsed_dict(self):
-        mock_processor = MagicMock()
+        mock_processor = MagicMock(spec=LogRecordProcessor)
         mock_class = MagicMock(return_value=mock_processor)
         config = _dict_to_dataclass(
             {"processors": [{"my_processor": {"x": 1}}]},
@@ -1024,7 +1025,7 @@ class TestCreateLogRecordProcessorPlugin(unittest.TestCase):
         self.assertEqual(self._processors(provider), (mock_processor,))
 
     def test_plugin_processor_order_preserved_with_builtin(self):
-        mock_processor = MagicMock()
+        mock_processor = MagicMock(spec=LogRecordProcessor)
         with self._patch_entry_points(MagicMock(return_value=mock_processor)):
             provider = create_logger_provider(
                 LoggerProviderConfig(
@@ -1049,6 +1050,14 @@ class TestCreateLogRecordProcessorPlugin(unittest.TestCase):
                     # pylint: disable=unexpected-keyword-arg
                     LogRecordProcessorConfig(no_such_processor={})
                 )
+
+    def test_plugin_returning_non_processor_raises_configuration_error(self):
+        with self._patch_entry_points(MagicMock(return_value=ConsoleLogRecordExporter())):
+            with self.assertRaises(ConfigurationError) as ctx:
+                # pylint: disable=unexpected-keyword-arg
+                _create_log_record_processor(LogRecordProcessorConfig(my_processor={}))
+        self.assertIn("my_processor", str(ctx.exception))
+        self.assertIn("ConsoleLogRecordExporter", str(ctx.exception))
 
     def test_plugin_processor_init_error_propagates(self):
         error = RuntimeError("boom")

@@ -106,7 +106,7 @@ from opentelemetry.configuration.models import (
     TracerProvider as TracerProviderConfig,
 )
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import (
     BatchSpanProcessor,
     ConsoleSpanExporter,
@@ -1565,7 +1565,7 @@ class TestCreateSpanProcessorPlugin(unittest.TestCase):
     def test_plugin_processor_loaded_via_entry_point(self):
         for plugin_config, expected_kwargs in (({"x": 1}, {"x": 1}), (None, {}), ({}, {})):
             with self.subTest(plugin_config=plugin_config):
-                mock_processor = MagicMock()
+                mock_processor = MagicMock(spec=SpanProcessor)
                 mock_class = MagicMock(return_value=mock_processor)
                 with self._patch_entry_points(mock_class) as mock_entry_points:
                     provider = create_tracer_provider(
@@ -1582,7 +1582,7 @@ class TestCreateSpanProcessorPlugin(unittest.TestCase):
                 )
 
     def test_plugin_processor_from_parsed_dict(self):
-        mock_processor = MagicMock()
+        mock_processor = MagicMock(spec=SpanProcessor)
         mock_class = MagicMock(return_value=mock_processor)
         config = _dict_to_dataclass(
             {"processors": [{"my_processor": {"x": 1}}]},
@@ -1594,7 +1594,7 @@ class TestCreateSpanProcessorPlugin(unittest.TestCase):
         self.assertEqual(provider._active_span_processor._span_processors, (mock_processor,))
 
     def test_plugin_processor_order_preserved_with_builtin(self):
-        mock_processor = MagicMock()
+        mock_processor = MagicMock(spec=SpanProcessor)
         with self._patch_entry_points(MagicMock(return_value=mock_processor)):
             provider = create_tracer_provider(
                 TracerProviderConfig(
@@ -1619,6 +1619,18 @@ class TestCreateSpanProcessorPlugin(unittest.TestCase):
                         processors=[SpanProcessorConfig(no_such_processor={})]
                     )
                 )
+
+    def test_plugin_returning_non_processor_raises_configuration_error(self):
+        with self._patch_entry_points(MagicMock(return_value=ConsoleSpanExporter())):
+            with self.assertRaises(ConfigurationError) as ctx:
+                create_tracer_provider(
+                    TracerProviderConfig(
+                        # pylint: disable=unexpected-keyword-arg
+                        processors=[SpanProcessorConfig(my_processor={})]
+                    )
+                )
+        self.assertIn("my_processor", str(ctx.exception))
+        self.assertIn("ConsoleSpanExporter", str(ctx.exception))
 
     def test_plugin_processor_init_error_propagates(self):
         error = RuntimeError("boom")
