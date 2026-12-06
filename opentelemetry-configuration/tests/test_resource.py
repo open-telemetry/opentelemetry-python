@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from opentelemetry.configuration._conversion import _dict_to_dataclass
+from opentelemetry.configuration._exceptions import ConfigurationError
 from opentelemetry.configuration._resource import create_resource
 from opentelemetry.configuration.models import (
     AttributeNameValue,
@@ -113,85 +114,92 @@ class TestCreateResourceAttributes(unittest.TestCase):
         # SDK defaults still present
         self.assertEqual(resource.attributes[TELEMETRY_SDK_LANGUAGE], "python")
 
-    def test_attribute_type_string(self):
-        config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=42, type=AttributeType.string)])
-        resource = create_resource(config)
-        self.assertEqual(resource.attributes["k"], "42")
-        self.assertIsInstance(resource.attributes["k"], str)
+    def test_attribute_value_matching_type(self):
+        # Sequence attribute values are stored as tuples by the SDK.
+        cases = [
+            (AttributeType.string, "abc", "abc"),
+            (AttributeType.bool, True, True),
+            (AttributeType.bool, False, False),
+            (AttributeType.int, 3, 3),
+            (AttributeType.int, -7, -7),
+            (AttributeType.double, 1.5, 1.5),
+            (AttributeType.string_array, ["a", "b"], ("a", "b")),
+            (AttributeType.bool_array, [True, False], (True, False)),
+            (AttributeType.int_array, [1, 2], (1, 2)),
+            (AttributeType.double_array, [1.5, 2.5], (1.5, 2.5)),
+        ]
+        for attr_type, value, expected in cases:
+            with self.subTest(type=attr_type, value=value):
+                config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=value, type=attr_type)])
+                self.assertEqual(create_resource(config).attributes["k"], expected)
 
-    def test_attribute_type_int(self):
-        config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=3.0, type=AttributeType.int)])
-        resource = create_resource(config)
-        self.assertEqual(resource.attributes["k"], 3)
-        self.assertIsInstance(resource.attributes["k"], int)
+    def test_attribute_numeric_values_normalized(self):
+        """A double accepts any number and an int accepts an integral float;
+        both are normalized to the declared Python type."""
+        cases = [
+            (AttributeType.int, 3.0, 3, int),
+            (AttributeType.double, 2, 2.0, float),
+        ]
+        for attr_type, value, expected, expected_type in cases:
+            with self.subTest(type=attr_type, value=value):
+                config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=value, type=attr_type)])
+                actual = create_resource(config).attributes["k"]
+                self.assertEqual(actual, expected)
+                self.assertIs(type(actual), expected_type)
 
-    def test_attribute_type_double(self):
-        config = ResourceConfig(attributes=[AttributeNameValue(name="k", value="1.5", type=AttributeType.double)])
-        resource = create_resource(config)
-        self.assertAlmostEqual(resource.attributes["k"], 1.5)  # type: ignore[arg-type]
-        self.assertIsInstance(resource.attributes["k"], float)
+    def test_attribute_numeric_array_values_normalized(self):
+        cases = [
+            (AttributeType.int_array, [1.0, 2], (1, 2), int),
+            (AttributeType.double_array, [1, 2.5], (1.0, 2.5), float),
+        ]
+        for attr_type, value, expected, expected_type in cases:
+            with self.subTest(type=attr_type, value=value):
+                config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=value, type=attr_type)])
+                actual = create_resource(config).attributes["k"]
+                self.assertEqual(actual, expected)
+                self.assertEqual([type(element) for element in actual], [expected_type] * len(expected))
 
-    def test_attribute_type_bool(self):
-        config = ResourceConfig(attributes=[AttributeNameValue(name="k", value="true", type=AttributeType.bool)])
+    def test_attribute_type_defaults_to_string(self):
+        config = ResourceConfig(attributes=[AttributeNameValue(name="k", value="abc")])
         resource = create_resource(config)
-        self.assertTrue(resource.attributes["k"])
+        self.assertEqual(resource.attributes["k"], "abc")
 
-    def test_attribute_type_bool_false_string(self):
-        config = ResourceConfig(attributes=[AttributeNameValue(name="k", value="false", type=AttributeType.bool)])
-        resource = create_resource(config)
-        self.assertFalse(resource.attributes["k"])
-
-    def test_attribute_type_string_array(self):
-        config = ResourceConfig(
-            attributes=[
-                AttributeNameValue(
-                    name="k",
-                    value=["a", "b"],
-                    type=AttributeType.string_array,
-                )
-            ]
-        )
-        resource = create_resource(config)
-        self.assertEqual(list(resource.attributes["k"]), ["a", "b"])  # type: ignore[arg-type]
-
-    def test_attribute_type_int_array(self):
-        config = ResourceConfig(
-            attributes=[
-                AttributeNameValue(
-                    name="k",
-                    value=[1.0, 2.0],
-                    type=AttributeType.int_array,
-                )
-            ]
-        )
-        resource = create_resource(config)
-        self.assertEqual(list(resource.attributes["k"]), [1, 2])  # type: ignore[arg-type]
-
-    def test_attribute_type_double_array(self):
-        config = ResourceConfig(
-            attributes=[
-                AttributeNameValue(
-                    name="k",
-                    value=[1, 2],
-                    type=AttributeType.double_array,
-                )
-            ]
-        )
-        resource = create_resource(config)
-        self.assertEqual(list(resource.attributes["k"]), [1.0, 2.0])  # type: ignore[arg-type]
-
-    def test_attribute_type_bool_array(self):
-        config = ResourceConfig(
-            attributes=[
-                AttributeNameValue(
-                    name="k",
-                    value=[True, False],
-                    type=AttributeType.bool_array,
-                )
-            ]
-        )
-        resource = create_resource(config)
-        self.assertEqual(list(resource.attributes["k"]), [True, False])  # type: ignore[arg-type]
+    def test_attribute_value_not_matching_type_raises(self):
+        cases = [
+            # type omitted defaults to string
+            (None, 42),
+            (None, 2.5),
+            (None, True),
+            (None, ["a"]),
+            (AttributeType.string, 42),
+            (AttributeType.string, False),
+            (AttributeType.string, ["a"]),
+            (AttributeType.bool, "not-a-bool"),
+            (AttributeType.bool, "true"),
+            (AttributeType.bool, 1),
+            (AttributeType.bool, 0.0),
+            (AttributeType.int, True),
+            (AttributeType.int, "12"),
+            (AttributeType.int, 3.5),
+            (AttributeType.int, float("inf")),
+            (AttributeType.double, False),
+            (AttributeType.double, "1.5"),
+            (AttributeType.string_array, "a"),
+            (AttributeType.string_array, [1, 2]),
+            (AttributeType.string_array, ["a", None]),
+            (AttributeType.bool_array, ["true", "false"]),
+            (AttributeType.bool_array, [True, 1]),
+            (AttributeType.int_array, 1),
+            (AttributeType.int_array, [1, True]),
+            (AttributeType.int_array, [1, 1.5]),
+            (AttributeType.double_array, [1.5, "2"]),
+            (AttributeType.double_array, [1.5, False]),
+        ]
+        for attr_type, value in cases:
+            with self.subTest(type=attr_type, value=value):
+                config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=value, type=attr_type)])
+                with self.assertRaisesRegex(ConfigurationError, "Resource attribute 'k'"):
+                    create_resource(config)
 
     def test_none_value_attribute_skipped_with_warning(self):
         """An unset ${VAR} with no default yields a null value; it must be
@@ -215,20 +223,6 @@ class TestCreateResourceAttributes(unittest.TestCase):
             config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=None, type=AttributeType.int)])
             resource = create_resource(config)
         self.assertNotIn("k", resource.attributes)
-
-    def test_attribute_type_bool_array_string_values(self):
-        """bool_array must use _coerce_bool, not plain bool() — 'false' must be False."""
-        config = ResourceConfig(
-            attributes=[
-                AttributeNameValue(
-                    name="k",
-                    value=["true", "false"],
-                    type=AttributeType.bool_array,
-                )
-            ]
-        )
-        resource = create_resource(config)
-        self.assertEqual(list(resource.attributes["k"]), [True, False])  # type: ignore[arg-type]
 
 
 class TestCreateResourceAttributesList(unittest.TestCase):

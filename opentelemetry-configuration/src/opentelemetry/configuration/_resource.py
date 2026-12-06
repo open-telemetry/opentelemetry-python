@@ -35,33 +35,67 @@ from opentelemetry.util.types import AnyValue
 _logger = logging.getLogger(__name__)
 
 
-def _coerce_bool(value: object) -> bool:
-    if isinstance(value, str):
-        return value.lower() not in ("false", "0", "")
-    return bool(value)
+def _as_string(value: object) -> str | None:
+    return value if isinstance(value, str) else None
 
 
-def _array(coerce: Callable) -> Callable:
-    return lambda value: [coerce(item) for item in value]
+def _as_bool(value: object) -> bool | None:
+    return value if isinstance(value, bool) else None
 
 
-# Dispatch table mapping AttributeType to its coercion callable
-_COERCIONS = {
-    AttributeType.string: str,
-    AttributeType.int: int,
-    AttributeType.double: float,
-    AttributeType.bool: _coerce_bool,
-    AttributeType.string_array: _array(str),
-    AttributeType.int_array: _array(int),
-    AttributeType.double_array: _array(float),
-    AttributeType.bool_array: _array(_coerce_bool),
+def _as_int(value: object) -> int | None:
+    # bool is a subclass of int, but true/false are not integer values. An
+    # integral float (3.0) is accepted, matching JSON Schema's notion of integer.
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
+def _as_double(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+# Maps AttributeType to (element converter, is array). A converter returns
+# None when the value does not match the type.
+_ATTRIBUTE_TYPES: dict[AttributeType, tuple[Callable[[object], object | None], bool]] = {
+    AttributeType.string: (_as_string, False),
+    AttributeType.bool: (_as_bool, False),
+    AttributeType.int: (_as_int, False),
+    AttributeType.double: (_as_double, False),
+    AttributeType.string_array: (_as_string, True),
+    AttributeType.bool_array: (_as_bool, True),
+    AttributeType.int_array: (_as_int, True),
+    AttributeType.double_array: (_as_double, True),
 }
 
 
-def _coerce_attribute_value(attr: AttributeNameValue) -> object:
-    """Coerce an attribute value to the correct Python type based on AttributeType."""
-    coerce = _COERCIONS.get(attr.type)  # type: ignore[arg-type]
-    return coerce(attr.value) if coerce is not None else attr.value  # type: ignore[operator]
+def _validate_attribute_value(attr: AttributeNameValue) -> object:
+    """Validate an attribute value against its declared type and normalize it.
+
+    The value must match the declared type, when type is omitted, string is
+    used. Values are never converted across types (e.g. 42 is not a string and
+    "true" is not a bool), a mismatch raises ConfigurationError.
+    """
+    attr_type = attr.type or AttributeType.string
+    convert, is_array = _ATTRIBUTE_TYPES[attr_type]
+    if is_array:
+        if isinstance(attr.value, list):
+            items = [convert(item) for item in attr.value]
+            if None not in items:
+                return items
+    else:
+        converted = convert(attr.value)
+        if converted is not None:
+            return converted
+    raise ConfigurationError(
+        f"Resource attribute '{attr.name}' has value {attr.value!r} that does not match type '{attr_type.value}'"
+    )
 
 
 def _parse_attributes_list(attributes_list: str) -> dict[str, str]:
@@ -100,6 +134,10 @@ def create_resource(config: ResourceConfig | None) -> Resource:
     Returns:
         A Resource with SDK defaults, optional detector attributes, and any
         config-specified attributes merged in priority order.
+
+    Raises:
+        ConfigurationError: If an attribute value does not match its declared
+            type (string when type is omitted).
     """
     # Spec requires service.name to always be present; detectors and explicit
     # config attributes can override this default.
@@ -126,7 +164,7 @@ def create_resource(config: ResourceConfig | None) -> Resource:
                     attr.name,
                 )
                 continue
-            config_attrs[attr.name] = _coerce_attribute_value(attr)
+            config_attrs[attr.name] = _validate_attribute_value(attr)
 
     schema_url = config.schema_url
 
