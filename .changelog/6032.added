@@ -1,1 +1,1 @@
-`opentelemetry-sdk`, `opentelemetry-configuration`: add experimental composable view matching mode
+`opentelemetry-sdk`, `opentelemetry-configuration`: add experimental `MeterProvider` `_view_matching_mode` parameter for composable views
