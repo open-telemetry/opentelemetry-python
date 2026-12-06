@@ -1,0 +1,18 @@
+description: >
+  With view_matching_mode composable, all views matching an instrument are merged into one
+  stream per configured stream name: a wildcard view filtering attribute keys is combined
+  with an instrument-specific view changing the aggregation and another renaming the stream,
+  instead of each view creating a separate stream.
+until:
+  - metric:
+      name: requests.by_route
+      min: 1
+expect:
+  - metric:
+      name: requests.by_route
+      type: gauge
+      data_point:
+        attributes: {values: {route: /a}, strict: true}
+  - metric:
+      name: requests
+      count: 0
