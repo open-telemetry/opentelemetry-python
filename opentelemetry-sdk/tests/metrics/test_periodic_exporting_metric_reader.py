@@ -9,12 +9,14 @@ import os
 import sys
 import weakref
 from logging import WARNING
+from threading import Event
 from time import sleep, time_ns
 from typing import cast
 from unittest.mock import Mock, patch
 
 import pytest
 
+from opentelemetry.metrics import Observation
 from opentelemetry.sdk.environment_variables import (
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
 )
@@ -413,3 +415,61 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
         self.assertTrue(name.startswith("periodic_metric_reader/"))
 
         mp.shutdown()
+
+    def test_observable_counter_does_not_double_count_after_ticker_timeout(self):
+        exported_values: list[float] = []
+        second_export_done = Event()
+
+        class _SignalExporter(MetricExporter):
+            def export(
+                self,
+                metrics_data: MetricsData,
+                timeout_millis: float = 10_000,
+                **kwargs,
+            ) -> MetricExportResult:
+                for rm in metrics_data.resource_metrics:
+                    for sm in rm.scope_metrics:
+                        for metric in sm.metrics:
+                            if metric.name == "periodic_total":
+                                for dp in metric.data.data_points:
+                                    exported_values.append(dp.value)
+                if len(exported_values) >= 2:
+                    second_export_done.set()
+                return MetricExportResult.SUCCESS
+
+            def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
+                pass
+
+            def force_flush(self, timeout_millis: float = 10_000) -> bool:
+                return True
+
+        exporter = _SignalExporter()
+        pmr = PeriodicExportingMetricReader(
+            exporter,
+            export_interval_millis=40,
+            export_timeout_millis=15,
+        )
+        mp = MeterProvider(metric_readers=[pmr], shutdown_on_exit=False)
+
+        calls = 0
+
+        def callback(_options):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                sleep(0.05)
+            return [Observation(100)]
+
+        with self.assertLogs(level=WARNING) as logs:
+            try:
+                mp.get_meter("test.periodic.timeout").create_observable_counter(
+                    "periodic_total",
+                    callbacks=[callback],
+                )
+                self.assertTrue(second_export_done.wait(timeout=5.0))
+            finally:
+                mp.shutdown()
+
+        self.assertTrue(any("Metric collection timed out" in msg for msg in logs.output))
+        self.assertGreaterEqual(len(exported_values), 2)
+        self.assertTrue(all(value == 100 for value in exported_values), exported_values)

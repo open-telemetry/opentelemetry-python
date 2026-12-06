@@ -8,12 +8,22 @@ from time import sleep
 from unittest import TestCase
 from unittest.mock import MagicMock, Mock, patch
 
+from opentelemetry.metrics import CallbackOptions, Observation
+from opentelemetry.sdk.metrics import (
+    MeterProvider,
+    MetricsTimeoutError,
+    ObservableCounter,
+)
 from opentelemetry.sdk.metrics._internal.measurement_consumer import (
     MeasurementConsumer,
     SynchronousMeasurementConsumer,
 )
 from opentelemetry.sdk.metrics._internal.sdk_configuration import (
     SdkConfiguration,
+)
+from opentelemetry.sdk.metrics.export import (
+    AggregationTemporality,
+    InMemoryMetricReader,
 )
 
 
@@ -170,6 +180,84 @@ class TestSynchronousMeasurementConsumer(TestCase):
             10000,
         )
 
+    def test_collect_timeout_does_not_mutate_storage_from_earlier_async_instrument(self, MockMetricReaderStorage):
+        reader_mock = Mock(_metric_producers=[])
+        reader_storage_mock = Mock()
+        MockMetricReaderStorage.return_value = reader_storage_mock
+        consumer = SynchronousMeasurementConsumer(
+            SdkConfiguration(
+                exemplar_filter=Mock(should_sample=Mock(return_value=False)),
+                resource=Mock(),
+                views=Mock(),
+            ),
+            metric_readers=[reader_mock],
+        )
+
+        fast_instrument = Mock()
+        fast_instrument.name = "fast_counter"
+        fast_instrument.callback.return_value = [Mock()]
+
+        def slow_callback(*args, **kwargs):
+            sleep(0.05)
+            yield Mock()
+
+        slow_instrument = Mock()
+        slow_instrument.name = "slow_gauge"
+        slow_instrument.callback.side_effect = slow_callback
+
+        consumer.register_asynchronous_instrument(fast_instrument)
+        consumer.register_asynchronous_instrument(slow_instrument)
+
+        with self.assertRaises(MetricsTimeoutError):
+            consumer.collect(reader_mock, timeout_millis=10)
+
+        reader_storage_mock.consume_measurement.assert_not_called()
+        reader_storage_mock.collect.assert_not_called()
+
+    @patch("opentelemetry.sdk.metrics._internal.measurement_consumer.time_ns")
+    def test_collect_skips_subsequent_callbacks_when_remaining_time_exhausted(
+        self, mock_time_ns, MockMetricReaderStorage
+    ):
+        reader_mock = Mock(_metric_producers=[])
+        reader_storage_mock = Mock()
+        MockMetricReaderStorage.return_value = reader_storage_mock
+        consumer = SynchronousMeasurementConsumer(
+            SdkConfiguration(
+                exemplar_filter=Mock(should_sample=Mock(return_value=False)),
+                resource=Mock(),
+                views=Mock(),
+            ),
+            metric_readers=[reader_mock],
+        )
+
+        first_instrument = Mock()
+        first_instrument.name = "first"
+        first_instrument.callback.return_value = [Mock()]
+
+        second_instrument = Mock()
+        second_instrument.name = "second"
+        second_instrument.callback.return_value = [Mock()]
+
+        consumer.register_asynchronous_instrument(first_instrument)
+        consumer.register_asynchronous_instrument(second_instrument)
+
+        # collect start (0), first remaining_time (0 -> 10ms),
+        # post-first callback (9ms < 10ms), second remaining_time (10ms -> 0 remaining).
+        mock_time_ns.side_effect = [
+            0,
+            0,
+            int(9e6),
+            int(10e6),
+        ]
+
+        with self.assertRaises(MetricsTimeoutError):
+            consumer.collect(reader_mock, timeout_millis=10)
+
+        first_instrument.callback.assert_called_once()
+        second_instrument.callback.assert_not_called()
+        reader_storage_mock.consume_measurement.assert_not_called()
+        reader_storage_mock.collect.assert_not_called()
+
 
 class TestSynchronousMeasurementConsumerConcurrency(TestCase):
     def test_consume_measurement_does_not_acquire_lock(self):
@@ -284,3 +372,143 @@ class TestSynchronousMeasurementConsumerConcurrency(TestCase):
             finally:
                 t.join()
             self.assertIsNone(failure)
+
+
+class TestSynchronousMeasurementConsumerTimeoutIsolation(TestCase):
+    @staticmethod
+    def _extract_metric_values(metrics_data, metric_name):
+        values = []
+        if metrics_data is None:
+            return values
+        for rm in metrics_data.resource_metrics:
+            for sm in rm.scope_metrics:
+                for metric in sm.metrics:
+                    if metric.name == metric_name:
+                        for dp in metric.data.data_points:
+                            values.append(dp.value)
+        return values
+
+    def _run_cumulative_timeout_case(self, factory_name: str) -> None:
+        reader = InMemoryMetricReader()
+        provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+        self.addCleanup(provider.shutdown)
+        meter = provider.get_meter("test.cumulative.timeout")
+
+        total = 100
+        slow = True
+
+        def callback(_options: CallbackOptions):
+            if slow:
+                sleep(0.05)
+            return [Observation(total, {"kind": "total"})]
+
+        getattr(meter, factory_name)("jobs_total", callbacks=[callback])
+
+        with self.assertRaises(MetricsTimeoutError):
+            reader.collect(timeout_millis=10)
+
+        slow = False
+        cycle_2 = reader.get_metrics_data()
+        self.assertEqual(self._extract_metric_values(cycle_2, "jobs_total"), [100])
+
+        total = 105
+        cycle_3 = reader.get_metrics_data()
+        self.assertEqual(self._extract_metric_values(cycle_3, "jobs_total"), [105])
+
+    def test_cumulative_observable_counters_do_not_double_count_after_timeout(self):
+        for factory_name in (
+            "create_observable_counter",
+            "create_observable_up_down_counter",
+        ):
+            with self.subTest(factory=factory_name):
+                self._run_cumulative_timeout_case(factory_name)
+
+    def test_delta_observable_counter_does_not_double_or_emit_negative_delta_after_timeout(
+        self,
+    ):
+        reader = InMemoryMetricReader(preferred_temporality={ObservableCounter: AggregationTemporality.DELTA})
+        provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+        self.addCleanup(provider.shutdown)
+        meter = provider.get_meter("test.delta.timeout")
+
+        total = 100
+        slow_second = True
+
+        def fast_counter_cb(_options: CallbackOptions):
+            return [Observation(total, {"service": "api"})]
+
+        def slow_gauge_cb(_options: CallbackOptions):
+            if slow_second:
+                sleep(0.05)
+            return [Observation(1.0)]
+
+        meter.create_observable_counter("requests_total", callbacks=[fast_counter_cb])
+        meter.create_observable_gauge("worker_latency", callbacks=[slow_gauge_cb])
+
+        with self.assertRaises(MetricsTimeoutError):
+            reader.collect(timeout_millis=10)
+
+        slow_second = False
+        cycle_2 = reader.get_metrics_data()
+        self.assertEqual(self._extract_metric_values(cycle_2, "requests_total"), [100])
+
+        total = 105
+        cycle_3 = reader.get_metrics_data()
+        self.assertEqual(self._extract_metric_values(cycle_3, "requests_total"), [5])
+
+    def test_timeout_discards_observable_gauge_and_preserves_sync_counter(self):
+        reader = InMemoryMetricReader()
+        provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+        self.addCleanup(provider.shutdown)
+        meter = provider.get_meter("test.gauge.sync")
+
+        sync_counter = meter.create_counter("sync_events")
+        sync_counter.add(7)
+
+        emit_gauge = True
+
+        def gauge_cb(_options: CallbackOptions):
+            if emit_gauge:
+                sleep(0.05)
+                return [Observation(42)]
+            return []
+
+        meter.create_observable_gauge("async_gauge", callbacks=[gauge_cb])
+
+        with self.assertRaises(MetricsTimeoutError):
+            reader.collect(timeout_millis=10)
+
+        emit_gauge = False
+        cycle_2 = reader.get_metrics_data()
+        self.assertEqual(self._extract_metric_values(cycle_2, "sync_events"), [7])
+        self.assertEqual(self._extract_metric_values(cycle_2, "async_gauge"), [])
+
+    def test_multi_reader_timeout_isolation(self):
+        reader_a = InMemoryMetricReader()
+        reader_b = InMemoryMetricReader()
+        provider = MeterProvider(
+            metric_readers=[reader_a, reader_b],
+            shutdown_on_exit=False,
+        )
+        self.addCleanup(provider.shutdown)
+        meter = provider.get_meter("test.multireader")
+
+        calls = 0
+
+        def counter_cb(_options: CallbackOptions):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                sleep(0.05)
+            return [Observation(100)]
+
+        meter.create_observable_counter("shared_total", callbacks=[counter_cb])
+
+        with self.assertRaises(MetricsTimeoutError):
+            reader_a.collect(timeout_millis=10)
+
+        data_b = reader_b.get_metrics_data()
+        data_a = reader_a.get_metrics_data()
+
+        self.assertEqual(self._extract_metric_values(data_b, "shared_total"), [100])
+        self.assertEqual(self._extract_metric_values(data_a, "shared_total"), [100])
