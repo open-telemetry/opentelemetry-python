@@ -169,6 +169,7 @@ class Resource:
     _attributes: BoundedAttributes
     _schema_url: str
     _schema_url_conflict: bool
+    _hash: int | None
 
     def __init__(self, attributes: Attributes, schema_url: str | None = None):
         # Immutable set to true so attributes cannot be added or removed after creation.
@@ -177,6 +178,7 @@ class Resource:
             schema_url = ""
         self._schema_url = schema_url
         self._schema_url_conflict = False
+        self._hash = None
 
     @staticmethod
     def create(
@@ -277,10 +279,12 @@ class Resource:
         )
 
     def __hash__(self) -> int:
-        return hash(
-            f"{dumps(self._attributes.copy(), sort_keys=True, default=_json_default)}"
-            f"|{self._schema_url}|{self._schema_url_conflict}"
-        )
+        if self._hash is None:
+            self._hash = hash(
+                f"{dumps(self._attributes.copy(), sort_keys=True, default=_json_default)}"
+                f"|{self._schema_url}|{self._schema_url_conflict}"
+            )
+        return self._hash
 
     def to_json(self, indent: int | None = 4) -> str:
         return dumps(
