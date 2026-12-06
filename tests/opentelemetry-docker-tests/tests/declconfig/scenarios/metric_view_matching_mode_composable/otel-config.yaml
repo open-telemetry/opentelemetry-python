@@ -1,0 +1,25 @@
+file_format: "1.0"
+resource:
+  attributes:
+    - name: service.name
+      value: declconfig-metric-view-matching-mode-composable
+meter_provider:
+  readers:
+    - periodic:
+        interval: 500
+        exporter:
+          otlp_http:
+            endpoint: http://${OTEL_COLLECTOR_ENDPOINT}:4318/v1/metrics
+  view_matching_mode/development: composable
+  views:
+    - selector: {instrument_name: "*"}
+      stream:
+        attribute_keys:
+          included: [route]
+    - selector: {instrument_name: requests}
+      stream:
+        aggregation:
+          last_value:
+    - selector: {instrument_name: requests}
+      stream:
+        name: requests.by_route

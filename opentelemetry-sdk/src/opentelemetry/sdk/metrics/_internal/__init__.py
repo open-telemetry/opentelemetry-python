@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from logging import getLogger
 from threading import Lock
 from time import time_ns
+from typing import Literal
 
 from typing_extensions import Never
 
@@ -457,6 +458,12 @@ class MeterProvider(APIMeterProvider):
         shutdown_on_exit: If true, registers an `atexit` handler to call
             `MeterProvider.shutdown`
         views: The views to configure the metric output the SDK
+        _view_matching_mode: Experimental. How multiple views matching the
+            same instrument are applied. With ``"independent"`` (the default)
+            each matching view creates a separate metric stream. With
+            ``"composable"`` matching views are merged into one stream per
+            distinct view ``name``: for each stream setting the last view that
+            specifies it wins, and ``attribute_keys`` are intersected.
 
     .. code-block:: python
         :caption: Push-based export with PeriodicExportingMetricReader
@@ -500,7 +507,10 @@ class MeterProvider(APIMeterProvider):
         views: Sequence[opentelemetry.sdk.metrics.view.View] = (),
         *,
         _meter_configurator: _MeterConfiguratorT | None = None,
+        _view_matching_mode: Literal["independent", "composable"] = "independent",
     ):
+        if _view_matching_mode not in ("independent", "composable"):
+            raise ValueError(f"Unsupported view matching mode {_view_matching_mode!r}.")
         self._lock = Lock()
         self._meter_lock = Lock()
         self._atexit_handler = None
@@ -517,6 +527,7 @@ class MeterProvider(APIMeterProvider):
             ),
             resource=resource,
             views=views,
+            view_matching_mode=_view_matching_mode,
         )
         self._metric_readers = metric_readers
         self._measurement_consumer = SynchronousMeasurementConsumer(
