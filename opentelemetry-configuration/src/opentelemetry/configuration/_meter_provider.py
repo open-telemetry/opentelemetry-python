@@ -244,6 +244,21 @@ def _create_view(config: ViewConfig) -> View:
         if instrument_type is None:
             raise ConfigurationError(f"Unknown instrument type: {selector.instrument_type!r}")
 
+    instrument_name = selector.instrument_name
+    if (
+        selector.instrument_name
+        is selector.instrument_type
+        is selector.unit
+        is selector.meter_name
+        is selector.meter_version
+        is selector.meter_schema_url
+        is None
+    ):
+        # An omitted selector field matches all values, so an empty selector
+        # matches every instrument. The SDK View requires at least one
+        # criterion, so express this as a wildcard instrument name.
+        instrument_name = "*"
+
     attribute_keys: set[str] | None = None
     if stream.attribute_keys is not None:
         if stream.attribute_keys.excluded:
@@ -259,7 +274,7 @@ def _create_view(config: ViewConfig) -> View:
 
     return View(
         instrument_type=instrument_type,
-        instrument_name=selector.instrument_name,
+        instrument_name=instrument_name,
         meter_name=selector.meter_name,
         meter_version=selector.meter_version,
         meter_schema_url=selector.meter_schema_url,

@@ -1,0 +1,37 @@
+description: >
+  A view with an empty selector matches every instrument, whatever its kind or meter. Each
+  instrument keeps only the `route` attribute the view includes.
+until:
+  - metric: {name: requests, min: 1}
+  - metric: {name: active, min: 1}
+  - metric: {name: latency, field: count, min: 1}
+  - metric: {name: temperature, min: 1}
+expect:
+  - metric:
+      name: requests
+      type: sum
+      scope: {name: declconfig.empty_selector.a, version: "1.0"}
+      data_point:
+        attributes: {values: {route: /a}, strict: true}
+  - metric:
+      name: active
+      type: sum
+      scope: {name: declconfig.empty_selector.a, version: "1.0"}
+      data_point:
+        attributes: {values: {route: /a}, strict: true}
+  - metric:
+      name: latency
+      type: histogram
+      scope: {name: declconfig.empty_selector.b}
+      data_point:
+        attributes: {values: {route: /a}, strict: true}
+  - metric:
+      name: temperature
+      type: gauge
+      scope: {name: declconfig.empty_selector.b}
+      data_point:
+        attributes: {values: {route: /a}, strict: true}
+  - metric:
+      data_point:
+        attributes: {values: {user: {exists: true}}}
+      count: 0
