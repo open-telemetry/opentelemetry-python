@@ -95,17 +95,26 @@ class SynchronousMeasurementConsumer(MeasurementConsumer):
     ) -> MetricsData | None:
         with self._lock:
             metric_reader_storage = self._reader_storages[metric_reader]
-            # for now, just use the defaults
-            callback_options = CallbackOptions()
             deadline_ns = time_ns() + (timeout_millis * 1e6)
 
             default_timeout_ns = 10000 * 1e6
+            # Buffer async observations until every callback succeeds within the
+            # deadline so a MetricsTimeoutError never leaves stale uncollected
+            # async values in MetricReaderStorage for the next cycle.
+            async_measurements: list[tuple[Measurement, bool]] = []
 
             for async_instrument in self._async_instruments:
                 remaining_time = deadline_ns - time_ns()
+                if remaining_time <= 0:
+                    raise MetricsTimeoutError(
+                        f"Timed out before executing callback for instrument {async_instrument.name}"
+                    )
 
                 if remaining_time < default_timeout_ns:
                     callback_options = CallbackOptions(timeout_millis=remaining_time / 1e6)
+                else:
+                    # for now, just use the defaults
+                    callback_options = CallbackOptions()
 
                 # callback() is a generator function: the user callback
                 # only runs while the loop below iterates it, so the
@@ -117,14 +126,17 @@ class SynchronousMeasurementConsumer(MeasurementConsumer):
                         measurement.attributes,
                         measurement.context,
                     )
-                    metric_reader_storage.consume_measurement(measurement, should_sample_exemplar)
+                    async_measurements.append((measurement, should_sample_exemplar))
 
                 if time_ns() >= deadline_ns:
                     raise MetricsTimeoutError(
                         f"Timed out while executing callback for instrument {async_instrument.name}"
                     )
 
-            result = self._reader_storages[metric_reader].collect()
+            for measurement, should_sample_exemplar in async_measurements:
+                metric_reader_storage.consume_measurement(measurement, should_sample_exemplar)
+
+            result = metric_reader_storage.collect()
 
             if producer_scope_metrics := self._collect_from_producers(metric_reader, deadline_ns):
                 result = self._merge_producer_metrics(result, producer_scope_metrics, self._sdk_config.resource)
