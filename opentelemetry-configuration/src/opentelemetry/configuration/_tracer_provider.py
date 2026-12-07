@@ -216,8 +216,7 @@ def _create_otlp_grpc_span_exporter(
     """Create an OTLP gRPC span exporter from config."""
     try:
         # pylint: disable=import-outside-toplevel,no-name-in-module
-        import grpc  # noqa: PLC0415  # type: ignore[import-untyped]
-
+        from opentelemetry.exporter.otlp.proto.grpc.exporter import Compression  # noqa: PLC0415
         from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (  # noqa: PLC0415  # type: ignore[import-untyped]
             OTLPSpanExporter,
         )
@@ -230,7 +229,7 @@ def _create_otlp_grpc_span_exporter(
     _warn_unsupported_otlp_size_limits(
         "otlp_grpc", "spans", config.max_request_size, config.max_response_size, max_request_size_supported=False
     )
-    compression = _map_compression(config.compression, grpc.Compression)
+    compression = _map_compression(config.compression, Compression)
     headers = _parse_headers(config.headers, config.headers_list)
     endpoint = _resolve_otlp_grpc_endpoint(config.endpoint)
     timeout = _resolve_export_timeout(config.timeout)

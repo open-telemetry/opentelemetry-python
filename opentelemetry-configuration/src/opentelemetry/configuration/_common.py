@@ -362,10 +362,10 @@ def _grpc_credentials_from_tls(tls: GrpcTls | None) -> grpc.ChannelCredentials |
         return None
     _validate_mtls_pair(tls.key_file, tls.cert_file, "otlp_grpc")
 
-    # pylint: disable-next=import-outside-toplevel,import-error
-    import grpc  # noqa: PLC0415
+    # pylint: disable-next=import-outside-toplevel,import-error,no-name-in-module
+    from opentelemetry.exporter.otlp.proto.grpc.exporter import ssl_channel_credentials  # noqa: PLC0415
 
-    return grpc.ssl_channel_credentials(
+    return ssl_channel_credentials(
         root_certificates=_read_tls_file(tls.ca_file, "ca_file") if tls.ca_file is not None else None,
         private_key=_read_tls_file(tls.key_file, "key_file") if tls.key_file is not None else None,
         certificate_chain=_read_tls_file(tls.cert_file, "cert_file") if tls.cert_file is not None else None,
