@@ -487,6 +487,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
                 otlp_grpc=OtlpGrpcExporterConfig(
                     endpoint="http://collector:4317",
                     timeout=10000,
+                    compression="gzip",
                 )
             )
             _create_log_record_exporter(config)
@@ -495,6 +496,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
         call_kwargs = mock_exporter_cls.call_args.kwargs
         self.assertEqual(call_kwargs["endpoint"], "http://collector:4317")
         self.assertAlmostEqual(call_kwargs["timeout"], 10.0)
+        self.assertIs(call_kwargs["compression"], mock_grpc.Compression.Gzip)
 
     def test_otlp_http_exporter_tls(self):
         for encoding in (None, OtlpHttpEncoding.protobuf, OtlpHttpEncoding.json):

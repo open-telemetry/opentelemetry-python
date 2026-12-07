@@ -595,7 +595,9 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
             config = self._make_periodic_config(
                 PushMetricExporterConfig(
                     otlp_grpc=OtlpGrpcMetricExporterConfig(
-                        endpoint="https://collector:4317", tls=GrpcTlsConfig(ca_file=ca_file, insecure=False)
+                        endpoint="https://collector:4317",
+                        compression="gzip",
+                        tls=GrpcTlsConfig(ca_file=ca_file, insecure=False),
                     )
                 )
             )
@@ -608,6 +610,7 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
         )
         _, kwargs = mock_exporter_cls.call_args
         self.assertIs(kwargs["credentials"], mock_grpc.ssl_channel_credentials.return_value)
+        self.assertIs(kwargs["compression"], mock_grpc.Compression.Gzip)
         self.assertFalse(kwargs["insecure"])
 
     def test_otlp_file_development_missing_package_raises(self):
