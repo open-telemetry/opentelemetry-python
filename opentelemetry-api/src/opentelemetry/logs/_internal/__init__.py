@@ -380,7 +380,6 @@ class LoggerProvider(SignatureCompatABC):
     def get_logger(
         self,
         name: str,
-        *,
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
@@ -421,7 +420,6 @@ class NoOpLoggerProvider(LoggerProvider):
     def get_logger(
         self,
         name: str,
-        *,
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
@@ -435,7 +433,6 @@ class ProxyLoggerProvider(LoggerProvider):
     def get_logger(
         self,
         name: str,
-        *,
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
@@ -499,11 +496,10 @@ def set_logger_provider(logger_provider: LoggerProvider) -> None:
 
 def get_logger(
     name: str,
-    *,
     version: str | None = None,
+    logger_provider: LoggerProvider | None = None,
     schema_url: str | None = None,
     attributes: Attributes = None,
-    logger_provider: LoggerProvider | None = None,
 ) -> Logger:
     """Returns a `Logger` for use within a python process.
 

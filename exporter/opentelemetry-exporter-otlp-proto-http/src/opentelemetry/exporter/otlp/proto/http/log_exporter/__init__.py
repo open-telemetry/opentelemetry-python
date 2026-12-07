@@ -216,7 +216,7 @@ class OTLPLogExporter(LogRecordExporter):
         """Nothing is buffered in this exporter, so this method does nothing."""
         return True
 
-    def shutdown(self, **_kwargs: Never) -> None:
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         if self._shutdown:
             _logger.warning("Exporter already shutdown, ignoring call")
             return
