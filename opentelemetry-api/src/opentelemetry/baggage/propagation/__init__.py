@@ -107,11 +107,10 @@ class W3CBaggagePropagator(textmap.TextMapPropagator):
     _MAX_HEADER_LENGTH = 8192
     _MAX_PAIR_LENGTH = 4096
     _MAX_PAIRS = 180
-    # Defensive pre-filter scan caps on untrusted headers, sized above the W3C
+    # Defensive pre-filter scan cap on untrusted headers, sized above the W3C
     # post-filter limits so skipped empty, non-ASCII, or oversized members do
     # not crowd out valid pairs within normal request sizes.
     _MAX_RAW_HEADER_LENGTH = 65536
-    _MAX_RAW_ENTRIES = 720
     _BAGGAGE_HEADER_NAME = "baggage"
 
     def extract(
@@ -134,13 +133,19 @@ class W3CBaggagePropagator(textmap.TextMapPropagator):
         if not headers:
             return context
 
+        total_chars = -1
+        for header in headers:
+            total_chars += 1 + len(header)
+            if total_chars > self._MAX_RAW_HEADER_LENGTH:
+                _logger.warning(
+                    "Baggage header exceeded the maximum number of scanned characters (%d)",
+                    self._MAX_RAW_HEADER_LENGTH,
+                )
+                return context
+
         warned: set[str] = set()
         for entry in _apply_baggage_limits(
-            _split_baggage_entries(
-                headers,
-                max_raw_length=self._MAX_RAW_HEADER_LENGTH,
-                max_raw_entries=self._MAX_RAW_ENTRIES,
-            ),
+            _split_baggage_entries(headers),
             max_pairs=self._MAX_PAIRS,
             max_pair_length=self._MAX_PAIR_LENGTH,
             max_header_length=self._MAX_HEADER_LENGTH,
@@ -196,14 +201,12 @@ class W3CBaggagePropagator(textmap.TextMapPropagator):
         if not baggage_entries:
             return
 
-        warned: set[str] = set()
         baggage_string = ",".join(
             _apply_baggage_limits(
-                _encode_baggage_pairs(baggage_entries, warned=warned),
+                _encode_baggage_pairs(baggage_entries),
                 max_pairs=self._MAX_PAIRS,
                 max_pair_length=self._MAX_PAIR_LENGTH,
                 max_header_length=self._MAX_HEADER_LENGTH,
-                warned=warned,
             )
         )
 
@@ -216,62 +219,25 @@ class W3CBaggagePropagator(textmap.TextMapPropagator):
         return {self._BAGGAGE_HEADER_NAME}
 
 
-def _split_baggage_entries(
-    headers: Iterable[str],
-    max_raw_length: int,
-    max_raw_entries: int,
-) -> Iterator[str]:
-    """Yield the list-members of all baggage headers, combined as a single baggage string.
-
-    Stops scanning early and logs a warning if ``max_raw_length`` or
-    ``max_raw_entries`` is exceeded.
-    """
-    total_chars = 0
-    total_entries = 0
-    for header_index, header in enumerate(headers):
-        if header_index > 0:
-            total_chars += 1
+def _split_baggage_entries(headers: Iterable[str]) -> Iterator[str]:
+    """Yield the list-members of all baggage headers, combined as a single baggage string."""
+    for header in headers:
         start = 0
-        header_len = len(header)
         while True:
-            remaining = max_raw_length - total_chars
-            if total_entries >= max_raw_entries:
-                _logger.warning(
-                    "Baggage header exceeded the maximum number of scanned list-members (%d)",
-                    max_raw_entries,
-                )
-                return
-            end = header.find(",", start, min(header_len, start + remaining)) if remaining >= 0 else -1
+            end = header.find(",", start)
             if end == -1:
-                segment_len = header_len - start
-                if segment_len > remaining:
-                    _logger.warning(
-                        "Baggage header exceeded the maximum number of scanned characters (%d)",
-                        max_raw_length,
-                    )
-                    return
-                total_chars += segment_len
-                total_entries += 1
                 yield header[start:].strip(" \t")
                 break
-            total_chars += end - start + 1
-            total_entries += 1
             yield header[start:end].strip(" \t")
             start = end + 1
 
 
 def _encode_baggage_pairs(
     baggage_entries: Mapping[str, object],
-    warned: set[str] | None = None,
 ) -> Iterator[str]:
     """Yield 'key=value' pairs with percent-encoded values from baggage entries."""
     for key, value in baggage_entries.items():
         if not _is_valid_key(key):
-            _warn_once(
-                warned,
-                "invalid_key",
-                "Baggage key `%s` is not a valid token",
-                _truncate_for_log(str(key)),
-            )
+            _logger.warning("Baggage key `%s` is not a valid token", key)
             continue
         yield str(key) + "=" + quote(str(value), safe="")
