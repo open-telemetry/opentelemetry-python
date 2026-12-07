@@ -1,0 +1,1 @@
+`opentelemetry-configuration`: do not import `grpc` directly for `otlp_grpc` exporters
