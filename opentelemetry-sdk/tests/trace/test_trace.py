@@ -4,6 +4,7 @@
 # pylint: disable=too-many-lines
 # pylint: disable=no-member
 
+import asyncio
 import copy
 import dataclasses
 import json
@@ -44,12 +45,20 @@ from opentelemetry.sdk.trace import (
     _RuleBasedTracerConfigurator,
     _TracerConfig,
 )
+from opentelemetry.sdk.trace._sampling_experimental import (
+    composable_always_on,
+    composite_sampler,
+)
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
 from opentelemetry.sdk.trace.sampling import (
     ALWAYS_OFF,
     ALWAYS_ON,
     Decision,
     ParentBased,
+    Sampler,
+    SamplingResult,
     StaticSampler,
     TraceIdRatioBased,
 )
@@ -796,6 +805,99 @@ class TestSpanCreation(unittest.TestCase):
             self.assertEqual(len(root.attributes), max_attrs)
 
 
+class TestSpanType(unittest.TestCase):
+    # pylint: disable=protected-access
+
+    def test_span_type(self):
+        tracer = new_tracer()
+        span = tracer.start_span("s", _type="http.client.request")
+        self.assertEqual(span._type, "http.client.request")
+        span.end()
+        readable = span._readable_span()
+        self.assertEqual(readable._type, "http.client.request")
+
+        with tracer.start_as_current_span("s", _type="db.client.operation") as span:
+            self.assertEqual(span._type, "db.client.operation")
+            self.assertIs(trace_api.get_current_span(), span)
+
+    def test_span_type_through_proxy_created_before_provider(self):
+        with mock.patch.object(trace_api, "_TRACER_PROVIDER", None):
+            proxy = trace_api.get_tracer("instr")
+            self.assertIsInstance(proxy, trace_api.ProxyTracer)
+        with mock.patch.object(trace_api, "_TRACER_PROVIDER", trace.TracerProvider()):
+            span = proxy.start_span("a", _type="http.client.request")
+            with proxy.start_as_current_span("b", _type="db.client.operation") as current:
+                self.assertEqual(current._type, "db.client.operation")
+        self.assertEqual(span._type, "http.client.request")
+
+    def test_span_type_exported(self):
+        exporter = InMemorySpanExporter()
+        tracer_provider = trace.TracerProvider()
+        tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+        tracer = tracer_provider.get_tracer("instr")
+
+        tracer.start_span("a", _type="http.client.request").end()
+        with tracer.start_as_current_span("b", _type="db.client.operation"):
+            pass
+        tracer.start_span("c").end()
+
+        self.assertEqual(
+            [(s.name, s._type) for s in exporter.get_finished_spans()],
+            [("a", "http.client.request"), ("b", "db.client.operation"), ("c", None)],
+        )
+
+    def test_start_as_current_span_decorator(self):
+        tracer = new_tracer()
+
+        @tracer.start_as_current_span("sync", _type="a.sync")
+        def sync_func() -> str | None:
+            return trace_api.get_current_span()._type
+
+        @tracer.start_as_current_span("async", _type="a.async")
+        async def async_func() -> str | None:
+            return trace_api.get_current_span()._type
+
+        self.assertEqual(sync_func(), "a.sync")
+        self.assertEqual(asyncio.run(async_func()), "a.async")
+
+    def test_span_type_unset(self):
+        self.assertIsNone(new_tracer().start_span("s")._type)
+
+    def test_span_type_valid_syntax(self):
+        tracer = new_tracer()
+        for span_type in ("a", "A_b.c9", "a" * 255):
+            with self.subTest(type_=span_type):
+                self.assertEqual(tracer.start_span("s", _type=span_type)._type, span_type)
+
+    def test_span_type_empty_is_unset(self):
+        tracer = new_tracer()
+        with self.assertNoLogs(level=ERROR):
+            span = tracer.start_span("s", _type="")
+        self.assertIsNone(span._type)
+
+    def test_span_type_invalid_syntax(self):
+        tracer = new_tracer()
+        for span_type in (
+            "1abc",
+            "_abc",
+            "a-b",
+            "a/b",
+            "a b",
+            "a!",
+            "abc\n",
+            "h\u00e9llo",
+            "a" * 256,
+            123,
+            b"http.client.request",
+            ["a", "b"],
+        ):
+            with self.subTest(type_=span_type):
+                with self.assertLogs(level=ERROR):
+                    span = tracer.start_span("s", _type=span_type)
+                self.assertTrue(span.is_recording())
+                self.assertIsNone(span._type)
+
+
 class TestReadableSpan(unittest.TestCase):
     def test_links(self):
         span = trace.ReadableSpan("test")
@@ -1013,6 +1115,53 @@ class TestSpan(unittest.TestCase):
             self.assertEqual(root.attributes["sampler-attr"], "sample-val")
             self.assertEqual(root.attributes["attr-in-both"], "decision-attr")
             self.assertTrue(root.get_span_context().trace_flags.sampled)
+
+    def test_sampler_attributes_are_added_to_start_attributes(self):
+        class AddingSampler(Sampler):
+            def should_sample(
+                self,
+                parent_context,
+                trace_id,
+                name,
+                kind=None,
+                attributes=None,
+                links=None,
+                trace_state=None,
+            ):
+                return SamplingResult(
+                    Decision.RECORD_AND_SAMPLE,
+                    {"sampler-attr": "sampler-val", "attr-in-both": "sampler-val"},
+                )
+
+            def get_description(self):
+                return "AddingSampler"
+
+        tracer = trace.TracerProvider(AddingSampler()).get_tracer(__name__)
+
+        with tracer.start_as_current_span(
+            name="root",
+            attributes={"start-attr": "start-val", "attr-in-both": "start-val"},
+        ) as root:
+            self.assertEqual(
+                dict(root.attributes),
+                {
+                    "start-attr": "start-val",
+                    "sampler-attr": "sampler-val",
+                    "attr-in-both": "sampler-val",
+                },
+            )
+
+        with tracer.start_as_current_span(name="no-start-attributes") as span:
+            self.assertEqual(
+                dict(span.attributes),
+                {"sampler-attr": "sampler-val", "attr-in-both": "sampler-val"},
+            )
+
+    def test_composite_sampler_keeps_start_attributes(self):
+        tracer = trace.TracerProvider(composite_sampler(composable_always_on())).get_tracer(__name__)
+
+        with tracer.start_as_current_span(name="root", attributes={"start-attr": "start-val"}) as root:
+            self.assertEqual(dict(root.attributes), {"start-attr": "start-val"})
 
     def test_events(self):
         self.assertEqual(trace_api.get_current_span(), trace_api.INVALID_SPAN)
