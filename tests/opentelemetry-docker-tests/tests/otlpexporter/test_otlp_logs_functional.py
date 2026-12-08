@@ -10,7 +10,6 @@ import pytest
 from grpc import Compression as GRPCCompression
 from inline_snapshot import snapshot
 
-from opentelemetry._logs import Logger, SeverityNumber
 from opentelemetry.exporter.http.transport._requests import (
     RequestsHTTPTransport,
 )
@@ -20,23 +19,24 @@ from opentelemetry.exporter.http.transport._urllib3 import (
 from opentelemetry.exporter.otlp.common.http import (
     Compression as JSONCompression,
 )
-from opentelemetry.exporter.otlp.json.file._log_exporter import (
+from opentelemetry.exporter.otlp.json.file.log_exporter import (
     FileLogExporter,
 )
-from opentelemetry.exporter.otlp.json.http._log_exporter import (
+from opentelemetry.exporter.otlp.json.http.log_exporter import (
     OTLPLogExporter as JSONLogExporter,
 )
-from opentelemetry.exporter.otlp.proto.grpc._log_exporter import (
+from opentelemetry.exporter.otlp.proto.grpc.log_exporter import (
     OTLPLogExporter as GRPCLogExporter,
 )
 from opentelemetry.exporter.otlp.proto.http import (
     Compression as HTTPCompression,
 )
-from opentelemetry.exporter.otlp.proto.http._log_exporter import (
+from opentelemetry.exporter.otlp.proto.http.log_exporter import (
     OTLPLogExporter as HTTPLogExporter,
 )
-from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs.export import (
+from opentelemetry.logs import Logger, SeverityNumber
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import (
     LogRecordExporter,
     SimpleLogRecordProcessor,
 )
