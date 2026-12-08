@@ -72,7 +72,9 @@ protobuf==7.35.0
     #   googleapis-common-protos
     #   opentelemetry-proto
 pygments==2.20.0
-    # via pytest
+    # via
+    #   -r exporter/opentelemetry-exporter-otlp-proto-grpc/test-requirements.in
+    #   pytest
 pytest==9.0.3
     # via
     #   -c dev-requirements.txt
