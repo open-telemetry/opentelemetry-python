@@ -56,7 +56,7 @@ class _CompositeSampler(Sampler):
 
         return SamplingResult(
             decision,
-            intent.attributes,
+            intent.attributes if sampled else None,
             _update_trace_state(trace_state, ot_trace_state, intent),
         )
 
