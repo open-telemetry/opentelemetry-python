@@ -842,6 +842,7 @@ class TestMeter(TestCase):
         for value, expected in (
             ("always_on", AlwaysOnExemplarFilter),
             ("ALWAYS_OFF", AlwaysOffExemplarFilter),
+            (" Always_On ", AlwaysOnExemplarFilter),
             (" Trace_Based ", TraceBasedExemplarFilter),
             ("", TraceBasedExemplarFilter),
         ):
