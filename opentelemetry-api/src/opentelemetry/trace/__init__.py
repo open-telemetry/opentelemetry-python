@@ -69,7 +69,7 @@ from enum import Enum
 from logging import getLogger
 from typing import cast
 
-from typing_extensions import deprecated
+from typing_extensions import Never, deprecated
 
 from opentelemetry import context as context_api
 from opentelemetry.attributes import BoundedAttributes
@@ -97,6 +97,7 @@ from opentelemetry.trace.span import (
 )
 from opentelemetry.trace.status import Status, StatusCode
 from opentelemetry.util import types
+from opentelemetry.util._compat import SignatureCompatABC
 from opentelemetry.util._decorator import _agnosticcontextmanager
 from opentelemetry.util._once import Once
 from opentelemetry.util._providers import _load_provider
@@ -177,7 +178,7 @@ class SpanKind(Enum):
     CONSUMER = 4
 
 
-class TracerProvider(ABC):
+class TracerProvider(SignatureCompatABC):
     @abstractmethod
     def get_tracer(
         self,
@@ -185,6 +186,7 @@ class TracerProvider(ABC):
         instrumenting_library_version: str | None = None,
         schema_url: str | None = None,
         attributes: types.Attributes = None,
+        **_kwargs: Never,
     ) -> "Tracer":
         """Returns a `Tracer` for use by the given instrumentation library.
 
@@ -228,6 +230,7 @@ class NoOpTracerProvider(TracerProvider):
         instrumenting_library_version: str | None = None,
         schema_url: str | None = None,
         attributes: types.Attributes = None,
+        **_kwargs: Never,
     ) -> "Tracer":
         # pylint:disable=no-self-use,unused-argument
         return NoOpTracer()
@@ -248,6 +251,7 @@ class ProxyTracerProvider(TracerProvider):
         instrumenting_library_version: str | None = None,
         schema_url: str | None = None,
         attributes: types.Attributes = None,
+        **_kwargs: Never,
     ) -> "Tracer":
         if _TRACER_PROVIDER:
             return _TRACER_PROVIDER.get_tracer(
@@ -264,7 +268,7 @@ class ProxyTracerProvider(TracerProvider):
         )
 
 
-class Tracer(ABC):
+class Tracer(SignatureCompatABC):
     """Handles span creation and in-process context propagation.
 
     This class provides methods for manipulating the context, creating spans,
@@ -282,6 +286,9 @@ class Tracer(ABC):
         start_time: int | None = None,
         record_exception: bool = True,
         set_status_on_exception: bool = True,
+        *,
+        _type: str | None = None,
+        **_kwargs: Never,
     ) -> "Span":
         """Starts a span.
 
@@ -320,6 +327,20 @@ class Tracer(ABC):
                 be automatically set to ERROR when an uncaught exception is
                 raised in the span with block. The span status won't be set by
                 this mechanism if it was previously set manually.
+            _type: Experimental. Identifies the class of spans defined by
+                semantic conventions, for example ``"http.client.request"``.
+                Immutable after creation; empty is the same as unset. The span
+                type:
+
+                - is expected to uniquely identify the span structure (name
+                  format, kind, attributes, error conditions, operation scope);
+                - MUST have low cardinality, typically lower than the span name;
+                - MUST be a case-sensitive ASCII string of at most 255 characters
+                  starting with a letter, followed by letters, digits, ``_`` or
+                  ``.``.
+
+                Not validated by the API; the SDK drops invalid values.
+                Becomes public as ``type`` once span type is stable.
 
         Returns:
             The newly-created span.
@@ -338,6 +359,9 @@ class Tracer(ABC):
         record_exception: bool = True,
         set_status_on_exception: bool = True,
         end_on_exit: bool = True,
+        *,
+        _type: str | None = None,
+        **_kwargs: Never,
     ) -> Iterator["Span"]:
         """Context manager for creating a new span and set it
         as the current span in this tracer's context.
@@ -395,6 +419,7 @@ class Tracer(ABC):
                 this mechanism if it was previously set manually.
             end_on_exit: Whether to end the span automatically when leaving the
                 context manager.
+            _type: Experimental span type, see :meth:`start_span`.
 
         Yields:
             The newly-created span.
@@ -457,6 +482,9 @@ class NoOpTracer(Tracer):
         start_time: int | None = None,
         record_exception: bool = True,
         set_status_on_exception: bool = True,
+        *,
+        _type: str | None = None,
+        **_kwargs: Never,
     ) -> "Span":
         current_span = get_current_span(context)
         if isinstance(current_span, NonRecordingSpan):
@@ -484,6 +512,9 @@ class NoOpTracer(Tracer):
         record_exception: bool = True,
         set_status_on_exception: bool = True,
         end_on_exit: bool = True,
+        *,
+        _type: str | None = None,
+        **_kwargs: Never,
     ) -> Iterator["Span"]:
         span = self.start_span(
             name=name,
@@ -494,6 +525,7 @@ class NoOpTracer(Tracer):
             start_time=start_time,
             record_exception=record_exception,
             set_status_on_exception=set_status_on_exception,
+            _type=_type,
         )
         with use_span(
             span,

@@ -1,6 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import math
 import threading
 import time
 import unittest
@@ -388,26 +389,45 @@ class TestOTLPExporterMixin(TestCase):
             self.server,
         )
 
+        backoff_started = threading.Event()
+        # pylint: disable=protected-access
+        orig_wait = self.exporter._shutdown_in_progress.wait
+
+        def wait_with_signal(timeout=None):
+            backoff_started.set()
+            return orig_wait(timeout)
+
         export_thread = ThreadWithReturnValue(target=self.exporter.export, args=([self.span],))
-        with self.assertLogs(level=WARNING) as warning:
-            begin_wait = time.time()
-            export_thread.start()
-            # Wait a bit for export to fail and the backoff sleep to start
-            time.sleep(0.05)
-            # The code should now be in a 1 second backoff.
-            # pylint: disable=protected-access
-            self.assertFalse(self.exporter._shutdown_in_progress.is_set())
-            self.exporter.shutdown()
-            self.assertTrue(self.exporter._shutdown_in_progress.is_set())
-            export_result = export_thread.join()
-            end_wait = time.time()
-            self.assertEqual(export_result, SpanExportResult.FAILURE)
-            # Shutdown should have interrupted the sleep.
-            self.assertTrue(end_wait - begin_wait < 0.2)
-            self.assertEqual(
-                warning.records[1].message,
-                "Shutdown in progress, aborting retry.",
-            )
+        with (
+            patch.object(
+                self.exporter._shutdown_in_progress,
+                "wait",
+                side_effect=wait_with_signal,
+            ),
+            self.assertLogs(level=WARNING) as warning,
+        ):
+            try:
+                export_thread.start()
+                # Wait for export to fail and the backoff sleep to start
+                self.assertTrue(backoff_started.wait(timeout=5.0))
+                begin_wait = time.monotonic()
+                # The code should now be in a 1 second backoff.
+                self.assertFalse(self.exporter._shutdown_in_progress.is_set())
+                self.exporter.shutdown()
+                self.assertTrue(self.exporter._shutdown_in_progress.is_set())
+                export_result = export_thread.join()
+                end_wait = time.monotonic()
+                self.assertEqual(export_result, SpanExportResult.FAILURE)
+                # Shutdown should have interrupted the sleep.
+                self.assertLess(end_wait - begin_wait, 0.2)
+                self.assertEqual(
+                    warning.records[1].message,
+                    "Shutdown in progress, aborting retry.",
+                )
+            finally:
+                if export_thread.is_alive():
+                    self.exporter.shutdown()
+                    export_thread.join(timeout=5.0)
 
     def test_export_over_closed_grpc_channel(self):
         # pylint: disable=protected-access
@@ -533,6 +553,14 @@ class TestOTLPExporterMixin(TestCase):
             )
             self.assertEqual(mock_trace_service.num_requests, 2)
             self.assertAlmostEqual(after - before, 1.4, delta=0.5)
+
+    def test_infinite_timeout_sets_no_deadline(self):
+        # pylint: disable=protected-access
+        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=math.inf)
+        exporter._client = Mock()
+
+        self.assertEqual(exporter.export([self.span]), SpanExportResult.SUCCESS)
+        self.assertIsNone(exporter._client.Export.call_args.kwargs["timeout"])
 
     @patch.dict("os.environ", {OTEL_EXPORTER_OTLP_TIMEOUT: "invalid"})
     def test_invalid_timeout_from_env_uses_default(self):

@@ -51,6 +51,33 @@ class TestView(TestCase):
 
         self.assertTrue(View(instrument_unit="instrument_unit")._match(mock_instrument))
 
+    def test_instrument_unit_ucum_annotated_units_match_exactly(self):
+        # UCUM annotated units use square brackets; selection must compare
+        # them literally rather than as fnmatch character classes.
+        for unit in ("[degF]", "[degC]", "[in_i]", "[ft_i]"):
+            with self.subTest(unit=unit):
+                mock_instrument = Mock()
+                mock_instrument.configure_mock(unit=unit)
+
+                self.assertTrue(View(instrument_unit=unit)._match(mock_instrument))
+
+    def test_instrument_unit_wildcard_characters_are_literal(self):
+        # The unit selection criterion is exact-match only per the Metrics
+        # SDK specification; '*', '?' and '[' must never act as wildcards.
+        cases = (
+            ("[degF]", "[degC]", False),
+            ("[degF]", "[*]", False),
+            ("[degF]", "[d?gF]", False),
+            ("request_count", "request_*", False),
+            ("request_count", "request_count", True),
+        )
+        for instrument_unit, pattern, expected in cases:
+            with self.subTest(instrument_unit=instrument_unit, pattern=pattern):
+                mock_instrument = Mock()
+                mock_instrument.configure_mock(unit=instrument_unit)
+
+                self.assertEqual(View(instrument_unit=pattern)._match(mock_instrument), expected)
+
     def test_instrument_unit_case_sensitive(self):
         # Units are case-sensitive and matching must not depend on the host
         # platform's filename case sensitivity.
@@ -209,3 +236,19 @@ class TestView(TestCase):
         self.assertEqual(view_with_counter._name, "custom_name")
         self.assertEqual(view_with_counter._instrument_name, "my_counter")
         self.assertIs(view_with_counter._instrument_type, Counter)
+
+    def test_view_enabled(self):
+        default_view = View(instrument_name="my_counter")
+        self.assertIsNone(default_view._enabled)
+
+        enabled_view = View(instrument_name="my_counter", _enabled=True)
+        self.assertTrue(enabled_view._enabled)
+
+        disabled_view = View(instrument_name="my_counter", _enabled=False)
+        self.assertFalse(disabled_view._enabled)
+
+    def test_invalid_view_enabled(self):
+        for enabled in (0, 1, "false", "true", 1.5):
+            with self.subTest(enabled=enabled):
+                with self.assertRaises(ValueError):
+                    View(instrument_name="my_counter", _enabled=enabled)
