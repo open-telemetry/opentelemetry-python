@@ -240,10 +240,10 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
     def test_ticker_maintains_schedule(self):
         for duration, wake_delay, timeout, expected in (
             (0.25, 0, False, [1, 2, 3]),
-            (1.0, 0, False, [1, 3, 5]),
-            (2.5, 0, False, [1, 4, 7]),
+            (1.0, 0, False, [1, 2, 3]),
+            (2.5, 0, False, [1, 3.5, 6]),
             (0.25, 0, True, [1, 2, 3]),
-            (0.25, 2.25, False, [3.25, 4, 5]),
+            (0.25, 2.25, False, [3.25, 3.5, 4.5]),
         ):
             with self.subTest(duration=duration, wake_delay=wake_delay, timeout=timeout):
                 self._assert_ticker_schedule(duration, wake_delay, timeout, expected)

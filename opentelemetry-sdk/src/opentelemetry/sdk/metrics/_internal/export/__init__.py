@@ -605,11 +605,7 @@ class PeriodicExportingMetricReader(MetricReader):
                     "Metric collection timed out. Will try again at the next scheduled collection.",
                     exc_info=True,
                 )
-            next_tick += interval_secs
-            now = monotonic()
-            if next_tick <= now:
-                # Skip missed deadlines instead of exporting in a burst.
-                next_tick += (1 + (now - next_tick) // interval_secs) * interval_secs
+            next_tick = max(next_tick + interval_secs, monotonic())
         # one last collection below before shutting down completely
         try:
             self.collect(timeout_millis=self._export_interval_millis)
