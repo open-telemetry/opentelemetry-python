@@ -6,8 +6,11 @@ from collections.abc import Callable
 from typing import cast
 from unittest.mock import patch
 
+from opentelemetry.context.context import Context
 from opentelemetry.logs import LogRecord
 from opentelemetry.trace import (
+    INVALID_SPAN_ID,
+    INVALID_TRACE_ID,
     NonRecordingSpan,
     SpanContext,
     TraceFlags,
@@ -47,6 +50,15 @@ class TestLogRecord(unittest.TestCase):
         self.assertEqual(log_record.trace_id, SPAN_CONTEXT.trace_id)
         self.assertEqual(log_record.span_id, SPAN_CONTEXT.span_id)
         self.assertEqual(log_record.trace_flags, SPAN_CONTEXT.trace_flags)
+
+    def test_log_record_explicit_empty_context(self):
+        empty_context = Context()
+        with use_span(NonRecordingSpan(SPAN_CONTEXT)):
+            log_record = LogRecord(context=empty_context)
+        self.assertIs(log_record.context, empty_context)
+        self.assertEqual(log_record.trace_id, INVALID_TRACE_ID)
+        self.assertEqual(log_record.span_id, INVALID_SPAN_ID)
+        self.assertEqual(log_record.trace_flags, TraceFlags.DEFAULT)
 
     def test_log_record_rejects_deprecated_span_context_fields(self):
         constructor = cast(Callable[..., LogRecord], LogRecord)

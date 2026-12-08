@@ -121,7 +121,7 @@ class LogRecord:
         event_name: str | None = None,
         exception: BaseException | None = None,
     ) -> None:
-        if not context:
+        if context is None:
             context = get_current()
         span_context = get_current_span(context).get_span_context()
         self.timestamp = timestamp
