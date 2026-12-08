@@ -52,7 +52,7 @@ googleapis-common-protos==1.75.0
     # via opentelemetry-exporter-otlp-proto-grpc
 grpcio==1.85.0
     # via opentelemetry-exporter-otlp-proto-grpc
-idna==3.16
+idna==3.21
     # via requests
 iniconfig==2.3.0
     # via
@@ -93,5 +93,5 @@ typing-extensions==4.15.0
     #   opentelemetry-exporter-otlp-proto-grpc
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
-urllib3==2.7.0
+urllib3==2.8.0
     # via requests
