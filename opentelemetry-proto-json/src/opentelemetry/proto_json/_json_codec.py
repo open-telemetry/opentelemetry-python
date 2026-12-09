@@ -246,17 +246,20 @@ def validate_type(
 def validate_int_type(
     value: typing.Any,
     field_name: str,
-) -> None:
+) -> int:
     """
-    Validate that a value is an integer (excluding bool).
+    Validate that a value is an integer (excluding bool) and return it.
     Raises TypeError if validation fails.
 
     Args:
         value: The value to validate.
         field_name: The name of the field being validated (for error messages).
+    Returns:
+        The validated integer value.
     """
     if isinstance(value, bool) or not isinstance(value, int):
         raise TypeError(f"Field '{field_name}' expected {int}, got {type(value).__name__}")
+    return value
 
 
 def decode_enum(value: int | str, enum_type: type[EnumT], field_name: str) -> EnumT:

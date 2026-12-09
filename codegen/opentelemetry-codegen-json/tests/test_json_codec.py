@@ -213,9 +213,9 @@ def test_validate_type() -> None:
 
 
 def test_validate_int_type() -> None:
-    validate_int_type(0, "field")
-    validate_int_type(1, "field")
-    validate_int_type(_Color.GREEN, "field")
+    assert validate_int_type(0, "field") == 0
+    assert validate_int_type(1, "field") == 1
+    assert validate_int_type(_Color.GREEN, "field") == _Color.GREEN
 
     with pytest.raises(TypeError, match="Field 'field' expected <class 'int'>, got bool"):
         validate_int_type(True, "field")

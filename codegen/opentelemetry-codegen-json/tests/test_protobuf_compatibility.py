@@ -227,6 +227,12 @@ def test_parity_optional_scalars(optional_msg_classes: tuple[type[Any], type[Any
         {"si64Val": True},
         {"f64Val": False},
         {"sf64Val": True},
+        {"repI32Val": [True]},
+        {"repI32Val": [1, True]},
+        {"repU32Val": [0, False]},
+        {"repSi32Val": [1, True]},
+        {"repF32Val": [0, False]},
+        {"repSf32Val": [1, True]},
     ],
 )
 def test_parity_integer_rejects_bool(

@@ -745,6 +745,8 @@ class OtlpJsonGenerator:
             descriptor.FieldDescriptorProto.TYPE_DOUBLE,
         ):
             return f'{codec}.decode_float({var_name}, "{field_desc.name}")'
+        if get_json_allowed_types(field_desc.type, field_desc.name) == "builtins.int":
+            return f'{codec}.validate_int_type({var_name}, "{field_desc.name}")'
 
         return var_name
 

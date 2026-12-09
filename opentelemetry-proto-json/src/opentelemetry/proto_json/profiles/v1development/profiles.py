@@ -324,7 +324,7 @@ class Profile(opentelemetry.proto_json._json_codec.JsonMessage):
         if (_value := data.get("originalPayload")) is not None:
             _args["original_payload"] = opentelemetry.proto_json._json_codec.decode_base64(_value, "original_payload")
         if (_value := data.get("attributeIndices")) is not None:
-            _args["attribute_indices"] = opentelemetry.proto_json._json_codec.decode_repeated(_value, lambda _v: _v, "attribute_indices")
+            _args["attribute_indices"] = opentelemetry.proto_json._json_codec.decode_repeated(_value, lambda _v: opentelemetry.proto_json._json_codec.validate_int_type(_v, "attribute_indices"), "attribute_indices")
 
         return cls(**_args)
 
@@ -474,7 +474,7 @@ class Sample(opentelemetry.proto_json._json_codec.JsonMessage):
             opentelemetry.proto_json._json_codec.validate_int_type(_value, "stack_index")
             _args["stack_index"] = _value
         if (_value := data.get("attributeIndices")) is not None:
-            _args["attribute_indices"] = opentelemetry.proto_json._json_codec.decode_repeated(_value, lambda _v: _v, "attribute_indices")
+            _args["attribute_indices"] = opentelemetry.proto_json._json_codec.decode_repeated(_value, lambda _v: opentelemetry.proto_json._json_codec.validate_int_type(_v, "attribute_indices"), "attribute_indices")
         if (_value := data.get("linkIndex")) is not None:
             opentelemetry.proto_json._json_codec.validate_int_type(_value, "link_index")
             _args["link_index"] = _value
@@ -543,7 +543,7 @@ class Mapping(opentelemetry.proto_json._json_codec.JsonMessage):
             opentelemetry.proto_json._json_codec.validate_int_type(_value, "filename_strindex")
             _args["filename_strindex"] = _value
         if (_value := data.get("attributeIndices")) is not None:
-            _args["attribute_indices"] = opentelemetry.proto_json._json_codec.decode_repeated(_value, lambda _v: _v, "attribute_indices")
+            _args["attribute_indices"] = opentelemetry.proto_json._json_codec.decode_repeated(_value, lambda _v: opentelemetry.proto_json._json_codec.validate_int_type(_v, "attribute_indices"), "attribute_indices")
 
         return cls(**_args)
 
@@ -584,7 +584,7 @@ class Stack(opentelemetry.proto_json._json_codec.JsonMessage):
         _args = {}
 
         if (_value := data.get("locationIndices")) is not None:
-            _args["location_indices"] = opentelemetry.proto_json._json_codec.decode_repeated(_value, lambda _v: _v, "location_indices")
+            _args["location_indices"] = opentelemetry.proto_json._json_codec.decode_repeated(_value, lambda _v: opentelemetry.proto_json._json_codec.validate_int_type(_v, "location_indices"), "location_indices")
 
         return cls(**_args)
 
@@ -641,7 +641,7 @@ class Location(opentelemetry.proto_json._json_codec.JsonMessage):
         if (_value := data.get("lines")) is not None:
             _args["lines"] = opentelemetry.proto_json._json_codec.decode_repeated(_value, lambda _v: Line.from_dict(_v), "lines")
         if (_value := data.get("attributeIndices")) is not None:
-            _args["attribute_indices"] = opentelemetry.proto_json._json_codec.decode_repeated(_value, lambda _v: _v, "attribute_indices")
+            _args["attribute_indices"] = opentelemetry.proto_json._json_codec.decode_repeated(_value, lambda _v: opentelemetry.proto_json._json_codec.validate_int_type(_v, "attribute_indices"), "attribute_indices")
 
         return cls(**_args)
 
