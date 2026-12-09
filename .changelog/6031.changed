@@ -1,1 +1,1 @@
-`opentelemetry-sdk`: align experimental composite sampler with spec: rename `SamplingIntent` fields, pass `Decision` to `trace_state_provider`
+`opentelemetry-sdk`: align experimental composite sampler with spec: rename `SamplingIntent` fields, pass `Decision` to `trace_state_provider`, use new randomness when `adjusted_count_reliable` is `False`
