@@ -23,13 +23,13 @@ from opentelemetry.trace import Link, SpanKind, TraceState
 from opentelemetry.util.types import Attributes
 
 
-def _add_vendor_key(trace_state: TraceState) -> TraceState:
+def _add_vendor_key(trace_state: TraceState, _decision: Decision) -> TraceState:
     return trace_state.add("vendor", "value")
 
 
 class _AttributesSampler(ComposableSampler):
     def __init__(self, attributes: Attributes):
-        self._intent = SamplingIntent(threshold=0, attributes=attributes, update_trace_state=_add_vendor_key)
+        self._intent = SamplingIntent(threshold=0, attributes=attributes, trace_state_provider=_add_vendor_key)
 
     def sampling_intent(
         self,
@@ -66,7 +66,7 @@ class TestComposableAnnotating(TestCase):
                     None, "test", None, {}, None, None
                 )
                 self.assertEqual(intent.threshold, expected.threshold)
-                self.assertEqual(intent.threshold_reliable, expected.threshold_reliable)
+                self.assertEqual(intent.adjusted_count_reliable, expected.adjusted_count_reliable)
                 self.assertEqual(intent.attributes, {"foo": "bar"})
 
     def test_merges_delegate_attributes(self):
@@ -83,7 +83,7 @@ class TestComposableAnnotating(TestCase):
         intent = composable_annotating({"foo": "bar"}, _AttributesSampler(None)).sampling_intent(
             None, "test", None, {}, None, None
         )
-        self.assertEqual(intent.update_trace_state(TraceState()).get("vendor"), "value")
+        self.assertEqual(intent.trace_state_provider(TraceState(), Decision.RECORD_AND_SAMPLE).get("vendor"), "value")
 
     def test_copies_attributes(self):
         attributes = {"foo": "bar"}
