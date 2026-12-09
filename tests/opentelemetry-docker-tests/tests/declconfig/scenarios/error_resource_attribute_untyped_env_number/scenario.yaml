@@ -11,6 +11,6 @@ expect:
       pattern: Failed to auto initialize OpenTelemetry
   - output:
       stream: stderr
-      pattern: "Resource attribute 'app.version' has value 2 that does not match type 'string' \\(the default when type is omitted\\); quote the value"
+      pattern: "Resource attribute 'app.version' has value 2 that does not match type 'string' \\(the default when type is omitted\\), quote the value"
   - spans:
       count: 0
