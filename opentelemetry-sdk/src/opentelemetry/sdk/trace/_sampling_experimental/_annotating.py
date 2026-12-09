@@ -17,7 +17,9 @@ class _ComposableAnnotating(ComposableSampler):
     def __init__(self, attributes: Attributes, delegate: ComposableSampler):
         self._attributes = dict(attributes or {})
         self._delegate = delegate
-        self._description = f"ComposableAnnotating{{{delegate.get_description()},{self._attributes}}}"
+        self._description = (
+            f"ComposableAnnotating{{delegate={delegate.get_description()},attributes={self._attributes}}}"
+        )
 
     def sampling_intent(
         self,

@@ -49,7 +49,9 @@ class _AttributesSampler(ComposableSampler):
 class TestComposableAnnotating(TestCase):
     def test_description(self):
         sampler = composable_annotating({"foo": "bar"}, composable_always_on())
-        self.assertEqual(sampler.get_description(), "ComposableAnnotating{ComposableAlwaysOn,{'foo': 'bar'}}")
+        self.assertEqual(
+            sampler.get_description(), "ComposableAnnotating{delegate=ComposableAlwaysOn,attributes={'foo': 'bar'}}"
+        )
 
     def test_keeps_delegate_threshold(self):
         for delegate in (
