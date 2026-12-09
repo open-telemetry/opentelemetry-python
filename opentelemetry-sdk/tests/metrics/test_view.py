@@ -11,7 +11,7 @@ from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.metrics.view import ExplicitBucketHistogramAggregation, View
 
 
-class TestView(TestCase):
+class TestView(TestCase):  # pylint: disable=too-many-public-methods
     def test_required_instrument_criteria(self):
         with self.assertRaises(Exception):
             View()

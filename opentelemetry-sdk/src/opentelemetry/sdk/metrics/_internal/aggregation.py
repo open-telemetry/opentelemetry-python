@@ -448,6 +448,18 @@ def _explicit_bucket_boundaries_from_advisory(
     return advisory.explicit_bucket_boundaries if isinstance(advisory, _HistogramAdvisory) else None
 
 
+def _validate_strictly_increasing(boundaries: Sequence[float]) -> None:
+    """Validate that boundaries is a sequence of finite, strictly increasing numbers."""
+    if not isinstance(boundaries, Sequence) or isinstance(boundaries, (str, bytes)):
+        raise ValueError("boundaries must be a sequence of numbers")
+    for idx, bound in enumerate(boundaries):
+        # Ensure bound is a finite real number and not a bool (bool subclasses int and Real)
+        if not isinstance(bound, numbers.Real) or isinstance(bound, bool) or not math.isfinite(bound):
+            raise ValueError(f"invalid boundary: {bound!r}")
+        if idx and boundaries[idx - 1] >= bound:
+            raise ValueError("boundaries must be strictly increasing")
+
+
 class _ExplicitBucketHistogramAggregation(_Aggregation[HistogramPoint]):
     def __init__(
         self,
@@ -461,11 +473,7 @@ class _ExplicitBucketHistogramAggregation(_Aggregation[HistogramPoint]):
         if boundaries is None:
             boundaries = _DEFAULT_EXPLICIT_BUCKET_HISTOGRAM_AGGREGATION_BOUNDARIES
         if boundaries:
-            for idx, bound in enumerate(boundaries):
-                if not math.isfinite(bound):
-                    raise ValueError(f"invalid boundary: {bound!r}")
-                if idx and boundaries[idx - 1] >= bound:
-                    raise ValueError("boundaries must be strictly increasing")
+            _validate_strictly_increasing(boundaries)
         super().__init__(
             attributes,
             reservoir_builder=partial(reservoir_builder, boundaries=boundaries),
@@ -1280,17 +1288,7 @@ class ExplicitBucketHistogramAggregation(Aggregation):
         record_min_max: bool = True,
     ) -> None:
         if boundaries is not None:
-            # Boundaries must be an iterable sequence of numbers (not strings or bytes)
-            if not isinstance(boundaries, Sequence) or isinstance(boundaries, (str, bytes)):
-                raise ValueError("boundaries must be a sequence of numbers")
-
-            for idx, bound in enumerate(boundaries):
-                # Ensure bound is a finite real number and not a bool (bool subclasses int and Real)
-                if not isinstance(bound, numbers.Real) or isinstance(bound, bool) or not math.isfinite(bound):
-                    raise ValueError(f"invalid boundary: {bound!r}")
-                # Boundaries must be strictly increasing
-                if idx and boundaries[idx - 1] >= bound:
-                    raise ValueError("boundaries must be strictly increasing")
+            _validate_strictly_increasing(boundaries)
 
         self._boundaries = boundaries
         self._record_min_max = record_min_max
