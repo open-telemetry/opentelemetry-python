@@ -54,12 +54,11 @@ class CapturingSampler(Sampler):
             for key, value in self.required_attributes.items()
         ):
             decision = Decision.DROP
-            attributes = None
 
         parent_span_context = get_current_span(parent_context).get_span_context()
         return SamplingResult(
             decision,
-            attributes,
+            None,
             parent_span_context.trace_state if parent_span_context.is_valid else None,
         )
 

@@ -20,6 +20,7 @@ from opentelemetry.attributes import BoundedAttributes
 from opentelemetry.metrics import NoOpMeter
 from opentelemetry.sdk.environment_variables import (
     OTEL_EXPERIMENTAL_RESOURCE_DETECTORS,
+    OTEL_METRICS_EXEMPLAR_FILTER,
     OTEL_SDK_DISABLED,
 )
 from opentelemetry.sdk.metrics import (
@@ -40,6 +41,11 @@ from opentelemetry.sdk.metrics._internal import (
     _MeterConfig,
     _ProxyMeterConfig,
     _RuleBasedMeterConfigurator,
+)
+from opentelemetry.sdk.metrics._internal.exemplar import (
+    AlwaysOffExemplarFilter,
+    AlwaysOnExemplarFilter,
+    TraceBasedExemplarFilter,
 )
 from opentelemetry.sdk.metrics._internal.measurement import Measurement
 from opentelemetry.sdk.metrics.export import (
@@ -637,13 +643,102 @@ class TestMeter(TestCase):
 
     def test_repeated_instrument_names_with_different_advisory(self):
         with self.assertNotRaises(Exception):
+            self.meter.create_counter("counter", _opt_in_advisory=True)
+            self.meter.create_up_down_counter("up_down_counter", _opt_in_advisory=True)
+            self.meter.create_observable_counter("observable_counter", callbacks=[Mock()], _opt_in_advisory=True)
             self.meter.create_histogram("histogram", explicit_bucket_boundaries_advisory=[1.0])
+            self.meter.create_histogram("histogram_opt_in", _opt_in_advisory=True)
+            self.meter.create_gauge("gauge", _opt_in_advisory=True)
+            self.meter.create_observable_gauge("observable_gauge", callbacks=[Mock()], _opt_in_advisory=True)
+            self.meter.create_observable_up_down_counter(
+                "observable_up_down_counter",
+                callbacks=[Mock()],
+                _opt_in_advisory=True,
+            )
 
-        for instrument_name in [
-            "histogram",
+        for method_name, instrument_name in [
+            ("create_counter", "counter"),
+            ("create_up_down_counter", "up_down_counter"),
+            ("create_histogram", "histogram"),
+            ("create_histogram", "histogram_opt_in"),
+            ("create_gauge", "gauge"),
         ]:
             with self.assertLogs(level=WARNING):
-                getattr(self.meter, f"create_{instrument_name}")(instrument_name)
+                getattr(self.meter, method_name)(instrument_name)
+
+        for instrument_name in [
+            "observable_counter",
+            "observable_gauge",
+            "observable_up_down_counter",
+        ]:
+            with self.assertLogs(level=WARNING):
+                getattr(self.meter, f"create_{instrument_name}")(instrument_name, callbacks=[Mock()])
+
+    def test_create_instruments_with_opt_in_advisory(self):
+        counter = self.meter.create_counter("counter", _opt_in_advisory=True)
+        self.assertTrue(counter._advisory.opt_in)
+
+        up_down_counter = self.meter.create_up_down_counter("up_down_counter", _opt_in_advisory=False)
+        self.assertFalse(up_down_counter._advisory.opt_in)
+
+        observable_counter = self.meter.create_observable_counter(
+            "observable_counter", callbacks=[Mock()], _opt_in_advisory=True
+        )
+        self.assertTrue(observable_counter._advisory.opt_in)
+
+        histogram = self.meter.create_histogram(
+            "histogram",
+            explicit_bucket_boundaries_advisory=[1.0, 2.0],
+            _opt_in_advisory=True,
+        )
+        self.assertTrue(histogram._advisory.opt_in)
+        self.assertEqual(histogram._advisory.explicit_bucket_boundaries, (1.0, 2.0))
+
+        gauge = self.meter.create_gauge("gauge", _opt_in_advisory=True)
+        self.assertTrue(gauge._advisory.opt_in)
+
+        observable_gauge = self.meter.create_observable_gauge(
+            "observable_gauge", callbacks=[Mock()], _opt_in_advisory=True
+        )
+        self.assertTrue(observable_gauge._advisory.opt_in)
+
+        observable_up_down_counter = self.meter.create_observable_up_down_counter(
+            "observable_up_down_counter",
+            callbacks=[Mock()],
+            _opt_in_advisory=True,
+        )
+        self.assertTrue(observable_up_down_counter._advisory.opt_in)
+
+    def test_create_instruments_opt_in_advisory_validation(self):
+        for idx, invalid_advisory in enumerate(("hello", 123, [True])):
+            with self.subTest(invalid_advisory=invalid_advisory):
+                with self.assertLogs(level=WARNING) as log:
+                    counter = self.meter.create_counter(
+                        f"counter_{idx}",
+                        _opt_in_advisory=invalid_advisory,
+                    )
+                self.assertFalse(counter._advisory.opt_in)
+                self.assertIn("_opt_in_advisory must be a bool", log.output[0])
+
+    def test_repeated_instrument_names_with_equivalent_opt_in_advisory(self):
+        for instrument_name in [
+            "counter",
+            "up_down_counter",
+            "histogram",
+            "gauge",
+            "observable_counter",
+            "observable_up_down_counter",
+            "observable_gauge",
+        ]:
+            with self.subTest(instrument_name=instrument_name):
+                create_instrument = getattr(self.meter, f"create_{instrument_name}")
+                create_instrument(instrument_name)
+
+                with self.assertNoLogs(level=WARNING):
+                    create_instrument(instrument_name, _opt_in_advisory=False)
+
+                with self.assertLogs(level=WARNING):
+                    create_instrument(instrument_name, _opt_in_advisory=True)
 
     def test_create_counter(self):
         counter = self.meter.create_counter("name", unit="unit", description="description")
@@ -742,6 +837,29 @@ class TestMeter(TestCase):
                     instrument_name, callbacks=[Mock()], unknown=1
                 )
                 self.assertEqual(instrument.name, instrument_name)
+
+    def test_exemplar_filter_from_env(self):
+        for value, expected in (
+            ("always_on", AlwaysOnExemplarFilter),
+            ("ALWAYS_OFF", AlwaysOffExemplarFilter),
+            (" Always_On ", AlwaysOnExemplarFilter),
+            (" Trace_Based ", TraceBasedExemplarFilter),
+            ("", TraceBasedExemplarFilter),
+        ):
+            with self.subTest(value=value):
+                with patch.dict("os.environ", {OTEL_METRICS_EXEMPLAR_FILTER: value}):
+                    meter_provider = MeterProvider(shutdown_on_exit=False)
+                self.assertIsInstance(meter_provider._sdk_config.exemplar_filter, expected)
+
+    @patch.dict("os.environ", {OTEL_METRICS_EXEMPLAR_FILTER: "bogus"})
+    def test_exemplar_filter_from_env_invalid(self):
+        with self.assertLogs(level=WARNING) as logs:
+            meter_provider = MeterProvider(shutdown_on_exit=False)
+        self.assertIsInstance(
+            meter_provider._sdk_config.exemplar_filter,
+            TraceBasedExemplarFilter,
+        )
+        self.assertIn("bogus", logs.output[0])
 
     @patch.dict("os.environ", {OTEL_SDK_DISABLED: "true"})
     def test_get_meter_with_sdk_disabled(self):
