@@ -16,5 +16,5 @@ rules:
   use-trusted-publishing:
     ignore:
       # TestPyPI and PyPI publishing use existing tokens until trusted publishers are configured.
-      - release.yml:96
-      - release.yml:103
+      - release.yml:138
+      - release.yml:145
