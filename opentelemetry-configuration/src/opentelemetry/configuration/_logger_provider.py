@@ -5,12 +5,19 @@ from __future__ import annotations
 
 import logging
 
-from opentelemetry._logs import set_logger_provider
 from opentelemetry.configuration._common import (
+    _grpc_credentials_from_tls,
+    _grpc_insecure_from_tls,
     _map_compression,
     _parse_headers,
     _parse_otlp_file_output_stream,
+    _resolve_export_timeout,
+    _resolve_otlp_grpc_endpoint,
+    _resolve_otlp_http_endpoint,
     _scope_name_matches_glob,
+    _validate_http_tls,
+    _warn_unsupported_attribute_value_depth_limit,
+    _warn_unsupported_otlp_size_limits,
     load_entry_point,
 )
 from opentelemetry.configuration._exceptions import (
@@ -54,13 +61,13 @@ from opentelemetry.configuration.models import (
 from opentelemetry.configuration.models import (
     SimpleLogRecordProcessor as SimpleLogRecordProcessorConfig,
 )
-from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs._internal import (
-    LogRecordLimits,
+from opentelemetry.logs import set_logger_provider
+from opentelemetry.sdk.logs import LoggerProvider, LogRecordLimits
+from opentelemetry.sdk.logs._internal import (
     _LoggerConfig,
     _RuleBasedLoggerConfigurator,
 )
-from opentelemetry.sdk._logs._internal.export import (
+from opentelemetry.sdk.logs.export import (
     BatchLogRecordProcessor,
     ConsoleLogRecordExporter,
     LogRecordExporter,
@@ -88,17 +95,22 @@ def _create_otlp_http_log_exporter(
     config: OtlpHttpExporterConfig,
 ) -> LogRecordExporter:
     """Create an OTLP HTTP log exporter from config."""
+    _validate_http_tls(config.tls, "otlp_http")
+    tls = config.tls
     headers = _parse_headers(config.headers, config.headers_list)
-    timeout = (config.timeout / 1000.0) if config.timeout is not None else None
+    timeout = _resolve_export_timeout(config.timeout)
 
     match config.encoding:
         case None | OtlpHttpEncoding.protobuf:
+            _warn_unsupported_otlp_size_limits(
+                "otlp_http", "logs", config.max_request_size, config.max_response_size, max_request_size_supported=True
+            )
             try:
                 # pylint: disable=import-outside-toplevel,no-name-in-module
                 from opentelemetry.exporter.otlp.proto.http import (  # noqa: PLC0415
                     Compression,
                 )
-                from opentelemetry.exporter.otlp.proto.http._log_exporter import (  # noqa: PLC0415
+                from opentelemetry.exporter.otlp.proto.http.log_exporter import (  # noqa: PLC0415
                     OTLPLogExporter,
                 )
             except ImportError as exc:
@@ -109,18 +121,29 @@ def _create_otlp_http_log_exporter(
 
             compression = _map_compression(config.compression, Compression, allow_deflate=True)
             return OTLPLogExporter(
-                endpoint=config.endpoint,
+                endpoint=_resolve_otlp_http_endpoint(config.endpoint, "logs"),
+                certificate_file=tls.ca_file if tls is not None else None,
+                client_key_file=tls.key_file if tls is not None else None,
+                client_certificate_file=tls.cert_file if tls is not None else None,
                 headers=headers,
                 timeout=timeout,
                 compression=compression,
+                max_request_size=config.max_request_size,
             )
         case OtlpHttpEncoding.json:
+            _warn_unsupported_otlp_size_limits(
+                "otlp_http JSON",
+                "logs",
+                config.max_request_size,
+                config.max_response_size,
+                max_request_size_supported=False,
+            )
             try:
                 # pylint: disable=import-outside-toplevel,no-name-in-module
                 from opentelemetry.exporter.otlp.common.http import (  # noqa: PLC0415
                     Compression as JsonCompression,
                 )
-                from opentelemetry.exporter.otlp.json.http._log_exporter import (  # noqa: PLC0415
+                from opentelemetry.exporter.otlp.json.http.log_exporter import (  # noqa: PLC0415
                     OTLPLogExporter as JsonOTLPLogExporter,
                 )
             except ImportError as exc:
@@ -131,7 +154,10 @@ def _create_otlp_http_log_exporter(
 
             compression = _map_compression(config.compression, JsonCompression, allow_deflate=True)
             return JsonOTLPLogExporter(
-                endpoint=config.endpoint,
+                endpoint=_resolve_otlp_http_endpoint(config.endpoint, "logs"),
+                certificate_file=tls.ca_file if tls is not None else None,
+                client_key_file=tls.key_file if tls is not None else None,
+                client_certificate_file=tls.cert_file if tls is not None else None,
                 headers=headers,
                 timeout=timeout,
                 compression=compression,
@@ -150,7 +176,7 @@ def _create_otlp_grpc_log_exporter(
         # pylint: disable=import-outside-toplevel,no-name-in-module
         import grpc  # noqa: PLC0415  # type: ignore[import-untyped]
 
-        from opentelemetry.exporter.otlp.proto.grpc._log_exporter import (  # noqa: PLC0415  # type: ignore[import-untyped]
+        from opentelemetry.exporter.otlp.proto.grpc.log_exporter import (  # noqa: PLC0415  # type: ignore[import-untyped]
             OTLPLogExporter,
         )
     except ImportError as exc:
@@ -159,12 +185,18 @@ def _create_otlp_grpc_log_exporter(
             feature="otlp_grpc log exporter",
         ) from exc
 
+    _warn_unsupported_otlp_size_limits(
+        "otlp_grpc", "logs", config.max_request_size, config.max_response_size, max_request_size_supported=False
+    )
     compression = _map_compression(config.compression, grpc.Compression)
     headers = _parse_headers(config.headers, config.headers_list)
-    timeout = (config.timeout / 1000.0) if config.timeout is not None else None
+    endpoint = _resolve_otlp_grpc_endpoint(config.endpoint)
+    timeout = _resolve_export_timeout(config.timeout)
 
     return OTLPLogExporter(  # type: ignore[return-value]
-        endpoint=config.endpoint,
+        endpoint=endpoint,
+        insecure=_grpc_insecure_from_tls(endpoint, config.tls),
+        credentials=_grpc_credentials_from_tls(config.tls),
         headers=headers,
         timeout=timeout,
         compression=compression,  # type: ignore[arg-type]
@@ -177,7 +209,7 @@ def _create_otlp_file_development_log_exporter(
     """Create an OTLP file (JSON Lines) log exporter from config."""
     try:
         # pylint: disable=import-outside-toplevel,no-name-in-module
-        from opentelemetry.exporter.otlp.json.file._log_exporter import (  # noqa: PLC0415  # type: ignore[import-untyped]
+        from opentelemetry.exporter.otlp.json.file.log_exporter import (  # noqa: PLC0415  # type: ignore[import-untyped]
             FileLogExporter,
         )
     except ImportError as exc:
@@ -325,6 +357,8 @@ def _create_log_record_limits(
     attribute_value_length_limit = config.attribute_value_length_limit
     if attribute_value_length_limit is None and global_limits is not None:
         attribute_value_length_limit = global_limits.attribute_value_length_limit
+
+    _warn_unsupported_attribute_value_depth_limit(config.attribute_value_depth_limit, global_limits)
 
     max_attributes = (
         attribute_count_limit if attribute_count_limit is not None else _DEFAULT_OTEL_LOG_ATTRIBUTE_COUNT_LIMIT

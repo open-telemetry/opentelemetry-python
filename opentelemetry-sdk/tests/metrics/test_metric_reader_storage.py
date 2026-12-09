@@ -8,6 +8,7 @@ from time import time_ns
 from unittest.mock import MagicMock, Mock, patch
 
 from opentelemetry.context import Context
+from opentelemetry.metrics._internal.instrument import _InstrumentAdvisory
 from opentelemetry.sdk.metrics._internal.aggregation import (
     _LastValueAggregation,
 )
@@ -55,6 +56,8 @@ class TestMetricReaderStorage(ConcurrencyTestBase):
     def test_creates_view_instrument_matches(self, MockViewInstrumentMatch: Mock):
         """It should create a MockViewInstrumentMatch when an instrument
         matches a view"""
+        MockViewInstrumentMatch.side_effect = lambda *args, **kwargs: Mock()
+
         instrument1 = Mock(name="instrument1")
         instrument2 = Mock(name="instrument2")
 
@@ -73,32 +76,29 @@ class TestMetricReaderStorage(ConcurrencyTestBase):
         # instrument1 matches view1 and view2, so should create two
         # ViewInstrumentMatch objects
         storage.consume_measurement(Measurement(1, time_ns(), instrument1, Context()))
-        self.assertEqual(
-            len(MockViewInstrumentMatch.call_args_list),
-            2,
-            MockViewInstrumentMatch.mock_calls,
-        )
+        matches = storage._instrument_view_instrument_matches[instrument1]
+        self.assertEqual(len(matches), 2, matches)
+        self.assertNotEqual(matches[0], matches[1])
+
         # they should only be created the first time the instrument is seen
         storage.consume_measurement(Measurement(1, time_ns(), instrument1, Context()))
-        self.assertEqual(len(MockViewInstrumentMatch.call_args_list), 2)
+        self.assertIs(storage._instrument_view_instrument_matches[instrument1], matches)
+        self.assertEqual(len(matches), 2, matches)
 
         # instrument2 matches view2, so should create a single
         # ViewInstrumentMatch
-        MockViewInstrumentMatch.call_args_list.clear()
         with self.assertLogs(level=WARNING):
             storage.consume_measurement(Measurement(1, time_ns(), instrument2, Context()))
-        self.assertEqual(len(MockViewInstrumentMatch.call_args_list), 1)
+        self.assertEqual(len(storage._instrument_view_instrument_matches[instrument2]), 1)
 
     @patch("opentelemetry.sdk.metrics._internal.metric_reader_storage._ViewInstrumentMatch")
     def test_forwards_calls_to_view_instrument_match(self, MockViewInstrumentMatch: Mock):
-        view_instrument_match1 = Mock(_aggregation=_LastValueAggregation({}, Mock(), instrument_is_synchronous=True))
-        view_instrument_match2 = Mock(_aggregation=_LastValueAggregation({}, Mock(), instrument_is_synchronous=True))
-        view_instrument_match3 = Mock(_aggregation=_LastValueAggregation({}, Mock(), instrument_is_synchronous=True))
-        MockViewInstrumentMatch.side_effect = [
-            view_instrument_match1,
-            view_instrument_match2,
-            view_instrument_match3,
-        ]
+        # Build a fresh mock per call rather than handing out a fixed list, so
+        # that a construction from elsewhere in the process cannot consume an
+        # entry this test is relying on.
+        MockViewInstrumentMatch.side_effect = lambda *args, **kwargs: Mock(
+            _aggregation=_LastValueAggregation({}, Mock(), instrument_is_synchronous=True)
+        )
 
         instrument1 = Mock(name="instrument1")
         instrument2 = Mock(name="instrument2")
@@ -119,13 +119,18 @@ class TestMetricReaderStorage(ConcurrencyTestBase):
         # ViewInstrumentMatch objects created for that instrument
         measurement = Measurement(1, time_ns(), instrument1, Context())
         storage.consume_measurement(measurement)
+        (
+            view_instrument_match1,
+            view_instrument_match2,
+        ) = storage._instrument_view_instrument_matches[instrument1]
         view_instrument_match1.consume_measurement.assert_called_once_with(measurement, True)
         view_instrument_match2.consume_measurement.assert_called_once_with(measurement, True)
-        view_instrument_match3.consume_measurement.assert_not_called()
+        self.assertNotIn(instrument2, storage._instrument_view_instrument_matches)
 
         measurement = Measurement(1, time_ns(), instrument2, Context())
         with self.assertLogs(level=WARNING):
             storage.consume_measurement(measurement)
+        (view_instrument_match3,) = storage._instrument_view_instrument_matches[instrument2]
         view_instrument_match3.consume_measurement.assert_called_once_with(measurement, True)
 
         # collect() should call collect on all of its _ViewInstrumentMatch
@@ -238,17 +243,15 @@ class TestMetricReaderStorage(ConcurrencyTestBase):
         )
 
         storage.consume_measurement(Measurement(1, time_ns(), instrument1, Context()))
-        self.assertEqual(
-            len(MockViewInstrumentMatch.call_args_list),
-            1,
-            MockViewInstrumentMatch.mock_calls,
-        )
-        storage.consume_measurement(Measurement(1, time_ns(), instrument1, Context()))
-        self.assertEqual(len(MockViewInstrumentMatch.call_args_list), 1)
+        matches = storage._instrument_view_instrument_matches[instrument1]
+        self.assertEqual(len(matches), 1, matches)
 
-        MockViewInstrumentMatch.call_args_list.clear()
+        storage.consume_measurement(Measurement(1, time_ns(), instrument1, Context()))
+        self.assertIs(storage._instrument_view_instrument_matches[instrument1], matches)
+        self.assertEqual(len(matches), 1, matches)
+
         storage.consume_measurement(Measurement(1, time_ns(), instrument2, Context()))
-        self.assertEqual(len(MockViewInstrumentMatch.call_args_list), 1)
+        self.assertEqual(len(storage._instrument_view_instrument_matches[instrument2]), 1)
 
     def test_drop_aggregation(self):
         counter = _Counter("name", Mock(), Mock())
@@ -319,6 +322,108 @@ class TestMetricReaderStorage(ConcurrencyTestBase):
             metric_reader_storage._instrument_view_instrument_matches[observable_counter][0]._view,
             _DEFAULT_VIEW,
         )
+
+    def test_conflicting_view_configuration_disabled_view_allowed(self):
+        for aggregation in (
+            ExplicitBucketHistogramAggregation(),
+            ExponentialBucketHistogramAggregation(),
+        ):
+            with self.subTest(aggregation=type(aggregation).__name__, case="view_enabled_false"):
+                observable_counter = _ObservableCounter(
+                    "observable_counter",
+                    Mock(),
+                    [Mock()],
+                    unit="unit",
+                    description="description",
+                )
+                disabled_view = View(
+                    instrument_name="observable_counter",
+                    aggregation=aggregation,
+                    _enabled=False,
+                )
+                metric_reader_storage = MetricReaderStorage(
+                    SdkConfiguration(
+                        exemplar_filter=Mock(),
+                        resource=Mock(),
+                        views=(disabled_view,),
+                    ),
+                    MagicMock(**{"__getitem__.return_value": AggregationTemporality.CUMULATIVE}),
+                    MagicMock(**{"__getitem__.return_value": DefaultAggregation()}),
+                )
+
+                with self.assertNoLogs("opentelemetry.sdk.metrics._internal.metric_reader_storage", level=WARNING):
+                    metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter, Context()))
+
+                self.assertIs(
+                    metric_reader_storage._instrument_view_instrument_matches[observable_counter][0]._view,
+                    disabled_view,
+                )
+                self.assertIsNone(metric_reader_storage.collect())
+
+            with self.subTest(aggregation=type(aggregation).__name__, case="opt_in_enabled_none"):
+                observable_counter = _ObservableCounter(
+                    "observable_counter",
+                    Mock(),
+                    [Mock()],
+                    unit="unit",
+                    description="description",
+                    _advisory=_InstrumentAdvisory(opt_in=True),
+                )
+                view = View(
+                    instrument_name="observable_counter",
+                    aggregation=aggregation,
+                )
+                metric_reader_storage = MetricReaderStorage(
+                    SdkConfiguration(
+                        exemplar_filter=Mock(),
+                        resource=Mock(),
+                        views=(view,),
+                    ),
+                    MagicMock(**{"__getitem__.return_value": AggregationTemporality.CUMULATIVE}),
+                    MagicMock(**{"__getitem__.return_value": DefaultAggregation()}),
+                )
+
+                with self.assertNoLogs("opentelemetry.sdk.metrics._internal.metric_reader_storage", level=WARNING):
+                    metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter, Context()))
+
+                self.assertIs(
+                    metric_reader_storage._instrument_view_instrument_matches[observable_counter][0]._view,
+                    view,
+                )
+                self.assertIsNone(metric_reader_storage.collect())
+
+            with self.subTest(aggregation=type(aggregation).__name__, case="opt_in_enabled_true"):
+                observable_counter = _ObservableCounter(
+                    "observable_counter",
+                    Mock(),
+                    [Mock()],
+                    unit="unit",
+                    description="description",
+                    _advisory=_InstrumentAdvisory(opt_in=True),
+                )
+                view = View(
+                    instrument_name="observable_counter",
+                    aggregation=aggregation,
+                    _enabled=True,
+                )
+                metric_reader_storage = MetricReaderStorage(
+                    SdkConfiguration(
+                        exemplar_filter=Mock(),
+                        resource=Mock(),
+                        views=(view,),
+                    ),
+                    MagicMock(**{"__getitem__.return_value": AggregationTemporality.CUMULATIVE}),
+                    MagicMock(**{"__getitem__.return_value": DefaultAggregation()}),
+                )
+
+                with self.assertLogs("opentelemetry.sdk.metrics._internal.metric_reader_storage", level=WARNING):
+                    metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter, Context()))
+
+                self.assertIs(
+                    metric_reader_storage._instrument_view_instrument_matches[observable_counter][0]._view,
+                    _DEFAULT_VIEW,
+                )
+                self.assertIsNone(metric_reader_storage.collect())
 
     def test_conflicting_view_configuration_exponential_histogram(self):
         observable_counter = _ObservableCounter(
@@ -753,3 +858,35 @@ class TestMetricReaderStorage(ConcurrencyTestBase):
             "will cause conflicting metrics",
             log.records[0].message,
         )
+
+    def test_view_instrument_match_no_conflict_when_disabled(self):
+        observable_counter_0 = _ObservableCounter(
+            "observable_counter_0",
+            Mock(),
+            [Mock()],
+            unit="unit",
+            description="description",
+        )
+        observable_counter_1 = _ObservableCounter(
+            "observable_counter_1",
+            Mock(),
+            [Mock()],
+            unit="unit",
+            description="description",
+        )
+        metric_reader_storage = MetricReaderStorage(
+            SdkConfiguration(
+                exemplar_filter=Mock(),
+                resource=Mock(),
+                views=(
+                    View(instrument_name="observable_counter_0", name="foo", _enabled=False),
+                    View(instrument_name="observable_counter_1", name="foo", _enabled=False),
+                ),
+            ),
+            MagicMock(**{"__getitem__.return_value": AggregationTemporality.CUMULATIVE}),
+            MagicMock(**{"__getitem__.return_value": DefaultAggregation()}),
+        )
+
+        with self.assertNoLogs("opentelemetry.sdk.metrics._internal.metric_reader_storage", level=WARNING):
+            metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter_0, Context()))
+            metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter_1, Context()))
