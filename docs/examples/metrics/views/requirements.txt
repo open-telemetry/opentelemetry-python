@@ -1,5 +1,5 @@
-opentelemetry-api==1.45.2
-opentelemetry-sdk==1.45.2
-opentelemetry-semantic-conventions==0.66b2
-typing_extensions==4.5.0
-wrapt==1.14.1
+opentelemetry-api==1.46.1
+opentelemetry-sdk==1.46.1
+opentelemetry-semantic-conventions==0.66b3
+typing_extensions==4.16.0
+wrapt==1.17.3
