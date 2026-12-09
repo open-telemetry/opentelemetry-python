@@ -20,7 +20,13 @@ from opentelemetry.configuration.models import (
 from opentelemetry.configuration.models import (
     TextMapPropagator as TextMapPropagatorConfig,
 )
+from opentelemetry.context.context import Context
 from opentelemetry.environment_variables import OTEL_PROPAGATORS
+from opentelemetry.propagate import (
+    extract,
+    get_global_textmap,
+    set_global_textmap,
+)
 from opentelemetry.propagators.composite import CompositePropagator
 from opentelemetry.trace.propagation.tracecontext import (
     TraceContextTextMapPropagator,
@@ -279,3 +285,11 @@ class TestConfigurePropagator(unittest.TestCase):
                 propagator._propagators[0],
                 TraceContextTextMapPropagator,  # type: ignore[attr-defined]
             )
+
+    def test_configure_none_extract_returns_root_context(self):
+        previous = get_global_textmap()
+        self.addCleanup(set_global_textmap, previous)
+        configure_propagator(None)
+        extracted = extract({})
+        self.assertIsInstance(extracted, Context)
+        self.assertEqual(extracted, Context())

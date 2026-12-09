@@ -6,6 +6,7 @@
 import unittest
 from unittest.mock import Mock
 
+from opentelemetry.context.context import Context
 from opentelemetry.propagators.composite import CompositePropagator
 
 
@@ -63,6 +64,12 @@ class TestCompositePropagator(unittest.TestCase):
 
         context = propagator.extract(carrier=new_carrier, context={}, getter=get_as_list)
         self.assertEqual(context, {})
+
+    def test_no_propagators_default_context(self):
+        propagator = CompositePropagator([])
+        context = propagator.extract(carrier={})
+        self.assertIsInstance(context, Context)
+        self.assertEqual(context, Context())
 
     def test_single_propagator(self):
         propagator = CompositePropagator([self.mock_propagator_0])
