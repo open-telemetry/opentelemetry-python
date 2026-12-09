@@ -93,9 +93,14 @@ def _validate_attribute_value(attr: AttributeNameValue) -> object:
         converted = convert(attr.value)
         if converted is not None:
             return converted
-    raise ConfigurationError(
-        f"Resource attribute '{attr.name}' has value {attr.value!r} that does not match type '{attr_type.value}'"
-    )
+    message = f"Resource attribute '{attr.name}' has value {attr.value!r} that does not match type '{attr_type.value}'"
+    # A number or bool where a string is expected is usually an unquoted
+    # YAML scalar, e.g. value: ${APP_VERSION} with APP_VERSION=2.
+    if attr_type is AttributeType.string and isinstance(attr.value, (bool, int, float)):
+        if attr.type is None:
+            message += " (the default when type is omitted)"
+        message += ', quote the value (e.g. "${VAR}") or set type'
+    raise ConfigurationError(message)
 
 
 def _parse_attributes_list(attributes_list: str) -> dict[str, str]:

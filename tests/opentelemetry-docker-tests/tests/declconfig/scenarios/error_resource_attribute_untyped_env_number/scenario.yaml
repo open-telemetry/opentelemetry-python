@@ -1,0 +1,16 @@
+description: >
+  An unquoted, untyped resource attribute whose environment variable resolves to a number
+  fails configuration with a hint to quote the value or set `type`.
+env:
+  APP_VERSION: "2"
+until:
+  - exited: {}
+expect:
+  - output:
+      stream: stderr
+      pattern: Failed to auto initialize OpenTelemetry
+  - output:
+      stream: stderr
+      pattern: "Resource attribute 'app.version' has value 2 that does not match type 'string' \\(the default when type is omitted\\); quote the value"
+  - spans:
+      count: 0

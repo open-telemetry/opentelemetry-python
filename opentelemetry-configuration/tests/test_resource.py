@@ -201,6 +201,34 @@ class TestCreateResourceAttributes(unittest.TestCase):
                 with self.assertRaisesRegex(ConfigurationError, "Resource attribute 'k'"):
                     create_resource(config)
 
+    def test_attribute_string_mismatch_error_suggests_quoting(self):
+        """A number or bool where a string is expected (e.g. an unquoted
+        ${APP_VERSION} with APP_VERSION=2) gets a hint on how to fix it."""
+        cases = [
+            (None, 2, r"\(the default when type is omitted\), quote the value"),
+            (None, 2.5, r"\(the default when type is omitted\), quote the value"),
+            (None, True, r"\(the default when type is omitted\), quote the value"),
+            (AttributeType.string, 42, r"does not match type 'string', quote the value"),
+        ]
+        for attr_type, value, pattern in cases:
+            with self.subTest(type=attr_type, value=value):
+                config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=value, type=attr_type)])
+                with self.assertRaisesRegex(ConfigurationError, pattern):
+                    create_resource(config)
+
+    def test_attribute_non_string_mismatch_error_has_no_quoting_hint(self):
+        cases = [
+            (AttributeType.int, "12"),
+            (AttributeType.bool, "true"),
+            (None, ["a"]),
+        ]
+        for attr_type, value in cases:
+            with self.subTest(type=attr_type, value=value):
+                config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=value, type=attr_type)])
+                with self.assertRaises(ConfigurationError) as ctx:
+                    create_resource(config)
+                self.assertNotIn("quote the value", str(ctx.exception))
+
     def test_none_value_attribute_skipped_with_warning(self):
         """An unset ${VAR} with no default yields a null value; it must be
         skipped (not inserted as None or coerced) and a warning logged."""
