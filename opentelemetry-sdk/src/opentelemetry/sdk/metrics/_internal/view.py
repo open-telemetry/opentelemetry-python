@@ -109,6 +109,14 @@ class View:
             by the attribute ``otel.metric.overflow=true``. If `None` the
             cardinality limit of the metric reader is used, which defaults to
             2000. Must be a positive integer.
+        _enabled: This is a metric stream customizing attribute: whether the
+            metric stream is enabled. If `False`, the metric stream will use
+            `DropAggregation` regardless of `aggregation`. If `True`, the
+            metric stream is aggregated as if `_opt_in_advisory` were `False`
+            (still honoring an explicit `DropAggregation`). If `None`,
+            instruments with `_opt_in_advisory=True` will use
+            `DropAggregation` and all other instruments will be enabled. Must
+            be a bool.
 
     This class is not intended to be subclassed by the user.
     """
@@ -130,6 +138,8 @@ class View:
         instrument_unit: str | None = None,
         exclude_attribute_keys: Iterable[str] | None = None,
         aggregation_cardinality_limit: int | None = None,
+        *,
+        _enabled: bool | None = None,
     ):
         if aggregation_cardinality_limit is not None and (
             isinstance(aggregation_cardinality_limit, bool)
@@ -139,6 +149,9 @@ class View:
             raise ValueError(
                 f"aggregation_cardinality_limit must be a positive integer, got {aggregation_cardinality_limit!r}"
             )
+
+        if _enabled is not None and not isinstance(_enabled, bool):
+            raise ValueError(f"_enabled must be a bool, got {_enabled!r}")
 
         if (
             instrument_type
@@ -163,7 +176,7 @@ class View:
                 raise Exception(f"View {name} declared with wildcard characters in instrument_name")
 
         # _name, _description, _aggregation, _exemplar_reservoir_factory,
-        # _attribute_keys, _exclude_attribute_keys and _aggregation_cardinality_limit
+        # _attribute_keys, _exclude_attribute_keys, _enabled and _aggregation_cardinality_limit
         # will be accessed when instantiating a _ViewInstrumentMatch.
         self._name = name
         self._instrument_type = instrument_type
@@ -179,6 +192,7 @@ class View:
         self._aggregation = aggregation or self._default_aggregation
         self._exemplar_reservoir_factory = exemplar_reservoir_factory or _default_reservoir_factory
         self._aggregation_cardinality_limit = aggregation_cardinality_limit
+        self._enabled = _enabled
 
     # pylint: disable=too-many-return-statements
     # pylint: disable=too-many-branches
