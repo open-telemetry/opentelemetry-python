@@ -14,7 +14,7 @@ from opentelemetry.sdk.trace._sampling_experimental import (
     composable_always_on,
     composable_annotating,
     composable_parent_threshold,
-    composable_traceid_ratio_based,
+    composable_probability,
     composite_sampler,
 )
 from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
@@ -57,8 +57,8 @@ class TestComposableAnnotating(TestCase):
         for delegate in (
             composable_always_on(),
             composable_always_off(),
-            composable_traceid_ratio_based(0.5),
-            composable_parent_threshold(composable_traceid_ratio_based(0.25)),
+            composable_probability(0.5),
+            composable_parent_threshold(composable_probability(0.25)),
         ):
             with self.subTest(delegate=delegate.get_description()):
                 expected = delegate.sampling_intent(None, "test", None, {}, None, None)
