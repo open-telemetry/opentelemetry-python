@@ -180,6 +180,20 @@ class TestProxy(MetricsGlobalsTest, TestCase):
         self.assertIsInstance(meter2, Mock)
         mock_real_mp.get_meter.assert_called_with(another_name, None, None)
 
+    def test_proxy_provider_forwards_meter_attributes(self):
+        attributes = {"key": "value"}
+        proxy_meter_provider = _ProxyMeterProvider()
+        proxy_meter = proxy_meter_provider.get_meter("before", attributes=attributes)
+
+        mock_real_mp = Mock()
+        proxy_meter_provider.on_set_meter_provider(mock_real_mp)
+
+        mock_real_mp.get_meter.assert_called_once_with("before", None, None, attributes=attributes)
+
+        proxy_meter_provider.get_meter("after", attributes=attributes)
+
+        mock_real_mp.get_meter.assert_called_with("after", None, None, attributes=attributes)
+
     # pylint: disable=too-many-locals,too-many-statements
     def test_proxy_meter(self):
         meter_name = "foo"

@@ -167,9 +167,14 @@ class _ProxyMeterProvider(MeterProvider):
     ) -> Meter:
         with self._lock:
             if self._real_meter_provider is not None:
-                return self._real_meter_provider.get_meter(name, version, schema_url)
+                return self._real_meter_provider.get_meter(
+                    name,
+                    version,
+                    schema_url,
+                    **_non_default_kwargs(attributes=attributes),
+                )
 
-            meter = _ProxyMeter(name, version=version, schema_url=schema_url)
+            meter = _ProxyMeter(name, version=version, schema_url=schema_url, attributes=attributes)
             self._meters.append(meter)
             return meter
 
@@ -574,8 +579,10 @@ class _ProxyMeter(Meter):
         name: str,
         version: str | None = None,
         schema_url: str | None = None,
+        attributes: Attributes = None,
     ) -> None:
         super().__init__(name, version=version, schema_url=schema_url)
+        self._attributes = attributes
         self._lock = Lock()
         self._instruments: list[_ProxyInstrumentT] = []
         self._real_meter: Meter | None = None
@@ -586,7 +593,12 @@ class _ProxyMeter(Meter):
         Creates a real backing meter for this instance and notifies all created
         instruments so they can create real backing instruments.
         """
-        real_meter = meter_provider.get_meter(self._name, self._version, self._schema_url)
+        real_meter = meter_provider.get_meter(
+            self._name,
+            self._version,
+            self._schema_url,
+            **_non_default_kwargs(attributes=self._attributes),
+        )
 
         with self._lock:
             self._real_meter = real_meter
