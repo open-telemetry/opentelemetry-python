@@ -22,7 +22,7 @@
       "docs-requirements.txt",
       // pyproject.toml files are intentionally excluded: package versions are managed
       // by the release process and are not auto-updated by Renovate.
-      "**/pyproject.toml",
+      "*/**/pyproject.toml",
     ],
     // pip-compile manages the oldest|latest requirements files via lockFileMaintenance (re-runs uv pip compile --resolution=lowest|highest).
     // pip_requirements is disabled for those files to avoid double-processing.
