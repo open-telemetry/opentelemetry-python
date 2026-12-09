@@ -446,7 +446,8 @@ class MetricReader(ABC):
             parse_boolean_environment_variable(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
             component_id=self._otel_component_id,
         )
-        self._otel_component_id = self._metrics.component_id
+        if self._otel_component_id is None:
+            self._otel_component_id = self._metrics.component_id
 
     def force_flush(self, timeout_millis: float = 10_000) -> bool:
         self.collect(timeout_millis=timeout_millis)
