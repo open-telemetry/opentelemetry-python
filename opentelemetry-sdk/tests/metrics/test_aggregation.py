@@ -3,13 +3,16 @@
 
 # pylint: disable=protected-access
 
+from json import loads
 from math import inf
 from time import sleep, time_ns
 from unittest import TestCase
 from unittest.mock import Mock
 
 from opentelemetry.context import Context
+from opentelemetry.metrics._internal.instrument import _HistogramAdvisory, _InstrumentAdvisory
 from opentelemetry.sdk.metrics._internal.aggregation import (
+    _DEFAULT_EXPLICIT_BUCKET_HISTOGRAM_AGGREGATION_BOUNDARIES,
     _ExplicitBucketHistogramAggregation,
     _LastValueAggregation,
     _SumAggregation,
@@ -42,7 +45,7 @@ from opentelemetry.sdk.metrics.view import (
 from opentelemetry.util.types import Attributes
 
 
-def measurement(value: int | float, attributes: Attributes = None) -> Measurement:
+def measurement(value: float, attributes: Attributes = None) -> Measurement:
     return Measurement(
         value,
         time_ns(),
@@ -210,7 +213,11 @@ class TestLastValueAggregation(TestCase):
         temporality
         """
 
-        last_value_aggregation = _LastValueAggregation(Mock(), _default_reservoir_factory(_LastValueAggregation))
+        last_value_aggregation = _LastValueAggregation(
+            Mock(),
+            _default_reservoir_factory(_LastValueAggregation),
+            instrument_is_synchronous=True,
+        )
 
         last_value_aggregation.aggregate(measurement(1))
         self.assertEqual(last_value_aggregation._value, 1)
@@ -226,7 +233,12 @@ class TestLastValueAggregation(TestCase):
         `LastValueAggregation` collects number data points
         """
 
-        last_value_aggregation = _LastValueAggregation(Mock(), _default_reservoir_factory(_LastValueAggregation))
+        last_value_aggregation = _LastValueAggregation(
+            Mock(),
+            _default_reservoir_factory(_LastValueAggregation),
+            instrument_is_synchronous=True,
+            start_time_unix_nano=1000,
+        )
 
         self.assertIsNone(last_value_aggregation.collect(AggregationTemporality.CUMULATIVE, 1))
 
@@ -238,9 +250,9 @@ class TestLastValueAggregation(TestCase):
 
         self.assertEqual(first_number_data_point.value, 1)
 
-        self.assertIsNone(first_number_data_point.start_time_unix_nano)
+        self.assertEqual(first_number_data_point.start_time_unix_nano, 1000)
 
-        last_value_aggregation.aggregate(measurement(1))
+        last_value_aggregation.aggregate(measurement(2))
 
         # CI fails the last assertion without this
         sleep(0.1)
@@ -249,19 +261,61 @@ class TestLastValueAggregation(TestCase):
         # collection process starts.
         second_number_data_point = last_value_aggregation.collect(AggregationTemporality.CUMULATIVE, 2)
 
-        self.assertEqual(second_number_data_point.value, 1)
+        self.assertEqual(second_number_data_point.value, 2)
 
-        self.assertIsNone(second_number_data_point.start_time_unix_nano)
+        self.assertEqual(second_number_data_point.start_time_unix_nano, 1000)
 
         self.assertGreater(
             second_number_data_point.time_unix_nano,
             first_number_data_point.time_unix_nano,
         )
 
-        # 3 is used here directly to simulate the instant the second
+        # 3 is used here directly to simulate the instant the third
         # collection process starts.
         third_number_data_point = last_value_aggregation.collect(AggregationTemporality.CUMULATIVE, 3)
-        self.assertIsNone(third_number_data_point)
+        self.assertIsInstance(third_number_data_point, NumberDataPoint)
+        self.assertEqual(third_number_data_point.value, 2)
+        self.assertEqual(third_number_data_point.start_time_unix_nano, 1000)
+        self.assertGreater(
+            third_number_data_point.time_unix_nano,
+            second_number_data_point.time_unix_nano,
+        )
+
+    def test_collect_delta_resets_value(self):
+        last_value_aggregation = _LastValueAggregation(
+            Mock(),
+            _default_reservoir_factory(_LastValueAggregation),
+            instrument_is_synchronous=True,
+            start_time_unix_nano=1000,
+        )
+
+        last_value_aggregation.aggregate(measurement(1))
+
+        number_data_point = last_value_aggregation.collect(AggregationTemporality.DELTA, 1)
+        self.assertEqual(number_data_point.value, 1)
+        self.assertEqual(number_data_point.start_time_unix_nano, 1000)
+
+        self.assertIsNone(last_value_aggregation.collect(AggregationTemporality.DELTA, 2))
+
+        last_value_aggregation.aggregate(measurement(2))
+
+        second_number_data_point = last_value_aggregation.collect(AggregationTemporality.DELTA, 3)
+        self.assertEqual(second_number_data_point.value, 2)
+        self.assertEqual(second_number_data_point.start_time_unix_nano, 2)
+
+    def test_collect_asynchronous_resets_value(self):
+        last_value_aggregation = _LastValueAggregation(
+            Mock(),
+            _default_reservoir_factory(_LastValueAggregation),
+            instrument_is_synchronous=False,
+        )
+
+        last_value_aggregation.aggregate(measurement(1))
+
+        number_data_point = last_value_aggregation.collect(AggregationTemporality.CUMULATIVE, 1)
+        self.assertEqual(number_data_point.value, 1)
+
+        self.assertIsNone(last_value_aggregation.collect(AggregationTemporality.CUMULATIVE, 2))
 
 
 class TestExplicitBucketHistogramAggregation(TestCase):
@@ -339,6 +393,33 @@ class TestExplicitBucketHistogramAggregation(TestCase):
 
         self.assertEqual(explicit_bucket_histogram_aggregation._min, inf)
         self.assertEqual(explicit_bucket_histogram_aggregation._max, -inf)
+
+    def test_collect_without_min_max(self):
+        """
+        With `record_min_max=False`, collected points leave min and max unset
+        """
+
+        for collection_temporality in AggregationTemporality.DELTA, AggregationTemporality.CUMULATIVE:
+            with self.subTest(collection_temporality=collection_temporality):
+                explicit_bucket_histogram_aggregation = _ExplicitBucketHistogramAggregation(
+                    {},
+                    AggregationTemporality.DELTA,
+                    0,
+                    _default_reservoir_factory(_ExplicitBucketHistogramAggregation),
+                    record_min_max=False,
+                )
+
+                explicit_bucket_histogram_aggregation.aggregate(measurement(5))
+                explicit_bucket_histogram_aggregation.aggregate(measurement(50))
+
+                histo = explicit_bucket_histogram_aggregation.collect(collection_temporality, 1)
+
+                self.assertIsNone(histo.min)
+                self.assertIsNone(histo.max)
+
+                point_json = loads(histo.to_json(), parse_constant=self.fail)
+                self.assertIsNone(point_json["min"])
+                self.assertIsNone(point_json["max"])
 
     def test_collect(self):
         """
@@ -521,8 +602,10 @@ class TestAggregationFactory(TestCase):
         factory = LastValueAggregation()
         aggregation = factory._create_aggregation(counter, Mock(), _default_reservoir_factory, 0)
         self.assertIsInstance(aggregation, _LastValueAggregation)
-        aggregation2 = factory._create_aggregation(counter, Mock(), _default_reservoir_factory, 0)
+        self.assertEqual(aggregation._start_time_unix_nano, 0)
+        aggregation2 = factory._create_aggregation(counter, Mock(), _default_reservoir_factory, 123456)
         self.assertNotEqual(aggregation, aggregation2)
+        self.assertEqual(aggregation2._start_time_unix_nano, 123456)
 
 
 class TestDefaultAggregation(TestCase):
@@ -606,7 +689,7 @@ class TestDefaultAggregation(TestCase):
                 "name",
                 Mock(),
                 Mock(),
-                explicit_bucket_boundaries_advisory=boundaries,
+                _advisory=_HistogramAdvisory(explicit_bucket_boundaries=boundaries),
             ),
             Mock(),
             _default_reservoir_factory,
@@ -614,6 +697,24 @@ class TestDefaultAggregation(TestCase):
         )
         self.assertIsInstance(aggregation, _ExplicitBucketHistogramAggregation)
         self.assertEqual(aggregation._boundaries, tuple(boundaries))
+
+    def test_explicit_bucket_aggregation_on_non_histogram_uses_default_boundaries(self):
+        aggregation = ExplicitBucketHistogramAggregation()._create_aggregation(
+            _Counter(
+                "name",
+                Mock(),
+                Mock(),
+                _advisory=_InstrumentAdvisory(attributes=frozenset({"a"})),
+            ),
+            Mock(),
+            _default_reservoir_factory,
+            0,
+        )
+        self.assertIsInstance(aggregation, _ExplicitBucketHistogramAggregation)
+        self.assertEqual(
+            aggregation._boundaries,
+            tuple(_DEFAULT_EXPLICIT_BUCKET_HISTOGRAM_AGGREGATION_BOUNDARIES),
+        )
 
     def test_gauge(self):
         aggregation = self.default_aggregation._create_aggregation(
@@ -624,9 +725,10 @@ class TestDefaultAggregation(TestCase):
             ),
             Mock(),
             _default_reservoir_factory,
-            0,
+            123456,
         )
         self.assertIsInstance(aggregation, _LastValueAggregation)
+        self.assertEqual(aggregation._start_time_unix_nano, 123456)
 
     def test_observable_gauge(self):
         aggregation = self.default_aggregation._create_aggregation(
@@ -638,9 +740,10 @@ class TestDefaultAggregation(TestCase):
             ),
             Mock(),
             _default_reservoir_factory,
-            0,
+            654321,
         )
         self.assertIsInstance(aggregation, _LastValueAggregation)
+        self.assertEqual(aggregation._start_time_unix_nano, 654321)
 
 
 class TestExemplarsFromAggregations(TestCase):

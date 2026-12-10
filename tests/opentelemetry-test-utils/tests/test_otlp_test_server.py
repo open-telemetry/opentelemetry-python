@@ -8,9 +8,9 @@ import unittest.mock
 
 import requests
 
-from opentelemetry._logs import SeverityNumber
-from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
+from opentelemetry.logs import SeverityNumber
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import SimpleLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -27,7 +27,7 @@ try:
     # pylint: disable-next=unused-import
     import opentelemetry.proto  # noqa: F401
     from opentelemetry.exporter.otlp.proto.http import Compression
-    from opentelemetry.exporter.otlp.proto.http._log_exporter import (
+    from opentelemetry.exporter.otlp.proto.http.log_exporter import (
         OTLPLogExporter,
     )
     from opentelemetry.exporter.otlp.proto.http.metric_exporter import (
@@ -298,7 +298,9 @@ class TestOtlpProtoTestServer(unittest.TestCase):
         self.assertEqual(resp.status_code, 404)
 
     def test_missing_proto_raises_import_error(self):
-        with unittest.mock.patch.dict("sys.modules", {"opentelemetry.proto": None}):
-            with self.assertRaises(ImportError) as cm:
-                OtlpProtoTestServer()
+        with (
+            unittest.mock.patch.dict("sys.modules", {"opentelemetry.proto": None}),
+            self.assertRaises(ImportError) as cm,
+        ):
+            OtlpProtoTestServer()
         self.assertIn("opentelemetry-proto", str(cm.exception))

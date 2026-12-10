@@ -22,6 +22,8 @@ from opentelemetry.sdk.resources import (
     CONTAINER_ID,
     HOST_ARCH,
     HOST_NAME,
+    OS_TYPE,
+    OS_VERSION,
     PROCESS_PID,
     PROCESS_RUNTIME_NAME,
     SERVICE_INSTANCE_ID,
@@ -112,85 +114,120 @@ class TestCreateResourceAttributes(unittest.TestCase):
         # SDK defaults still present
         self.assertEqual(resource.attributes[TELEMETRY_SDK_LANGUAGE], "python")
 
-    def test_attribute_type_string(self):
-        config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=42, type=AttributeType.string)])
-        resource = create_resource(config)
-        self.assertEqual(resource.attributes["k"], "42")
-        self.assertIsInstance(resource.attributes["k"], str)
+    def test_attribute_value_matching_type(self):
+        # Sequence attribute values are stored as tuples by the SDK.
+        cases = [
+            (AttributeType.string, "abc", "abc"),
+            (AttributeType.bool, True, True),
+            (AttributeType.bool, False, False),
+            (AttributeType.int, 3, 3),
+            (AttributeType.int, -7, -7),
+            (AttributeType.double, 1.5, 1.5),
+            (AttributeType.string_array, ["a", "b"], ("a", "b")),
+            (AttributeType.bool_array, [True, False], (True, False)),
+            (AttributeType.int_array, [1, 2], (1, 2)),
+            (AttributeType.double_array, [1.5, 2.5], (1.5, 2.5)),
+        ]
+        for attr_type, value, expected in cases:
+            with self.subTest(type=attr_type, value=value):
+                config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=value, type=attr_type)])
+                self.assertEqual(create_resource(config).attributes["k"], expected)
 
-    def test_attribute_type_int(self):
-        config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=3.0, type=AttributeType.int)])
-        resource = create_resource(config)
-        self.assertEqual(resource.attributes["k"], 3)
-        self.assertIsInstance(resource.attributes["k"], int)
+    def test_attribute_numeric_values_normalized(self):
+        """A double accepts any number and an int accepts an integral float;
+        both are normalized to the declared Python type."""
+        cases = [
+            (AttributeType.int, 3.0, 3, int),
+            (AttributeType.double, 2, 2.0, float),
+        ]
+        for attr_type, value, expected, expected_type in cases:
+            with self.subTest(type=attr_type, value=value):
+                config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=value, type=attr_type)])
+                actual = create_resource(config).attributes["k"]
+                self.assertEqual(actual, expected)
+                self.assertIs(type(actual), expected_type)
 
-    def test_attribute_type_double(self):
-        config = ResourceConfig(attributes=[AttributeNameValue(name="k", value="1.5", type=AttributeType.double)])
-        resource = create_resource(config)
-        self.assertAlmostEqual(resource.attributes["k"], 1.5)  # type: ignore[arg-type]
-        self.assertIsInstance(resource.attributes["k"], float)
+    def test_attribute_numeric_array_values_normalized(self):
+        cases = [
+            (AttributeType.int_array, [1.0, 2], (1, 2), int),
+            (AttributeType.double_array, [1, 2.5], (1.0, 2.5), float),
+        ]
+        for attr_type, value, expected, expected_type in cases:
+            with self.subTest(type=attr_type, value=value):
+                config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=value, type=attr_type)])
+                actual = create_resource(config).attributes["k"]
+                self.assertEqual(actual, expected)
+                self.assertEqual([type(element) for element in actual], [expected_type] * len(expected))
 
-    def test_attribute_type_bool(self):
-        config = ResourceConfig(attributes=[AttributeNameValue(name="k", value="true", type=AttributeType.bool)])
+    def test_attribute_type_defaults_to_string(self):
+        config = ResourceConfig(attributes=[AttributeNameValue(name="k", value="abc")])
         resource = create_resource(config)
-        self.assertTrue(resource.attributes["k"])
+        self.assertEqual(resource.attributes["k"], "abc")
 
-    def test_attribute_type_bool_false_string(self):
-        config = ResourceConfig(attributes=[AttributeNameValue(name="k", value="false", type=AttributeType.bool)])
-        resource = create_resource(config)
-        self.assertFalse(resource.attributes["k"])
+    def test_attribute_value_not_matching_type_raises(self):
+        cases = [
+            # type omitted defaults to string
+            (None, 42),
+            (None, 2.5),
+            (None, True),
+            (None, ["a"]),
+            (AttributeType.string, 42),
+            (AttributeType.string, False),
+            (AttributeType.string, ["a"]),
+            (AttributeType.bool, "not-a-bool"),
+            (AttributeType.bool, "true"),
+            (AttributeType.bool, 1),
+            (AttributeType.bool, 0.0),
+            (AttributeType.int, True),
+            (AttributeType.int, "12"),
+            (AttributeType.int, 3.5),
+            (AttributeType.int, float("inf")),
+            (AttributeType.double, False),
+            (AttributeType.double, "1.5"),
+            (AttributeType.string_array, "a"),
+            (AttributeType.string_array, [1, 2]),
+            (AttributeType.string_array, ["a", None]),
+            (AttributeType.bool_array, ["true", "false"]),
+            (AttributeType.bool_array, [True, 1]),
+            (AttributeType.int_array, 1),
+            (AttributeType.int_array, [1, True]),
+            (AttributeType.int_array, [1, 1.5]),
+            (AttributeType.double_array, [1.5, "2"]),
+            (AttributeType.double_array, [1.5, False]),
+        ]
+        for attr_type, value in cases:
+            with self.subTest(type=attr_type, value=value):
+                config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=value, type=attr_type)])
+                with self.assertRaisesRegex(ConfigurationError, "Resource attribute 'k'"):
+                    create_resource(config)
 
-    def test_attribute_type_string_array(self):
-        config = ResourceConfig(
-            attributes=[
-                AttributeNameValue(
-                    name="k",
-                    value=["a", "b"],
-                    type=AttributeType.string_array,
-                )
-            ]
-        )
-        resource = create_resource(config)
-        self.assertEqual(list(resource.attributes["k"]), ["a", "b"])  # type: ignore[arg-type]
+    def test_attribute_string_mismatch_error_suggests_quoting(self):
+        """A number or bool where a string is expected (e.g. an unquoted
+        ${APP_VERSION} with APP_VERSION=2) gets a hint on how to fix it."""
+        cases = [
+            (None, 2, r"\(the default when type is omitted\), quote the value"),
+            (None, 2.5, r"\(the default when type is omitted\), quote the value"),
+            (None, True, r"\(the default when type is omitted\), quote the value"),
+            (AttributeType.string, 42, r"does not match type 'string', quote the value"),
+        ]
+        for attr_type, value, pattern in cases:
+            with self.subTest(type=attr_type, value=value):
+                config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=value, type=attr_type)])
+                with self.assertRaisesRegex(ConfigurationError, pattern):
+                    create_resource(config)
 
-    def test_attribute_type_int_array(self):
-        config = ResourceConfig(
-            attributes=[
-                AttributeNameValue(
-                    name="k",
-                    value=[1.0, 2.0],
-                    type=AttributeType.int_array,
-                )
-            ]
-        )
-        resource = create_resource(config)
-        self.assertEqual(list(resource.attributes["k"]), [1, 2])  # type: ignore[arg-type]
-
-    def test_attribute_type_double_array(self):
-        config = ResourceConfig(
-            attributes=[
-                AttributeNameValue(
-                    name="k",
-                    value=[1, 2],
-                    type=AttributeType.double_array,
-                )
-            ]
-        )
-        resource = create_resource(config)
-        self.assertEqual(list(resource.attributes["k"]), [1.0, 2.0])  # type: ignore[arg-type]
-
-    def test_attribute_type_bool_array(self):
-        config = ResourceConfig(
-            attributes=[
-                AttributeNameValue(
-                    name="k",
-                    value=[True, False],
-                    type=AttributeType.bool_array,
-                )
-            ]
-        )
-        resource = create_resource(config)
-        self.assertEqual(list(resource.attributes["k"]), [True, False])  # type: ignore[arg-type]
+    def test_attribute_non_string_mismatch_error_has_no_quoting_hint(self):
+        cases = [
+            (AttributeType.int, "12"),
+            (AttributeType.bool, "true"),
+            (None, ["a"]),
+        ]
+        for attr_type, value in cases:
+            with self.subTest(type=attr_type, value=value):
+                config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=value, type=attr_type)])
+                with self.assertRaises(ConfigurationError) as ctx:
+                    create_resource(config)
+                self.assertNotIn("quote the value", str(ctx.exception))
 
     def test_none_value_attribute_skipped_with_warning(self):
         """An unset ${VAR} with no default yields a null value; it must be
@@ -214,20 +251,6 @@ class TestCreateResourceAttributes(unittest.TestCase):
             config = ResourceConfig(attributes=[AttributeNameValue(name="k", value=None, type=AttributeType.int)])
             resource = create_resource(config)
         self.assertNotIn("k", resource.attributes)
-
-    def test_attribute_type_bool_array_string_values(self):
-        """bool_array must use _coerce_bool, not plain bool() — 'false' must be False."""
-        config = ResourceConfig(
-            attributes=[
-                AttributeNameValue(
-                    name="k",
-                    value=["true", "false"],
-                    type=AttributeType.bool_array,
-                )
-            ]
-        )
-        resource = create_resource(config)
-        self.assertEqual(list(resource.attributes["k"]), [True, False])  # type: ignore[arg-type]
 
 
 class TestCreateResourceAttributesList(unittest.TestCase):
@@ -359,6 +382,38 @@ class TestServiceResourceDetector(unittest.TestCase):
         self.assertEqual(resource.attributes[SERVICE_NAME], "unknown_service:python3")
 
 
+class TestDetectedAttributeFilters(unittest.TestCase):
+    def test_include_exclude_patterns(self):
+        attrs = {"attr[bc]": 1, "attrb": 2, "attr[bc].child": 3, "Attr[bc]": 4}
+        cases = [
+            (None, None, set(attrs)),
+            ([], [], set(attrs)),
+            (["attr[bc]"], None, {"attr[bc]"}),
+            (["attr[bc]*"], None, {"attr[bc]", "attr[bc].child"}),
+            (None, ["attr[bc]"], {"attrb", "attr[bc].child", "Attr[bc]"}),
+            (None, ["attr[bc]*"], {"attrb", "Attr[bc]"}),
+            (["attr*"], ["attr[bc]"], {"attrb", "attr[bc].child"}),
+            (["attr[bc]"], ["attr[bc]"], set()),
+            (["attr[bc]*"], ["attr[bc]*"], set()),
+            (["Attr*"], None, {"Attr[bc]"}),
+        ]
+        with patch(
+            "opentelemetry.configuration._resource._HostResourceDetector.detect",
+            return_value=Resource(attrs),
+        ):
+            for included, excluded, expected_keys in cases:
+                with self.subTest(included=included, excluded=excluded):
+                    config = ResourceConfig(
+                        detection_development=ExperimentalResourceDetection(
+                            detectors=[ExperimentalResourceDetector(host={})],
+                            attributes=IncludeExclude(included=included, excluded=excluded),
+                        )
+                    )
+                    resource = create_resource(config)
+                    detected = {key: value for key, value in resource.attributes.items() if key in attrs}
+                    self.assertEqual(detected, {key: attrs[key] for key in expected_keys})
+
+
 class TestHostResourceDetector(unittest.TestCase):
     @staticmethod
     def _config_with_host() -> ResourceConfig:
@@ -371,6 +426,11 @@ class TestHostResourceDetector(unittest.TestCase):
         self.assertIn(HOST_NAME, resource.attributes)
         self.assertEqual(resource.attributes[HOST_NAME], socket.gethostname())
         self.assertIn(HOST_ARCH, resource.attributes)
+
+    def test_host_detector_adds_os_attributes(self):
+        resource = create_resource(self._config_with_host())
+        self.assertIn(OS_TYPE, resource.attributes)
+        self.assertIn(OS_VERSION, resource.attributes)
 
     def test_host_detector_also_includes_sdk_defaults(self):
         resource = create_resource(self._config_with_host())
@@ -444,14 +504,59 @@ class TestContainerResourceDetector(unittest.TestCase):
         resource = create_resource(config)
         self.assertNotIn(CONTAINER_ID, resource.attributes)
 
-    def test_container_detector_raises_when_package_missing(self):
-        """ConfigurationError is raised when the contrib entry point is not found."""
+    def test_container_detector_skipped_with_warning_when_package_missing(self):
+        """A missing contrib entry point is skipped with a warning; other detectors still run."""
+        config = ResourceConfig(
+            detection_development=ExperimentalResourceDetection(
+                detectors=[
+                    ExperimentalResourceDetector(container={}),
+                    ExperimentalResourceDetector(host={}),
+                ]
+            )
+        )
+        with (
+            patch(
+                "opentelemetry.configuration._common.entry_points",
+                return_value=[],
+            ),
+            self.assertLogs("opentelemetry.configuration._resource", level="WARNING") as logs,
+        ):
+            resource = create_resource(config)
+
+        self.assertIn("container", logs.output[0])
+        self.assertNotIn(CONTAINER_ID, resource.attributes)
+        self.assertIn(HOST_NAME, resource.attributes)
+
+    def test_container_detector_skipped_with_warning_when_load_fails(self):
+        mock_ep = MagicMock()
+        mock_ep.load.side_effect = ImportError("broken")
+
+        with (
+            patch(
+                "opentelemetry.configuration._common.entry_points",
+                return_value=[mock_ep],
+            ),
+            self.assertLogs("opentelemetry.configuration._resource", level="WARNING") as logs,
+        ):
+            resource = create_resource(self._config_with_container())
+
+        self.assertIn("broken", logs.output[0])
+        self.assertNotIn(CONTAINER_ID, resource.attributes)
+
+    def test_container_detector_loads_containerid_entry_point(self):
+        """The schema's container detector maps to contrib's containerid entry point."""
+        mock_detector = MagicMock()
+        mock_detector.return_value.detect.return_value = Resource({CONTAINER_ID: "abc123"})
+        mock_ep = MagicMock()
+        mock_ep.load.return_value = mock_detector
+
         with patch(
             "opentelemetry.configuration._common.entry_points",
-            return_value=[],
-        ):
-            with self.assertRaises(ConfigurationError):
-                create_resource(self._config_with_container())
+            return_value=[mock_ep],
+        ) as mock_entry_points:
+            create_resource(self._config_with_container())
+
+        mock_entry_points.assert_called_once_with(group="opentelemetry_resource_detector", name="containerid")
 
     def test_container_detector_uses_contrib_when_available(self):
         """When the contrib entry point is registered, container.id is detected."""
@@ -569,16 +674,21 @@ class TestPluginResourceDetector(unittest.TestCase):
 
         self.assertEqual(resource.attributes["custom.attr"], "value")
 
-    def test_unknown_detector_raises_configuration_error(self):
+    def test_unknown_detector_skipped_with_warning(self):
         config = ResourceConfig(
             detection_development=ExperimentalResourceDetection(
                 # pylint: disable=unexpected-keyword-arg
                 detectors=[ExperimentalResourceDetector(no_such_detector={})]
             )
         )
-        with patch(
-            "opentelemetry.configuration._common.entry_points",
-            return_value=[],
+        with (
+            patch(
+                "opentelemetry.configuration._common.entry_points",
+                return_value=[],
+            ),
+            self.assertLogs("opentelemetry.configuration._resource", level="WARNING") as logs,
         ):
-            with self.assertRaises(ConfigurationError):
-                create_resource(config)
+            resource = create_resource(config)
+
+        self.assertIn("no_such_detector", logs.output[0])
+        self.assertEqual(resource.attributes[TELEMETRY_SDK_LANGUAGE], "python")

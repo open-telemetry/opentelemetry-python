@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import dataclasses
-import fnmatch
 import logging
 import os
 import sys
@@ -12,7 +11,8 @@ from collections.abc import Callable
 from typing import Any
 from urllib import parse
 
-from opentelemetry.configuration._common import load_entry_point
+from opentelemetry.configuration._common import _include_exclude_predicate, load_entry_point
+from opentelemetry.configuration._exceptions import ConfigurationError
 from opentelemetry.configuration.models import (
     AttributeNameValue,
     AttributeType,
@@ -24,43 +24,83 @@ from opentelemetry.sdk.environment_variables import OTEL_SERVICE_NAME
 from opentelemetry.sdk.resources import (
     _DEFAULT_RESOURCE,
     SERVICE_NAME,
+    OsResourceDetector,
     ProcessResourceDetector,
     Resource,
     ServiceInstanceIdResourceDetector,
     _HostResourceDetector,
 )
-from opentelemetry.util.types import AttributeValue
+from opentelemetry.util.types import AnyValue
 
 _logger = logging.getLogger(__name__)
 
 
-def _coerce_bool(value: object) -> bool:
-    if isinstance(value, str):
-        return value.lower() not in ("false", "0", "")
-    return bool(value)
+def _as_string(value: object) -> str | None:
+    return value if isinstance(value, str) else None
 
 
-def _array(coerce: Callable) -> Callable:
-    return lambda value: [coerce(item) for item in value]
+def _as_bool(value: object) -> bool | None:
+    return value if isinstance(value, bool) else None
 
 
-# Dispatch table mapping AttributeType to its coercion callable
-_COERCIONS = {
-    AttributeType.string: str,
-    AttributeType.int: int,
-    AttributeType.double: float,
-    AttributeType.bool: _coerce_bool,
-    AttributeType.string_array: _array(str),
-    AttributeType.int_array: _array(int),
-    AttributeType.double_array: _array(float),
-    AttributeType.bool_array: _array(_coerce_bool),
+def _as_int(value: object) -> int | None:
+    # bool is a subclass of int, but true/false are not integer values. An
+    # integral float (3.0) is accepted, matching JSON Schema's notion of integer.
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
+def _as_double(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+# Maps AttributeType to (element converter, is array). A converter returns
+# None when the value does not match the type.
+_ATTRIBUTE_TYPES: dict[AttributeType, tuple[Callable[[object], object | None], bool]] = {
+    AttributeType.string: (_as_string, False),
+    AttributeType.bool: (_as_bool, False),
+    AttributeType.int: (_as_int, False),
+    AttributeType.double: (_as_double, False),
+    AttributeType.string_array: (_as_string, True),
+    AttributeType.bool_array: (_as_bool, True),
+    AttributeType.int_array: (_as_int, True),
+    AttributeType.double_array: (_as_double, True),
 }
 
 
-def _coerce_attribute_value(attr: AttributeNameValue) -> object:
-    """Coerce an attribute value to the correct Python type based on AttributeType."""
-    coerce = _COERCIONS.get(attr.type)  # type: ignore[arg-type]
-    return coerce(attr.value) if coerce is not None else attr.value  # type: ignore[operator]
+def _validate_attribute_value(attr: AttributeNameValue) -> object:
+    """Validate an attribute value against its declared type and normalize it.
+
+    The value must match the declared type, when type is omitted, string is
+    used. Values are never converted across types (e.g. 42 is not a string and
+    "true" is not a bool), a mismatch raises ConfigurationError.
+    """
+    attr_type = attr.type or AttributeType.string
+    convert, is_array = _ATTRIBUTE_TYPES[attr_type]
+    if is_array:
+        if isinstance(attr.value, list):
+            items = [convert(item) for item in attr.value]
+            if None not in items:
+                return items
+    else:
+        converted = convert(attr.value)
+        if converted is not None:
+            return converted
+    message = f"Resource attribute '{attr.name}' has value {attr.value!r} that does not match type '{attr_type.value}'"
+    # A number or bool where a string is expected is usually an unquoted
+    # YAML scalar, e.g. value: ${APP_VERSION} with APP_VERSION=2.
+    if attr_type is AttributeType.string and isinstance(attr.value, (bool, int, float)):
+        if attr.type is None:
+            message += " (the default when type is omitted)"
+        message += ', quote the value (e.g. "${VAR}") or set type'
+    raise ConfigurationError(message)
 
 
 def _parse_attributes_list(attributes_list: str) -> dict[str, str]:
@@ -99,6 +139,10 @@ def create_resource(config: ResourceConfig | None) -> Resource:
     Returns:
         A Resource with SDK defaults, optional detector attributes, and any
         config-specified attributes merged in priority order.
+
+    Raises:
+        ConfigurationError: If an attribute value does not match its declared
+            type (string when type is omitted).
     """
     # Spec requires service.name to always be present; detectors and explicit
     # config attributes can override this default.
@@ -125,7 +169,7 @@ def create_resource(config: ResourceConfig | None) -> Resource:
                     attr.name,
                 )
                 continue
-            config_attrs[attr.name] = _coerce_attribute_value(attr)
+            config_attrs[attr.name] = _validate_attribute_value(attr)
 
     schema_url = config.schema_url
 
@@ -147,19 +191,44 @@ def create_resource(config: ResourceConfig | None) -> Resource:
     return result.merge(config_resource)
 
 
-def _detect_service(_config: Any) -> dict[str, AttributeValue]:
+def _detect_service(_config: Any) -> dict[str, AnyValue]:
     """Service detector: generates instance ID and reads OTEL_SERVICE_NAME."""
-    attrs: dict[str, AttributeValue] = dict(ServiceInstanceIdResourceDetector().detect().attributes)
+    attrs: dict[str, AnyValue] = dict(ServiceInstanceIdResourceDetector().detect().attributes)
     if service_name := os.environ.get(OTEL_SERVICE_NAME):
         attrs[SERVICE_NAME] = service_name
     return attrs
 
 
-_RESOURCE_DETECTOR_REGISTRY: dict[str, Callable[[Any], dict[str, AttributeValue]]] = {
+_RESOURCE_DETECTOR_REGISTRY: dict[str, Callable[[Any], dict[str, AnyValue]]] = {
     "service": _detect_service,
-    "host": lambda _: dict(_HostResourceDetector().detect().attributes),
+    "host": lambda _: dict(_HostResourceDetector().detect().merge(OsResourceDetector().detect()).attributes),
     "process": lambda _: dict(ProcessResourceDetector().detect().attributes),
 }
+
+# Schema detector names whose providers register under a different entry point name.
+_DETECTOR_ENTRY_POINT_NAMES: dict[str, str] = {
+    "container": "containerid",
+}
+
+
+def _load_detector(name: str) -> type | None:
+    """Load a resource detector class by its config name.
+
+    Returns None, after logging a warning, when the detector cannot be loaded,
+    so that an unrecognized detector does not fail SDK construction.
+    """
+    try:
+        return load_entry_point(
+            "opentelemetry_resource_detector",
+            _DETECTOR_ENTRY_POINT_NAMES.get(name, name),
+        )
+    except ConfigurationError as exc:
+        _logger.warning(
+            "Resource detector '%s' could not be loaded and will be ignored: %s",
+            name,
+            exc,
+        )
+        return None
 
 
 def _run_detectors(
@@ -173,29 +242,32 @@ def _run_detectors(
     schema fields like container that require contrib packages, and
     unknown plugin detectors captured in additional_properties — are
     loaded via the ``opentelemetry_resource_detector`` entry point group.
+    Detectors that cannot be loaded are skipped with a warning.
 
     The detected_attrs dict is updated in-place; later detectors overwrite
     earlier ones for the same key.
     """
-    for name in dataclasses.fields(detector_config):
-        value = getattr(detector_config, name.name, None)
+    for field in dataclasses.fields(detector_config):
+        if not field.init:
+            continue
+
+        value = getattr(detector_config, field.name, None)
         if value is None:
             continue
-        if name.name in _RESOURCE_DETECTOR_REGISTRY:
-            detected_attrs.update(_RESOURCE_DETECTOR_REGISTRY[name.name](value))
-        else:
-            cls = load_entry_point("opentelemetry_resource_detector", name.name)
+        if field.name in _RESOURCE_DETECTOR_REGISTRY:
+            detected_attrs.update(_RESOURCE_DETECTOR_REGISTRY[field.name](value))
+        elif (cls := _load_detector(field.name)) is not None:
             detected_attrs.update(cls(**(value or {})).detect().attributes)
 
     for name, plugin_config in detector_config.additional_properties.items():
-        cls = load_entry_point("opentelemetry_resource_detector", name)
-        detected_attrs.update(cls(**(plugin_config or {})).detect().attributes)
+        if (cls := _load_detector(name)) is not None:
+            detected_attrs.update(cls(**(plugin_config or {})).detect().attributes)
 
 
 def _filter_attributes(attrs: dict[str, object], filter_config: IncludeExclude | None) -> dict[str, object]:
     """Filter detected attribute keys using include/exclude glob patterns.
 
-    Mirrors other SDK IncludeExcludePredicate.createPatternMatching behaviour:
+    Mirrors other SDK IncludeExcludePredicate.createPatternMatching behavior:
     - No filter config (attributes absent) → include all detected attributes.
     - included patterns are checked first; excluded patterns are applied after.
     - An empty included list is treated as "include everything".
@@ -209,11 +281,5 @@ def _filter_attributes(attrs: dict[str, object], filter_config: IncludeExclude |
     if not included and not excluded:
         return attrs
 
-    result: dict[str, object] = {}
-    for key, value in attrs.items():
-        if included and not any(fnmatch.fnmatch(key, pat) for pat in included):
-            continue
-        if excluded and any(fnmatch.fnmatch(key, pat) for pat in excluded):
-            continue
-        result[key] = value
-    return result
+    matches = _include_exclude_predicate(filter_config)
+    return {key: value for key, value in attrs.items() if matches(key)}

@@ -20,6 +20,624 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- changelog start -->
 
+## Version 1.46.1/0.67b1 (2026-12-04)
+
+### Fixed
+
+- `opentelemetry-api`, `opentelemetry-sdk`: allow the optional arguments of
+  `get_logger`to be passed positionally again
+  ([#6018](https://github.com/open-telemetry/opentelemetry-python/pull/6018))
+
+## Version 1.46.0/0.67b0 (2026-12-04)
+
+### Added
+
+- `opentelemetry-exporter-prometheus`: Add `preferred_aggregation` parameter to
+  `PrometheusMetricReader`
+  ([#5411](https://github.com/open-telemetry/opentelemetry-python/pull/5411))
+- `opentelemetry-sdk`: add support for the `MetricProducer` interface
+  ([#5419](https://github.com/open-telemetry/opentelemetry-python/pull/5419))
+- `opentelemetry-api`, `opentelemetry-sdk`: add experimental support for
+  advisory attributes on metric instruments via the private
+  `_attributes_advisory` keyword argument of `Meter.create_*` methods.
+  ([#5444](https://github.com/open-telemetry/opentelemetry-python/pull/5444))
+- `opentelemetry-configuration`: add configuration support for OTLP JSON
+  exporters
+  ([#5669](https://github.com/open-telemetry/opentelemetry-python/pull/5669))
+- `opentelemetry-sdk`: align resource detector schema url conflict behavior
+  with other languages
+  ([#5672](https://github.com/open-telemetry/opentelemetry-python/pull/5672))
+- `opentelemetry-exporter-http-transport`: add environment proxy support to the
+  urllib3 transport, set its default connection pool size to 10, and prefer
+  certifi's CA bundle when available
+  ([#5715](https://github.com/open-telemetry/opentelemetry-python/pull/5715))
+- `opentelemetry-sdk`: make `Logger.enabled()` respect the configured minimum
+  severity and trace-based filtering
+  ([#5724](https://github.com/open-telemetry/opentelemetry-python/pull/5724))
+- `opentelemetry-exporter-otlp-json-http`,
+  `opentelemetry-exporter-otlp-json-file`: export the log exporter at the
+  package top level
+  ([#5733](https://github.com/open-telemetry/opentelemetry-python/pull/5733))
+- `opentelemetry-test-utils`: expose live-check reports and retained
+  stdout/stderr,
+  and add named Weaver configuration and advice-data options.
+  ([#5739](https://github.com/open-telemetry/opentelemetry-python/pull/5739))
+- `opentelemetry-docker-tests`: add declarative config end-to-end tests
+  ([#5740](https://github.com/open-telemetry/opentelemetry-python/pull/5740))
+- `opentelemetry-configuration`: add TLS/mTLS support to declarative
+  configuration
+  ([#5781](https://github.com/open-telemetry/opentelemetry-python/pull/5781))
+- `opentelemetry-sdk`: add additional logs benchmarks and improve performance
+  for disabled loggers
+  ([#5784](https://github.com/open-telemetry/opentelemetry-python/pull/5784))
+- `opentelemetry-sdk`, `opentelemetry-configuration`,
+  `opentelemetry-exporter-prometheus`: enforce metric cardinality limits
+  (default 2000) with the `otel.metric.overflow` attribute, configurable
+  through `View(aggregation_cardinality_limit=...)`, reader
+  `cardinality_limits` and declarative configuration
+  ([#5809](https://github.com/open-telemetry/opentelemetry-python/pull/5809))
+- `opentelemetry-api`, `opentelemetry-sdk`: Add experimental `_type` keyword
+  argument to `Tracer.start_span` and `Tracer.start_as_current_span`; the SDK
+  validates span type and exposes it on `ReadableSpan._type`
+  ([#5819](https://github.com/open-telemetry/opentelemetry-python/pull/5819))
+- Add Python 3.15 and 3.15t support
+  ([#5833](https://github.com/open-telemetry/opentelemetry-python/pull/5833))
+- `opentelemetry-semantic-conventions`: update semantic conventions to 1.45.0
+  ([#5885](https://github.com/open-telemetry/opentelemetry-python/pull/5885))
+- `opentelemetry-api`: tolerate future unknown keyword parameters in methods of
+  the `Tracer`, `Meter`,
+  `Logger`, `TracerProvider`, `MeterProvider` and `LoggerProvider` base classes
+  without breaking existing
+  implementations.
+
+  These ABCs now derive from `SignatureCompatABC`, which wraps overrides that
+  don't accept `**kwargs` at
+  class-definition time so that keyword arguments they don't declare are
+  dropped instead of being passed
+  through. Performance-sensitive implementations can add `**_kwargs` to their
+  overrides to avoid the extra
+  wrapper layer.
+  ([#5886](https://github.com/open-telemetry/opentelemetry-python/pull/5886))
+- `opentelemetry-configuration`: support `scope_info_enabled` and
+  `resource_constant_labels` for the Prometheus pull exporter
+  ([#5925](https://github.com/open-telemetry/opentelemetry-python/pull/5925))
+
+### Changed
+
+- `opentelemetry-api`: document baggage current context behavior.
+  ([#2432](https://github.com/open-telemetry/opentelemetry-python/pull/2432))
+- `opentelemetry-api`: stabilize the logs API as `opentelemetry.logs`
+  ([#5731](https://github.com/open-telemetry/opentelemetry-python/pull/5731))
+- `opentelemetry-sdk`: stabilize the logs SDK as `opentelemetry.sdk.logs`
+  ([#5732](https://github.com/open-telemetry/opentelemetry-python/pull/5732))
+- `opentelemetry-exporter-otlp-proto-grpc`,
+  `opentelemetry-exporter-otlp-proto-http`,
+  `opentelemetry-exporter-otlp-json-http`,
+  `opentelemetry-exporter-otlp-json-file`: stabilize the log exporter as the
+  public `log_exporter` module. `opentelemetry-exporter-otlp-proto-common`,
+  `opentelemetry-exporter-otlp-json-common`: stabilize the log encoder as the
+  public `log_encoder` module
+  ([#5733](https://github.com/open-telemetry/opentelemetry-python/pull/5733))
+- `opentelemetry-sdk`: inline util type annotations and delete stale `.pyi`
+  stub file
+  ([#5799](https://github.com/open-telemetry/opentelemetry-python/pull/5799))
+- `opentelemetry-configuration`: bump declarative configuration schema to
+  v1.2.0 and support the `always_record` sampler
+  ([#5926](https://github.com/open-telemetry/opentelemetry-python/pull/5926))
+- `opentelemetry-api`: make `SeverityNumber` an `IntEnum` so it compares
+  directly against ints and other severities
+  ([#5930](https://github.com/open-telemetry/opentelemetry-python/pull/5930))
+- `opentelemetry-api`, `opentelemetry-sdk`: methods of the `Tracer`, `Meter`,
+  `Logger`, `TracerProvider`, `MeterProvider` and `LoggerProvider` base classes
+  and their implementations now accept `**_kwargs: Never`. Type checkers flag
+  overrides that do not accept `**_kwargs`. Add `**_kwargs` to them to stay
+  forward compatible and avoid the extra wrapper layer.
+  ([#5931](https://github.com/open-telemetry/opentelemetry-python/pull/5931))
+- [BREAKING] `opentelemetry-api`: align `get_logger` parameters (`name: str`,
+  `version: str | None = None`, `logger_provider` at the end) with
+  `LoggerProvider.get_logger` (previously `instrumenting_module_name: str`,
+  `instrumenting_library_version: str = ""`), make optional arguments
+  keyword-only (`*`) on both `get_logger` and `LoggerProvider.get_logger`, and
+  drop `ABC` inheritance from `LogRecord`
+  ([#5934](https://github.com/open-telemetry/opentelemetry-python/pull/5934))
+- [BREAKING] `opentelemetry-sdk`: make Logs SDK signatures forward-compatible
+
+  The optional arguments of `BatchLogRecordProcessor` (after `exporter`),
+  `LogRecordLimits` (all) and `LoggerProvider` (after `resource`) are now
+  keyword-only, so they can be reordered or deprecated later. Passing them
+  positionally raises `TypeError`.
+
+  `LogRecordProcessor.shutdown()` and `LogRecordExporter.shutdown()` now accept
+  `**kwargs`, so that new keyword arguments can be added later without breaking
+  custom implementations. Custom implementations should accept `**kwargs` in
+  `shutdown()` too.
+  ([#6007](https://github.com/open-telemetry/opentelemetry-python/pull/6007))
+- [BREAKING] `opentelemetry-sdk`: add a `timeout_millis` argument to Logs SDK
+  `shutdown()`
+
+  `LoggerProvider.shutdown()`, `LogRecordProcessor.shutdown()` and
+  `LogRecordExporter.shutdown()` now take a `timeout_millis` argument, matching
+  the metrics SDK. Custom `LogRecordProcessor` and `LogRecordExporter`
+  implementations must accept `timeout_millis` in `shutdown()`.
+
+  `SynchronousMultiLogRecordProcessor` and `ConcurrentMultiLogRecordProcessor`
+  pass each log record processor the time remaining until the deadline.
+  Processors whose shutdown starts after the deadline are still shut down, with
+  a timeout of 0. `ConcurrentMultiLogRecordProcessor.shutdown()` returns at the
+  deadline instead of waiting on processors that are still shutting down.
+  ([#6008](https://github.com/open-telemetry/opentelemetry-python/pull/6008))
+
+### Deprecated
+
+- `opentelemetry-api`: deprecate `opentelemetry._logs` in favor of
+  `opentelemetry.logs`
+  ([#5731](https://github.com/open-telemetry/opentelemetry-python/pull/5731))
+- `opentelemetry-sdk`: deprecate `opentelemetry.sdk._logs` in favor of
+  `opentelemetry.sdk.logs`
+  ([#5732](https://github.com/open-telemetry/opentelemetry-python/pull/5732))
+- `opentelemetry-exporter-otlp-proto-grpc`,
+  `opentelemetry-exporter-otlp-proto-http`,
+  `opentelemetry-exporter-otlp-json-http`,
+  `opentelemetry-exporter-otlp-json-file`: deprecate the `_log_exporter` module
+  in favor of `log_exporter`. `opentelemetry-exporter-otlp-proto-common`,
+  `opentelemetry-exporter-otlp-json-common`: deprecate the `_log_encoder`
+  module in favor of `log_encoder`
+  ([#5733](https://github.com/open-telemetry/opentelemetry-python/pull/5733))
+
+### Removed
+
+- `opentelemetry-api`: remove the private `opentelemetry._logs._internal`
+  module and the deprecated `LogRecord` constructor arguments `trace_id`,
+  `span_id`, and `trace_flags` (use `context`)
+  ([#5731](https://github.com/open-telemetry/opentelemetry-python/pull/5731))
+- `opentelemetry-sdk`: remove deprecated `LoggingHandler` and the
+  `OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED` variable. For automatic
+  standard library log export, install `opentelemetry-instrumentation-logging`
+  and unset the old variable. Removed the deprecated `LogExportResult`,
+  `LogExporter`, `ConsoleLogExporter`, `InMemoryLogExporter`, `LogLimits`, and
+  `LogDroppedAttributesWarning` aliases and the private
+  `opentelemetry.sdk._logs._internal` module.
+  ([#5732](https://github.com/open-telemetry/opentelemetry-python/pull/5732))
+
+### Fixed
+
+- `opentelemetry-configuration`: align generated model additional properties.
+  ([#5286](https://github.com/open-telemetry/opentelemetry-python/pull/5286))
+- `opentelemetry-codegen-json`: support decoding enums from names
+  ([#5402](https://github.com/open-telemetry/opentelemetry-python/pull/5402))
+- `opentelemetry-exporter-otlp-proto-grpc`: warn and fall back to the default
+  instead of raising `ValueError` when a timeout environment variable holds an
+  invalid value.
+  ([#5448](https://github.com/open-telemetry/opentelemetry-python/pull/5448))
+- `opentelemetry-propagator-jaeger`: strip only the leading `uberctx-` prefix
+  when extracting a baggage key, so a carrier key that repeats the prefix keeps
+  its inner literal (`uberctx-a-uberctx-b` now yields `a-uberctx-b` rather than
+  `a-b`).
+  ([#5557](https://github.com/open-telemetry/opentelemetry-python/pull/5557))
+- `opentelemetry-sdk`: preserve parent tracestate in composite sampling, remove
+  stale thresholds, and apply tracestate updates for root spans
+  ([#5579](https://github.com/open-telemetry/opentelemetry-python/pull/5579))
+- `opentelemetry-sdk`: keep spans mutable during `on_ending` span processor
+  callbacks. Only the thread that called `end()` may mutate the span while the
+  callbacks run, so `ConcurrentMultiSpanProcessor` now invokes `_on_ending`
+  synchronously on that thread instead of through its thread pool. An exception
+  raised by one processor's `_on_ending` is now logged and no longer prevents
+  the remaining processors or `on_end` from running.
+  ([#5613](https://github.com/open-telemetry/opentelemetry-python/pull/5613))
+- `opentelemetry-sdk`: fix `timeout_millis` in metrics collection so slow
+  observable callbacks raise `MetricsTimeoutError`
+  ([#5616](https://github.com/open-telemetry/opentelemetry-python/pull/5616))
+- `opentelemetry-sdk`: catch and log unhandled exceptions in MultiSpanProcessor
+  ([#5626](https://github.com/open-telemetry/opentelemetry-python/pull/5626))
+- `opentelemetry-sdk`: raise an error when a named `View` is defined without
+  specifying `instrument_name`.
+  ([#5631](https://github.com/open-telemetry/opentelemetry-python/pull/5631))
+- `opentelemetry-sdk`: make the `MetricReaderStorage` tests assert on the
+  storage under test instead of on process-global mock state, so an unrelated
+  `_ViewInstrumentMatch` construction elsewhere in the test session can no
+  longer fail them
+  ([#5639](https://github.com/open-telemetry/opentelemetry-python/pull/5639))
+- `opentelemetry-sdk`: fail any test that leaves a
+  `PeriodicExportingMetricReader` ticker thread running, and shut down the four
+  readers that were leaking one into the rest of the test session
+  ([#5641](https://github.com/open-telemetry/opentelemetry-python/pull/5641))
+- `opentelemetry-sdk`: add validation for export_timeout_millis <= 0 in
+  BatchSpanProcessor
+  ([#5650](https://github.com/open-telemetry/opentelemetry-python/pull/5650))
+- `opentelemetry-exporter-otlp-proto-grpc`: Add warning when endpoint path is
+  silently dropped by gRPC exporter
+  ([#5654](https://github.com/open-telemetry/opentelemetry-python/pull/5654))
+- `opentelemetry-sdk`: add validation for export_timeout_millis <= 0 in
+  PeriodicExportingMetricReader
+  ([#5656](https://github.com/open-telemetry/opentelemetry-python/pull/5656))
+- `opentelemetry-sdk`: apply the specified status precedence in
+  `Span.set_status` so `Ok > Error > Unset` is enforced explicitly, an `Unset`
+  status is always ignored, and a status that repeats the code already recorded
+  no longer replaces or drops the description recorded with it
+  ([#5662](https://github.com/open-telemetry/opentelemetry-python/pull/5662))
+- `opentelemetry-sdk`: Fix View initialization to detect bracket character
+  pattern wildcards (`[`, `]`) in `instrument_name` when `name` is set.
+  ([#5674](https://github.com/open-telemetry/opentelemetry-python/pull/5674))
+- `opentelemetry-sdk`: count logs dropped by `SimpleLogRecordProcessor`'s
+  recursion guard on `otel.sdk.processor.log.processed` with
+  `error.type=recursion`
+  ([#5676](https://github.com/open-telemetry/opentelemetry-python/pull/5676))
+- `opentelemetry-api`, `opentelemetry-propagator-b3`,
+  `opentelemetry-propagator-jaeger`, `opentelemetry-opentracing-shim`: update
+  propagators and OpenTracing shim to check `span_context.is_valid` instead of
+  identity with `INVALID_SPAN_CONTEXT` (#5695)
+  ([#5696](https://github.com/open-telemetry/opentelemetry-python/pull/5696))
+- `opentelemetry-api`: make `AnyValue` and `AttributeValue` explicit type
+  aliases
+  ([#5703](https://github.com/open-telemetry/opentelemetry-python/pull/5703))
+- `opentelemetry-exporter-zipkin-json`: warn and fall back to the default
+  instead of raising `ValueError` when `OTEL_EXPORTER_ZIPKIN_TIMEOUT` holds a
+  non-integer value; the same fix is applied to
+  `opentelemetry-exporter-zipkin-proto-http`.
+  ([#5704](https://github.com/open-telemetry/opentelemetry-python/pull/5704))
+- `opentelemetry-exporter-prometheus`: warn and fall back to the default port
+  instead of raising `ValueError` when `OTEL_EXPORTER_PROMETHEUS_PORT` holds a
+  non-integer value in the auto-configured metric reader.
+  ([#5705](https://github.com/open-telemetry/opentelemetry-python/pull/5705))
+- `opentelemetry-sdk`: fix thread leak bug in resource initialization logic for
+  long running resource detectors
+  ([#5706](https://github.com/open-telemetry/opentelemetry-python/pull/5706))
+- `opentelemetry-sdk`: add return type annotation to
+  InMemoryLogRecordExporter.__init__
+  ([#5709](https://github.com/open-telemetry/opentelemetry-python/pull/5709))
+- `opentelemetry-exporter-otlp-proto-http`: restore `requests` as the default
+  HTTP transport so proxy environment variables such as `HTTPS_PROXY` are
+  honored again
+  ([#5714](https://github.com/open-telemetry/opentelemetry-python/pull/5714))
+- `opentelemetry-api`: log the ``BoundedAttributes`` drop warning only once per
+  record
+  ([#5727](https://github.com/open-telemetry/opentelemetry-python/pull/5727))
+- `opentelemetry-sdk`: fix `TraceIdRatioBased` sampler validation for NaN rate
+  values
+  ([#5737](https://github.com/open-telemetry/opentelemetry-python/pull/5737))
+- `opentelemetry-test-utils`: require Weaver 0.27.0 or later for
+  `WeaverLiveCheck`
+  and fix its shutdown sequence.
+  Make readiness polling quiet and add a configurable startup timeout.
+  Reuse completed reports on repeated end calls; raise when no completed report
+  request is available instead of returning an empty report.
+  ([#5738](https://github.com/open-telemetry/opentelemetry-python/pull/5738))
+- `opentelemetry-sdk`: omit histogram min/max when record_min_max is disabled
+  ([#5741](https://github.com/open-telemetry/opentelemetry-python/pull/5741))
+- `opentelemetry-sdk`: add return type annotations to
+  `SynchronousMultiLogRecordProcessor` and `ConcurrentMultiLogRecordProcessor`
+  ([#5742](https://github.com/open-telemetry/opentelemetry-python/pull/5742))
+- `opentelemetry-api`: fix quadratic time parsing of the `tracestate` header
+  and discard `tracestate` headers longer than 8192 characters
+  ([#5746](https://github.com/open-telemetry/opentelemetry-python/pull/5746))
+- `opentelemetry-api`: drop the new attribute instead of the oldest one when
+  `BoundedAttributes` is full
+  ([#5776](https://github.com/open-telemetry/opentelemetry-python/pull/5776))
+- `opentelemetry-propagator-jaeger`: Accept a URL-encoded `uber-trace-id`
+  header on extract
+  ([#5793](https://github.com/open-telemetry/opentelemetry-python/pull/5793))
+- `opentelemetry-exporter-prometheus`: prevent greedy regex from stripping
+  compound unit tokens
+  ([#5798](https://github.com/open-telemetry/opentelemetry-python/pull/5798))
+- `opentelemetry-configuration`: align declarative configuration env-var
+  parsing with the spec
+  ([#5805](https://github.com/open-telemetry/opentelemetry-python/pull/5805))
+- `opentelemetry-configuration`: treat timeout of 0 as infinite
+  ([#5806](https://github.com/open-telemetry/opentelemetry-python/pull/5806))
+- `opentelemetry-sdk`: allow zero schedule delay in batch span and log record
+  processors
+  ([#5807](https://github.com/open-telemetry/opentelemetry-python/pull/5807))
+- `opentelemetry-configuration`: Fix literal bracket matching and enforce
+  case-sensitive configuration wildcard semantics.
+  ([#5808](https://github.com/open-telemetry/opentelemetry-python/pull/5808))
+- `opentelemetry-sdk`: match Views by instrument `unit` exactly instead of
+  using an fnmatch pattern, so UCUM annotated units such as `[degF]` are
+  selected correctly.
+  ([#5816](https://github.com/open-telemetry/opentelemetry-python/pull/5816))
+- `opentelemetry-api`: limit `traceparent` header length to 512 characters in
+  `TraceContextTextMapPropagator` during extraction
+  ([#5818](https://github.com/open-telemetry/opentelemetry-python/pull/5818))
+- `opentelemetry-api`: make `W3CBaggagePropagator` compliant with the W3C
+  Baggage spec
+  ([#5823](https://github.com/open-telemetry/opentelemetry-python/pull/5823))
+- `opentelemetry-configuration`: fix `container` and `host` resource detectors
+  and warn instead of failing on unloadable detectors
+  ([#5854](https://github.com/open-telemetry/opentelemetry-python/pull/5854))
+- `opentelemetry-api`: truncate byte array attribute values when attribute
+  value length limit is set
+  ([#5855](https://github.com/open-telemetry/opentelemetry-python/pull/5855))
+- `opentelemetry-sdk`: Align delta and async metric start timestamps
+  ([#5859](https://github.com/open-telemetry/opentelemetry-python/pull/5859))
+- `opentelemetry-sdk`: use unit `{log_record}` and update description for
+  `otel.sdk.processor.log.queue.size`
+  ([#5893](https://github.com/open-telemetry/opentelemetry-python/pull/5893))
+- `opentelemetry-configuration`: apply schema defaults to absent
+  BatchSpanProcessor and OTLP exporter fields (endpoint, timeout, compression)
+  instead of falling back to `OTEL_*` environment variables
+  ([#5914](https://github.com/open-telemetry/opentelemetry-python/pull/5914))
+- `opentelemetry-configuration`: ignore structured `headers` entries with a
+  null value instead of overriding `headers_list` with an empty header.
+  ([#5921](https://github.com/open-telemetry/opentelemetry-python/pull/5921))
+- `opentelemetry-configuration`: pass custom sampler plugin configuration to
+  the `opentelemetry_sampler` entry point factory as keyword arguments
+  ([#5923](https://github.com/open-telemetry/opentelemetry-python/pull/5923))
+- `opentelemetry-configuration`: validate that configured TLS and mTLS files
+  exist and are readable at startup for OTLP HTTP exporters.
+  ([#5929](https://github.com/open-telemetry/opentelemetry-python/pull/5929))
+- `opentelemetry-sdk`, `opentelemetry-test-utils`: include
+  `instrumentation_scope` in `ReadableLogRecord.to_json()`, shut down executor
+  in `ConcurrentMultiLogRecordProcessor.shutdown()`, clear `exception`
+  reference on copied `LogRecord` in `BatchLogRecordProcessor.on_emit()`, and
+  add logs helpers to `TestBase`
+  ([#5934](https://github.com/open-telemetry/opentelemetry-python/pull/5934))
+- `opentelemetry-sdk`: fix `ReadableSpan.attributes` type hint so it is no
+  longer optional
+  ([#5956](https://github.com/open-telemetry/opentelemetry-python/pull/5956))
+- `opentelemetry-sdk`: merge sampler attributes into span start attributes
+  ([#5975](https://github.com/open-telemetry/opentelemetry-python/pull/5975))
+
+## Version 1.45.3/0.66b3 (2026-12-01)
+
+## Version 1.45.2/0.66b2 (2026-10-29)
+
+### Added
+
+- `opentelemetry-sdk`, `opentelemetry-configuration`,
+  `opentelemetry-exporter-prometheus`: enforce metric cardinality limits
+  (default 2000) with the `otel.metric.overflow` attribute, configurable
+  through `View(aggregation_cardinality_limit=...)`, reader
+  `cardinality_limits` and declarative configuration
+  ([#5809](https://github.com/open-telemetry/opentelemetry-python/pull/5809))
+
+### Fixed
+
+- `opentelemetry-api`: limit `traceparent` header length to 512 characters in
+  `TraceContextTextMapPropagator` during extraction
+  ([#5818](https://github.com/open-telemetry/opentelemetry-python/pull/5818))
+
+## Version 1.45.1/0.66b1 (2026-10-06)
+
+### Fixed
+
+- `opentelemetry-api`: make `AnyValue` and `AttributeValue` explicit type
+  aliases
+  ([#5703](https://github.com/open-telemetry/opentelemetry-python/pull/5703))
+- `opentelemetry-sdk`: fix thread leak bug in resource initialization logic for
+  long running resource detectors
+  ([#5706](https://github.com/open-telemetry/opentelemetry-python/pull/5706))
+- `opentelemetry-exporter-otlp-proto-http`: restore `requests` as the default
+  HTTP transport so proxy environment variables such as `HTTPS_PROXY` are
+  honored again
+  ([#5714](https://github.com/open-telemetry/opentelemetry-python/pull/5714))
+- `opentelemetry-api`: fix quadratic time parsing of the `tracestate` header
+  and discard `tracestate` headers longer than 8192 characters
+  ([#5746](https://github.com/open-telemetry/opentelemetry-python/pull/5746))
+
+## Version 1.45.0/0.66b0 (2026-09-25)
+
+### Added
+
+- `opentelemetry-exporter-prometheus`: add support to configure Resource
+  attributes as metric labels
+  ([#5122](https://github.com/open-telemetry/opentelemetry-python/pull/5122))
+- infra: add renovate
+  ([#5202](https://github.com/open-telemetry/opentelemetry-python/pull/5202))
+- `opentelemetry-api`, `opentelemetry-sdk`: add support for extended attribute
+  values everywhere.
+  ([#5266](https://github.com/open-telemetry/opentelemetry-python/pull/5266))
+- `opentelemetry-sdk`: wire the top-level `log_level` field in declarative
+  configuration — when set, maps the OTel `SeverityNumber` value to a Python
+  logging level and applies it to the `opentelemetry` logger so SDK internal
+  diagnostics respect the configured severity.
+  ([#5351](https://github.com/open-telemetry/opentelemetry-python/pull/5351))
+- `opentelemetry-sdk`: add the new stable `AlwaysRecordSampler`
+  ([#5354](https://github.com/open-telemetry/opentelemetry-python/pull/5354))
+- `opentelemetry-configuration`, `opentelemetry-sdk`: wire top-level
+  `attribute_limits` into per-signal providers via declarative config; add
+  `log_record_limits` support to `LoggerProvider`
+  ([#5365](https://github.com/open-telemetry/opentelemetry-python/pull/5365))
+- `opentelemetry-exporter-otlp-json-http`: add OTLP JSON HTTP exporter package
+  ([#5374](https://github.com/open-telemetry/opentelemetry-python/pull/5374))
+- `opentelemetry-api`, `opentelemetry-sdk`: add `enabled()` support to the
+  Logger API, SDK, and `LogRecordProcessor` to let instrumentation skip
+  expensive work when logging is disabled
+  ([#5380](https://github.com/open-telemetry/opentelemetry-python/pull/5380))
+- `opentelemetry-exporter-otlp-json-file`: add OTLP JSON file Docker tests
+  ([#5412](https://github.com/open-telemetry/opentelemetry-python/pull/5412))
+- `opentelemetry-configuration`: wire the experimental
+  `tracer_configurator/development`, `meter_configurator/development` and
+  `logger_configurator/development` fields into `create_tracer_provider`,
+  `create_meter_provider` and `create_logger_provider`, so
+  per-instrumentation-scope
+  `enabled` overrides declared in the config file are applied to the provider
+  (previously these fields were parsed but silently discarded). The logger
+  `minimum_severity`/`trace_based` fields are not supported by the Python SDK
+  and
+  are ignored with a warning.
+  ([#5418](https://github.com/open-telemetry/opentelemetry-python/pull/5418))
+- `docs/examples`: add example on how to manually setup the SDK to get SDK
+  metrics
+  ([#5449](https://github.com/open-telemetry/opentelemetry-python/pull/5449))
+- `opentelemetry-docker-tests`: add Prometheus exporter docker tests
+  ([#5457](https://github.com/open-telemetry/opentelemetry-python/pull/5457))
+- `opentelemetry-sdk`: count records dropped after shutdown on
+  `otel.sdk.processor.{span,log}.processed` with `error.type=already_shutdown`
+  (batch span/log and simple log processors), which the semantic conventions
+  define as a valid value for this metric.
+  ([#5509](https://github.com/open-telemetry/opentelemetry-python/pull/5509))
+- `opentelemetry-semantic-conventions`: update semantic conventions to v1.44.0
+  ([#5511](https://github.com/open-telemetry/opentelemetry-python/pull/5511))
+- `opentelemetry-sdk`: add `host.id` to the host resource detector
+  ([#5653](https://github.com/open-telemetry/opentelemetry-python/pull/5653))
+- `opentelemetry-test-utils`: add `CapturingSampler` to record what samplers
+  receive in instrumentation tests
+  ([#5681](https://github.com/open-telemetry/opentelemetry-python/pull/5681))
+
+### Changed
+
+- Enable `PIE` (flake8-pie) ruff rule and fix all violations
+  ([#5150](https://github.com/open-telemetry/opentelemetry-python/pull/5150))
+- The public `opentelemetry.util.types.AttributeValue` type in package
+  `opentelemetry-api` is being expanded to include `None`, heterogeneous
+  sequences of primitive types (and nested sequences) as opposed to only
+  homogeneous primitive sequences, and Mappings of strings to any primitive
+  types or sequences/mappings (which themselves must only contain primitive
+  types or sequences/mappings validated the same way).
+  If a `bytes` type is set as an attribute value in the SDK, it will no longer
+  be utf-8 decoded to a string, instead it will be passed along as is in
+  accordance with the OTEL spec, since `bytes` is a valid type in the OTLP
+  proto.
+  ([#5266](https://github.com/open-telemetry/opentelemetry-python/pull/5266))
+- `opentelemetry-exporter-otlp-proto-http`: add a `max_request_size` argument
+  to the OTLP HTTP exporters (traces, logs, metrics); serialized requests
+  larger than the limit are dropped before sending, measured before
+  compression. Defaults to 64 MiB (enabled); set to 0 to disable. Mirrors
+  opentelemetry-go#8157.
+  ([#5369](https://github.com/open-telemetry/opentelemetry-python/pull/5369))
+- [BREAKING] `opentelemetry-api`: subclasses of `Logger` need to implement the
+  `enabled` method
+  ([#5380](https://github.com/open-telemetry/opentelemetry-python/pull/5380))
+- `opentelemetry-exporter-otlp-proto-http`: refactor to use shared
+  opentelemetry-exporter-otlp-common and opentelemetry-exporter-http-transport
+  packages and switch default HTTP backend to urllib3
+  ([#5389](https://github.com/open-telemetry/opentelemetry-python/pull/5389))
+- `opentelemetry-sdk`: unify logging force_flush timeout defaults to 30000ms
+  ([#5438](https://github.com/open-telemetry/opentelemetry-python/pull/5438))
+- `opentelemetry-python`: enable Ruff default ruleset and fix auto-fixable lint
+  issues
+  ([#5491](https://github.com/open-telemetry/opentelemetry-python/pull/5491))
+- `opentelemetry-sdk`: `SimpleSpanProcessor` now drops spans ended after
+  `shutdown()` instead of passing them to the exporter, and counts them on
+  `otel.sdk.processor.span.processed` with `error.type=already_shutdown`.
+  ([#5512](https://github.com/open-telemetry/opentelemetry-python/pull/5512))
+- Bump pytest to 9.0.3
+  ([#5518](https://github.com/open-telemetry/opentelemetry-python/pull/5518))
+- `opentelemetry-exporter-otlp-proto-http`: clarify that the `endpoint=` kwarg
+  requires the full signal path
+  ([#5633](https://github.com/open-telemetry/opentelemetry-python/pull/5633))
+- `opentelemetry-sdk`: fix typos in SpanLimits docstring
+  ([#5658](https://github.com/open-telemetry/opentelemetry-python/pull/5658))
+
+### Fixed
+
+- `opentelemetry-configuration`: perform environment variable substitution on
+  scalar values after parsing the configuration file, so `${VAR}` references
+  inside comments and mapping keys are no longer substituted and undefined
+  references in comments no longer abort loading
+  ([#5407](https://github.com/open-telemetry/opentelemetry-python/pull/5407))
+- `opentelemetry-configuration`: declarative config environment variable
+  substitution now replaces an unset variable that has no default with an empty
+  value instead of raising an error, per the configuration spec.
+  Resource attributes whose value resolves to null (an unset `${VAR}` with no
+  default) are skipped with a warning instead of being inserted as a null
+  value.
+  ([#5408](https://github.com/open-telemetry/opentelemetry-python/pull/5408))
+- 'scripts/build.sh`: add `opentelemetry-configuration` and
+  `opentelemetry-proto-json` to the package to release
+  ([#5425](https://github.com/open-telemetry/opentelemetry-python/pull/5425))
+- `opentelemetry-sdk`: fix `View` instrument-name matching so a view configured
+  with an instrument's real (mixed-case) name is applied; matching is now
+  case-insensitive and platform-independent instead of relying on `fnmatch`'s
+  OS-dependent case handling
+  ([#5430](https://github.com/open-telemetry/opentelemetry-python/pull/5430))
+- `opentelemetry-sdk`: fix missing f-prefix in exponential histogram error
+  messages
+  ([#5434](https://github.com/open-telemetry/opentelemetry-python/pull/5434))
+- `opentelemetry-configuration`: resolve false-positive warning logs for newer
+  schema minor version
+  ([#5436](https://github.com/open-telemetry/opentelemetry-python/pull/5436))
+- `opentelemetry-sdk`: make methods on `FixedSizeExemplarReservoirABC` thread
+  safe
+  ([#5437](https://github.com/open-telemetry/opentelemetry-python/pull/5437))
+- `opentelemetry-propagator-jaeger`: fix typing issues and enable pyright
+  typechecking for the package
+  `opentelemetry-propagator-jaeger`: skip `uberctx-` baggage headers with an
+  empty value on extraction instead of raising `TypeError`
+  ([#5440](https://github.com/open-telemetry/opentelemetry-python/pull/5440))
+- `opentelemetry-sdk`: fix `TypeError` when instantiating a `_BaseConfigurator`
+  subclass whose `__init__` takes arguments
+  ([#5441](https://github.com/open-telemetry/opentelemetry-python/pull/5441))
+- `opentelemetry-sdk`: fix `TypeError` in `os.fork()` when a `BatchProcessor`
+  or `PeriodicExportingMetricReader` is garbage collected
+  ([#5453](https://github.com/open-telemetry/opentelemetry-python/pull/5453))
+- `opentelemetry-configuration`: a declarative config key present with an empty
+  (null) value on an object-typed node (e.g. `always_on:`, a `- service:`
+  detector, or a metric `console:` exporter) is now treated the same as an
+  explicit empty config (`always_on: {}`) instead of failing type dispatch or
+  silently skipping the node. Both `dict`-typed nodes and dataclasses
+  constructible with no arguments are covered.
+  ([#5454](https://github.com/open-telemetry/opentelemetry-python/pull/5454))
+- `opentelemetry-api`: fix copy-pasted log message in `SpanContext.__delattr__`
+  ([#5455](https://github.com/open-telemetry/opentelemetry-python/pull/5455))
+- `opentelemetry-sdk`: reject views with
+  `ExponentialBucketHistogramAggregation` for asynchronous instruments instead
+  of silently producing no data
+  ([#5461](https://github.com/open-telemetry/opentelemetry-python/pull/5461))
+- `opentelemetry-sdk`: fill every bucket of `SimpleFixedSizeExemplarReservoir`
+  before random sampling
+  ([#5462](https://github.com/open-telemetry/opentelemetry-python/pull/5462))
+- `opentelemetry-sdk`: Import code_attributes from stable semconv package
+  ([#5465](https://github.com/open-telemetry/opentelemetry-python/pull/5465))
+- `opentelemetry-sdk`: for both the simple and batch span/log processors, count
+  `otel.sdk.processor.{span,log}.processed` when the processor submits records
+  to the exporter instead of after export completes, and stop stamping exporter
+  failures onto this metric as `error.type`
+  ([#5472](https://github.com/open-telemetry/opentelemetry-python/pull/5472))
+- `opentelemetry-sdk`: fix misleading instrument name validation error message
+  (name max length is 255, not 63).
+  ([#5513](https://github.com/open-telemetry/opentelemetry-python/pull/5513))
+- `opentelemetry-configuration`: add missing process executable name to default
+  service name when available in resource attributes
+  ([#5534](https://github.com/open-telemetry/opentelemetry-python/pull/5534))
+- `opentelemetry-sdk`: fix values for `process.executable.name` and
+  `process.executable.path` to match semantic conventions.
+  ([#5535](https://github.com/open-telemetry/opentelemetry-python/pull/5535))
+- `opentelemetry-api`: fix `TraceState.update` dropping all entries when adding
+  a new key at the 32-key limit
+  ([#5543](https://github.com/open-telemetry/opentelemetry-python/pull/5543))
+- `opentelemetry-sdk`: bound `get_aggregated_resources()` wait to the timeout
+  ([#5545](https://github.com/open-telemetry/opentelemetry-python/pull/5545))
+- `opentelemetry-sdk`: don't read `process.executable.name` resource attribute
+  when building default `service.name`
+  ([#5547](https://github.com/open-telemetry/opentelemetry-python/pull/5547))
+- `opentelemetry-propagator-jaeger`: enforce baggage limits on both `uberctx-`
+  extract and inject, borrowing the same limits (180 entries, 4096 bytes per
+  entry, 8192 bytes total) the package's core `W3CBaggagePropagator` already
+  uses, so neither an inbound carrier nor an in-process baggage map can produce
+  unbounded work or headers.
+  ([#5556](https://github.com/open-telemetry/opentelemetry-python/pull/5556))
+- `opentelemetry-sdk`: keep metric attribute values that Python considers equal
+  but the data model does not, such as `True`, `1` and `1.0`, in separate
+  metric streams
+  ([#5573](https://github.com/open-telemetry/opentelemetry-python/pull/5573))
+- `opentelemetry-sdk`: keep `Resource` hashable and serialisable when an
+  attribute value is `bytes`, instead of raising `TypeError` from every OTLP
+  encoder
+  ([#5577](https://github.com/open-telemetry/opentelemetry-python/pull/5577))
+- `opentelemetry-sdk`: fix instrumentation scope name matching in the tracer,
+  meter and logger configurators so it is case-sensitive on every platform
+  instead of relying on `fnmatch`'s OS-dependent case handling
+  ([#5584](https://github.com/open-telemetry/opentelemetry-python/pull/5584))
+- `opentelemetry-sdk`: fix `TracerProvider()` raising `ValueError` when
+  `OTEL_TRACES_SAMPLER_ARG` is a syntactically valid number outside the `[0.0,
+  1.0]` range, instead of logging a warning and falling back like other invalid
+  values
+  ([#5594](https://github.com/open-telemetry/opentelemetry-python/pull/5594))
+- `opentelemetry-sdk`: retain values from synchronous instruments using
+  last-value aggregation across cumulative collections
+  ([#5637](https://github.com/open-telemetry/opentelemetry-python/pull/5637))
+- `opentelemetry-api`: Added guard for negative value on max_value_len
+  ([#5647](https://github.com/open-telemetry/opentelemetry-python/pull/5647))
+- `opentelemetry-sdk`: fix overriding of the service.instance.id which has been
+  populated from the user provided values through the resource detectors
+  ([#5660](https://github.com/open-telemetry/opentelemetry-python/pull/5660))
+- `opentelemetry-exporter-otlp-proto-grpc`: Fix incorrect default port for OTLP
+  gRPC exporter self-metrics
+  ([#5668](https://github.com/open-telemetry/opentelemetry-python/pull/5668))
+- `opentelemetry-api`: update W3CBaggagePropagator to properly handle
+  whitespace
+  ([#5680](https://github.com/open-telemetry/opentelemetry-python/pull/5680))
+
 ## Version 1.44.0/0.65b0 (2026-07-16)
 
 ### Added

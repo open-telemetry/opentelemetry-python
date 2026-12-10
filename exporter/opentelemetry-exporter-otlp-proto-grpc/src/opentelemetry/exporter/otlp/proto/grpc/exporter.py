@@ -9,6 +9,7 @@ logic to handle transient collector outages.
 
 """
 
+import math
 import os
 import random
 import threading
@@ -44,7 +45,7 @@ from grpc import (
     secure_channel,
     ssl_channel_credentials,
 )
-from opentelemetry.exporter.otlp.proto.common._exporter_metrics import (
+from opentelemetry.exporter.otlp.common._exporter_metrics import (
     create_exporter_metrics,
 )
 from opentelemetry.exporter.otlp.proto.common._internal import (
@@ -52,6 +53,7 @@ from opentelemetry.exporter.otlp.proto.common._internal import (
 )
 from opentelemetry.exporter.otlp.proto.grpc import (
     _OTLP_GRPC_CHANNEL_OPTIONS,
+    _timeout_from_env,
 )
 from opentelemetry.metrics import MeterProvider
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
@@ -78,8 +80,6 @@ from opentelemetry.proto.common.v1.common_pb2 import (  # noqa: F401
     KeyValue,
 )
 from opentelemetry.proto.resource.v1.resource_pb2 import Resource  # noqa: F401
-from opentelemetry.sdk._logs import ReadableLogRecord
-from opentelemetry.sdk._logs.export import LogRecordExportResult
 from opentelemetry.sdk._shared_internal import DuplicateFilter
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
@@ -94,6 +94,8 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
 )
+from opentelemetry.sdk.logs import ReadableLogRecord
+from opentelemetry.sdk.logs.export import LogRecordExportResult
 from opentelemetry.sdk.metrics.export import MetricExportResult, MetricsData
 from opentelemetry.sdk.resources import Resource as SDKResource
 from opentelemetry.sdk.trace import ReadableSpan
@@ -258,7 +260,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         insecure: Connection type
         credentials: ChannelCredentials object for server authentication
         headers: Headers to send when exporting
-        timeout: Backend request timeout in seconds
+        timeout: Backend request timeout in seconds; ``math.inf`` disables the deadline
         compression: gRPC compression method to use
         channel_options: gRPC channel options
     """
@@ -298,6 +300,13 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
 
         if parsed_url.netloc:
             self._endpoint = parsed_url.netloc
+            if parsed_url.path and parsed_url.path.strip("/"):
+                logger.warning(
+                    "Endpoint path '%s' will be ignored. gRPC exporter uses '%s' without path. "
+                    "If you intended to use HTTP, import from opentelemetry.exporter.otlp.proto.http instead.",
+                    parsed_url.path,
+                    self._endpoint,
+                )
 
         self._insecure = insecure
         self._credentials = credentials
@@ -322,7 +331,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         else:
             self._channel_options = tuple(_OTLP_GRPC_CHANNEL_OPTIONS)
 
-        self._timeout = timeout or float(environ.get(OTEL_EXPORTER_OTLP_TIMEOUT, 10))
+        self._timeout = timeout or _timeout_from_env(OTEL_EXPORTER_OTLP_TIMEOUT, default=10)
         self._collector_kwargs = None
 
         self._compression = (
@@ -358,11 +367,10 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
 
         self._component_type = component_type
         self._signal: Literal["traces", "metrics", "logs"] = signal
-        self._parsed_url = parsed_url
         self._metrics = create_exporter_metrics(
             self._component_type,
             signal,
-            parsed_url,
+            self._endpoint,
             meter_provider,
             os.environ.get(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED, "").strip().lower() == "true",
         )
@@ -426,7 +434,8 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
                     self._client.Export(
                         request=self._translate_data(data),
                         metadata=self._headers,
-                        timeout=deadline_sec - time(),
+                        # An infinite deadline means no limit, which gRPC expresses as None.
+                        timeout=None if math.isinf(deadline_sec) else deadline_sec - time(),
                     )
                     return self._result.SUCCESS  # type: ignore [reportReturnType]
                 except RpcError as error:
@@ -513,13 +522,12 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         Returns a string that describes the overall exporter, to be used in
         warning messages.
         """
-        pass
 
     def _set_meter_provider(self, meter_provider: MeterProvider) -> None:
         self._metrics = create_exporter_metrics(
             self._component_type,
             self._signal,
-            self._parsed_url,
+            self._endpoint,
             meter_provider,
             os.environ.get(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED, "").strip().lower() == "true",
         )

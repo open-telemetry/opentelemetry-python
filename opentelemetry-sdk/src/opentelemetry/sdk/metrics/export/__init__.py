@@ -6,16 +6,19 @@ from opentelemetry.sdk.metrics._internal.aggregation import (
     AggregationTemporality,
 )
 from opentelemetry.sdk.metrics._internal.export import (
+    CardinalityLimits,
     ConsoleMetricExporter,
     InMemoryMetricReader,
+    InstrumentCardinalityKey,
     MetricExporter,
     MetricExportResult,
+    MetricProducer,
     MetricReader,
     PeriodicExportingMetricReader,
 )
 
 # The point module is not in the export directory to avoid a circular import.
-from opentelemetry.sdk.metrics._internal.point import (  # noqa: F401
+from opentelemetry.sdk.metrics._internal.point import (
     Buckets,
     DataPointT,
     DataT,
@@ -35,12 +38,8 @@ from opentelemetry.sdk.metrics._internal.point import (  # noqa: F401
 __all__ = [
     "AggregationTemporality",
     "Buckets",
+    "CardinalityLimits",
     "ConsoleMetricExporter",
-    "InMemoryMetricReader",
-    "MetricExporter",
-    "MetricExportResult",
-    "MetricReader",
-    "PeriodicExportingMetricReader",
     "DataPointT",
     "DataT",
     "ExponentialHistogram",
@@ -48,9 +47,16 @@ __all__ = [
     "Gauge",
     "Histogram",
     "HistogramDataPoint",
+    "InMemoryMetricReader",
+    "InstrumentCardinalityKey",
     "Metric",
+    "MetricExportResult",
+    "MetricExporter",
+    "MetricProducer",
+    "MetricReader",
     "MetricsData",
     "NumberDataPoint",
+    "PeriodicExportingMetricReader",
     "ResourceMetrics",
     "ScopeMetrics",
     "Sum",

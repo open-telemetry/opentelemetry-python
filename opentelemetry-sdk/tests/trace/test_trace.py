@@ -4,6 +4,7 @@
 # pylint: disable=too-many-lines
 # pylint: disable=no-member
 
+import asyncio
 import copy
 import dataclasses
 import json
@@ -44,13 +45,22 @@ from opentelemetry.sdk.trace import (
     _RuleBasedTracerConfigurator,
     _TracerConfig,
 )
+from opentelemetry.sdk.trace._sampling_experimental import (
+    composable_always_on,
+    composite_sampler,
+)
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
 from opentelemetry.sdk.trace.sampling import (
     ALWAYS_OFF,
     ALWAYS_ON,
     Decision,
     ParentBased,
+    Sampler,
+    SamplingResult,
     StaticSampler,
+    TraceIdRatioBased,
 )
 from opentelemetry.sdk.util import BoundedDict, BoundedList, ns_to_iso_str
 from opentelemetry.sdk.util.instrumentation import (
@@ -352,6 +362,68 @@ class TestTracerSampling(unittest.TestCase):
         tracer_provider = trace.TracerProvider()
         self.assertIsInstance(tracer_provider.sampler, ParentBased)
         self.assertEqual(tracer_provider.sampler._root.rate, 0.25)
+
+    @mock.patch.dict(
+        "os.environ",
+        {
+            OTEL_TRACES_SAMPLER: "traceidratio",
+            OTEL_TRACES_SAMPLER_ARG: "5.0",
+        },
+    )
+    def test_ratio_sampler_with_out_of_range_env_arg_does_not_raise(self):
+        # A syntactically valid but out-of-range OTEL_TRACES_SAMPLER_ARG
+        # (outside [0.0, 1.0]) must not crash TracerProvider() construction.
+        # It should degrade gracefully, the same way a non-numeric value
+        # already does.
+        # pylint: disable=protected-access
+        reload(trace)
+        tracer_provider = trace.TracerProvider()
+        self.assertIsInstance(tracer_provider.sampler, TraceIdRatioBased)
+        self.assertEqual(tracer_provider.sampler.rate, 1.0)
+
+    @mock.patch.dict(
+        "os.environ",
+        {
+            OTEL_TRACES_SAMPLER: "traceidratio",
+            OTEL_TRACES_SAMPLER_ARG: "-0.5",
+        },
+    )
+    def test_ratio_sampler_with_negative_env_arg_does_not_raise(self):
+        # pylint: disable=protected-access
+        reload(trace)
+        tracer_provider = trace.TracerProvider()
+        self.assertIsInstance(tracer_provider.sampler, TraceIdRatioBased)
+        self.assertEqual(tracer_provider.sampler.rate, 1.0)
+
+    @mock.patch.dict(
+        "os.environ",
+        {
+            OTEL_TRACES_SAMPLER: "traceidratio",
+            OTEL_TRACES_SAMPLER_ARG: "0.0",
+        },
+    )
+    def test_ratio_sampler_with_env_arg_lower_boundary(self):
+        # 0.0 is a valid boundary value and must be used as-is, not
+        # treated as falsy/invalid and overridden by the fallback.
+        # pylint: disable=protected-access
+        reload(trace)
+        tracer_provider = trace.TracerProvider()
+        self.assertIsInstance(tracer_provider.sampler, TraceIdRatioBased)
+        self.assertEqual(tracer_provider.sampler.rate, 0.0)
+
+    @mock.patch.dict(
+        "os.environ",
+        {
+            OTEL_TRACES_SAMPLER: "traceidratio",
+            OTEL_TRACES_SAMPLER_ARG: "1.0",
+        },
+    )
+    def test_ratio_sampler_with_env_arg_upper_boundary(self):
+        # pylint: disable=protected-access
+        reload(trace)
+        tracer_provider = trace.TracerProvider()
+        self.assertIsInstance(tracer_provider.sampler, TraceIdRatioBased)
+        self.assertEqual(tracer_provider.sampler.rate, 1.0)
 
     def verify_default_sampler(self, tracer_provider):
         self.assertIsInstance(tracer_provider.sampler, ParentBased)
@@ -681,6 +753,7 @@ class TestSpanCreation(unittest.TestCase):
         new_span = updated_tracer.start_span("new")
         self.assertIs(new_span.resource, tracer_provider.resource)
 
+    @patch("sys.executable", "/usr/bin/python3")
     def test_default_span_resource(self):
         tracer_provider = trace.TracerProvider()
         tracer = tracer_provider.get_tracer(__name__)
@@ -689,7 +762,7 @@ class TestSpanCreation(unittest.TestCase):
         self.assertIsInstance(span.resource, resources.Resource)
         self.assertEqual(
             span.resource.attributes.get(resources.SERVICE_NAME),
-            "unknown_service",
+            "unknown_service:python3",
         )
         self.assertEqual(
             span.resource.attributes.get(resources.TELEMETRY_SDK_LANGUAGE),
@@ -718,7 +791,7 @@ class TestSpanCreation(unittest.TestCase):
     def test_surplus_span_links(self):
         # pylint: disable=protected-access
         max_links = trace.SpanLimits().max_links
-        links = [trace_api.Link(trace_api.SpanContext(0x1, idx, is_remote=False)) for idx in range(0, 16 + max_links)]
+        links = [trace_api.Link(trace_api.SpanContext(0x1, idx, is_remote=False)) for idx in range(16 + max_links)]
         tracer = new_tracer()
         with tracer.start_as_current_span("span", links=links) as root:
             self.assertEqual(len(root.links), max_links)
@@ -726,10 +799,103 @@ class TestSpanCreation(unittest.TestCase):
     def test_surplus_span_attributes(self):
         # pylint: disable=protected-access
         max_attrs = trace.SpanLimits().max_span_attributes
-        attributes = {str(idx): idx for idx in range(0, 16 + max_attrs)}
+        attributes = {str(idx): idx for idx in range(16 + max_attrs)}
         tracer = new_tracer()
         with tracer.start_as_current_span("span", attributes=attributes) as root:
             self.assertEqual(len(root.attributes), max_attrs)
+
+
+class TestSpanType(unittest.TestCase):
+    # pylint: disable=protected-access
+
+    def test_span_type(self):
+        tracer = new_tracer()
+        span = tracer.start_span("s", _type="http.client.request")
+        self.assertEqual(span._type, "http.client.request")
+        span.end()
+        readable = span._readable_span()
+        self.assertEqual(readable._type, "http.client.request")
+
+        with tracer.start_as_current_span("s", _type="db.client.operation") as span:
+            self.assertEqual(span._type, "db.client.operation")
+            self.assertIs(trace_api.get_current_span(), span)
+
+    def test_span_type_through_proxy_created_before_provider(self):
+        with mock.patch.object(trace_api, "_TRACER_PROVIDER", None):
+            proxy = trace_api.get_tracer("instr")
+            self.assertIsInstance(proxy, trace_api.ProxyTracer)
+        with mock.patch.object(trace_api, "_TRACER_PROVIDER", trace.TracerProvider()):
+            span = proxy.start_span("a", _type="http.client.request")
+            with proxy.start_as_current_span("b", _type="db.client.operation") as current:
+                self.assertEqual(current._type, "db.client.operation")
+        self.assertEqual(span._type, "http.client.request")
+
+    def test_span_type_exported(self):
+        exporter = InMemorySpanExporter()
+        tracer_provider = trace.TracerProvider()
+        tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+        tracer = tracer_provider.get_tracer("instr")
+
+        tracer.start_span("a", _type="http.client.request").end()
+        with tracer.start_as_current_span("b", _type="db.client.operation"):
+            pass
+        tracer.start_span("c").end()
+
+        self.assertEqual(
+            [(s.name, s._type) for s in exporter.get_finished_spans()],
+            [("a", "http.client.request"), ("b", "db.client.operation"), ("c", None)],
+        )
+
+    def test_start_as_current_span_decorator(self):
+        tracer = new_tracer()
+
+        @tracer.start_as_current_span("sync", _type="a.sync")
+        def sync_func() -> str | None:
+            return trace_api.get_current_span()._type
+
+        @tracer.start_as_current_span("async", _type="a.async")
+        async def async_func() -> str | None:
+            return trace_api.get_current_span()._type
+
+        self.assertEqual(sync_func(), "a.sync")
+        self.assertEqual(asyncio.run(async_func()), "a.async")
+
+    def test_span_type_unset(self):
+        self.assertIsNone(new_tracer().start_span("s")._type)
+
+    def test_span_type_valid_syntax(self):
+        tracer = new_tracer()
+        for span_type in ("a", "A_b.c9", "a" * 255):
+            with self.subTest(type_=span_type):
+                self.assertEqual(tracer.start_span("s", _type=span_type)._type, span_type)
+
+    def test_span_type_empty_is_unset(self):
+        tracer = new_tracer()
+        with self.assertNoLogs(level=ERROR):
+            span = tracer.start_span("s", _type="")
+        self.assertIsNone(span._type)
+
+    def test_span_type_invalid_syntax(self):
+        tracer = new_tracer()
+        for span_type in (
+            "1abc",
+            "_abc",
+            "a-b",
+            "a/b",
+            "a b",
+            "a!",
+            "abc\n",
+            "h\u00e9llo",
+            "a" * 256,
+            123,
+            b"http.client.request",
+            ["a", "b"],
+        ):
+            with self.subTest(type_=span_type):
+                with self.assertLogs(level=ERROR):
+                    span = tracer.start_span("s", _type=span_type)
+                self.assertTrue(span.is_recording())
+                self.assertIsNone(span._type)
 
 
 class TestReadableSpan(unittest.TestCase):
@@ -754,6 +920,13 @@ class TestReadableSpan(unittest.TestCase):
         ]
         span = trace.ReadableSpan("test", events=events)
         self.assertEqual(span.events, tuple(events))
+
+    def test_attributes(self):
+        span = trace.ReadableSpan("test")
+        self.assertEqual(span.attributes, {})
+
+        span = trace.ReadableSpan("test", attributes={"foo": "bar"})
+        self.assertEqual(span.attributes, {"foo": "bar"})
 
     def test_event_dropped_attributes(self):
         event1 = trace.Event("foo1", BoundedAttributes(0, attributes={"bar1": "baz1"}))
@@ -857,7 +1030,12 @@ class TestSpan(unittest.TestCase):
             root.set_attribute("http.response.status_code", 200)
             root.set_attribute("http.status_text", "OK")
             root.set_attribute("misc.pi", 3.14)
-
+            root.set_attribute("mapping-key", {"key": "value"})
+            root.set_attribute("array-key", [1, 2, 3])
+            root.set_attribute(
+                "complex-key",
+                [{"key1": "value1"}, {"key2": 42}, "key3", [1, 2, 3]],
+            )
             # Setting an attribute with the same key as an existing attribute
             # SHOULD overwrite the existing attribute's value.
             root.set_attribute("attr-key", "attr-value1")
@@ -869,7 +1047,7 @@ class TestSpan(unittest.TestCase):
             list_of_numerics = [123, 314, 0]
             root.set_attribute("list-of-numerics", list_of_numerics)
 
-            self.assertEqual(len(root.attributes), 9)
+            self.assertEqual(len(root.attributes), 12)
             self.assertEqual(root.attributes["http.request.method"], "GET")
             self.assertEqual(
                 root.attributes["url.full"],
@@ -899,46 +1077,29 @@ class TestSpan(unittest.TestCase):
             self.assertEqual(root.attributes["attr-in-both"], "span-attr")
 
     def test_invalid_attribute_values(self):
+        # This class has no __str__ or __repr__ method, so BoundedAttributes does
+        # not attempt to convert it to a string and defaults to returning None.
+        class NoStrNoRepr:
+            def __init__(self):
+                pass
+
         with self.tracer.start_as_current_span("root") as root:
             with self.assertLogs(level=WARNING):
-                root.set_attributes({"correct-value": "foo", "non-primitive-data-type": {}})
-
-            with self.assertLogs(level=WARNING):
-                root.set_attribute("non-primitive-data-type", {})
-            with self.assertLogs(level=WARNING):
-                root.set_attribute(
-                    "list-of-mixed-data-types-numeric-first",
-                    [123, False, "string"],
+                root.set_attributes(
+                    {
+                        "correct-value": "foo",
+                        "bad-type": NoStrNoRepr(),
+                    }
                 )
-            with self.assertLogs(level=WARNING):
-                root.set_attribute(
-                    "list-of-mixed-data-types-non-numeric-first",
-                    [False, 123, "string"],
-                )
-            with self.assertLogs(level=WARNING):
-                root.set_attribute("list-with-non-primitive-data-type", [{}, 123])
-            with self.assertLogs(level=WARNING):
-                root.set_attribute("list-with-numeric-and-bool", [1, True])
 
-            with self.assertLogs(level=WARNING):
-                root.set_attribute("", 123)
-            with self.assertLogs(level=WARNING):
-                root.set_attribute(None, 123)
-
-            self.assertEqual(len(root.attributes), 1)
+            self.assertEqual(len(root.attributes), 2)
             self.assertEqual(root.attributes["correct-value"], "foo")
+            self.assertIsNone(root.attributes["bad-type"])
 
     def test_byte_type_attribute_value(self):
         with self.tracer.start_as_current_span("root") as root:
-            with self.assertLogs(level=WARNING):
-                root.set_attribute(
-                    "invalid-byte-type-attribute",
-                    b"\xd8\xe1\xb7\xeb\xa8\xe5 \xd2\xb7\xe1",
-                )
-                self.assertFalse("invalid-byte-type-attribute" in root.attributes)
-
             root.set_attribute("valid-byte-type-attribute", b"valid byte")
-            self.assertTrue(isinstance(root.attributes["valid-byte-type-attribute"], str))
+            self.assertTrue(isinstance(root.attributes["valid-byte-type-attribute"], bytes))
 
     def test_sampling_attributes(self):
         sampling_attributes = {
@@ -954,6 +1115,53 @@ class TestSpan(unittest.TestCase):
             self.assertEqual(root.attributes["sampler-attr"], "sample-val")
             self.assertEqual(root.attributes["attr-in-both"], "decision-attr")
             self.assertTrue(root.get_span_context().trace_flags.sampled)
+
+    def test_sampler_attributes_are_added_to_start_attributes(self):
+        class AddingSampler(Sampler):
+            def should_sample(
+                self,
+                parent_context,
+                trace_id,
+                name,
+                kind=None,
+                attributes=None,
+                links=None,
+                trace_state=None,
+            ):
+                return SamplingResult(
+                    Decision.RECORD_AND_SAMPLE,
+                    {"sampler-attr": "sampler-val", "attr-in-both": "sampler-val"},
+                )
+
+            def get_description(self):
+                return "AddingSampler"
+
+        tracer = trace.TracerProvider(AddingSampler()).get_tracer(__name__)
+
+        with tracer.start_as_current_span(
+            name="root",
+            attributes={"start-attr": "start-val", "attr-in-both": "start-val"},
+        ) as root:
+            self.assertEqual(
+                dict(root.attributes),
+                {
+                    "start-attr": "start-val",
+                    "sampler-attr": "sampler-val",
+                    "attr-in-both": "sampler-val",
+                },
+            )
+
+        with tracer.start_as_current_span(name="no-start-attributes") as span:
+            self.assertEqual(
+                dict(span.attributes),
+                {"sampler-attr": "sampler-val", "attr-in-both": "sampler-val"},
+            )
+
+    def test_composite_sampler_keeps_start_attributes(self):
+        tracer = trace.TracerProvider(composite_sampler(composable_always_on())).get_tracer(__name__)
+
+        with tracer.start_as_current_span(name="root", attributes={"start-attr": "start-val"}) as root:
+            self.assertEqual(dict(root.attributes), {"start-attr": "start-val"})
 
     def test_events(self):
         self.assertEqual(trace_api.get_current_span(), trace_api.INVALID_SPAN)
@@ -1014,24 +1222,23 @@ class TestSpan(unittest.TestCase):
             with self.assertRaises(TypeError):
                 event.attributes["name"] = "hello"
 
-    def test_invalid_event_attributes(self):
+    def test_setting_event_attributes(self):
         self.assertEqual(trace_api.get_current_span(), trace_api.INVALID_SPAN)
 
         with self.tracer.start_as_current_span("root") as root:
-            with self.assertLogs(level=WARNING):
-                root.add_event("event0", {"attr1": True, "attr2": ["hi", False]})
-            with self.assertLogs(level=WARNING):
-                root.add_event("event0", {"attr1": {}})
-            with self.assertLogs(level=WARNING):
-                root.add_event("event0", {"attr1": [[True]]})
-            with self.assertLogs(level=WARNING):
-                root.add_event("event0", {"attr1": [{}], "attr2": [1, 2]})
+            root.add_event("event0", {"attr1": True, "attr2": ["hi", False]})
+            root.add_event("event0", {"attr1": {}})
+            root.add_event("event0", {"attr1": [[True]]})
+            root.add_event("event0", {"attr1": [{}], "attr2": [1, 2]})
 
             self.assertEqual(len(root.events), 4)
-            self.assertEqual(root.events[0].attributes, {"attr1": True})
-            self.assertEqual(root.events[1].attributes, {})
-            self.assertEqual(root.events[2].attributes, {})
-            self.assertEqual(root.events[3].attributes, {"attr2": (1, 2)})
+            self.assertEqual(
+                root.events[0].attributes,
+                {"attr1": True, "attr2": ("hi", False)},
+            )
+            self.assertEqual(root.events[1].attributes, {"attr1": {}})
+            self.assertEqual(root.events[2].attributes, {"attr1": ((True,),)})
+            self.assertEqual(root.events[3].attributes, {"attr2": (1, 2), "attr1": ({},)})
 
     def test_links(self):
         id_generator = RandomIdGenerator()
@@ -1299,6 +1506,135 @@ class TestSpan(unittest.TestCase):
 
         error_status_test(trace.TracerProvider().get_tracer(__name__).start_span("root"))
         error_status_test(trace.TracerProvider().get_tracer(__name__).start_as_current_span("root"))
+
+    # --- status precedence -------------------------------------------------
+    # The spec orders the codes Ok > Error > Unset and says an attempt to set
+    # Unset should be ignored. A repeat of a code already recorded may only
+    # fill in a description that is missing, never replace or drop one.
+
+    # (name, calls as (code, description), expected code, expected description)
+    _PRECEDENCE_CASES = [
+        (
+            "unset on its own is ignored",
+            [(StatusCode.UNSET, None)],
+            StatusCode.UNSET,
+            None,
+        ),
+        (
+            "unset is ignored over error",
+            [(StatusCode.ERROR, "boom"), (StatusCode.UNSET, None)],
+            StatusCode.ERROR,
+            "boom",
+        ),
+        (
+            "unset is ignored over ok",
+            [(StatusCode.OK, None), (StatusCode.UNSET, None)],
+            StatusCode.OK,
+            None,
+        ),
+        (
+            "error overrides unset",
+            [(StatusCode.ERROR, "boom")],
+            StatusCode.ERROR,
+            "boom",
+        ),
+        (
+            "ok overrides unset",
+            [(StatusCode.OK, None)],
+            StatusCode.OK,
+            None,
+        ),
+        (
+            "ok overrides error",
+            [(StatusCode.ERROR, "boom"), (StatusCode.OK, None)],
+            StatusCode.OK,
+            None,
+        ),
+        (
+            "error does not override ok",
+            [(StatusCode.OK, None), (StatusCode.ERROR, "boom")],
+            StatusCode.OK,
+            None,
+        ),
+        (
+            "ok does not override ok",
+            [(StatusCode.OK, None), (StatusCode.OK, None)],
+            StatusCode.OK,
+            None,
+        ),
+        (
+            "a bare error does not drop a description",
+            [
+                (StatusCode.ERROR, "connection refused to db-1"),
+                (StatusCode.ERROR, None),
+            ],
+            StatusCode.ERROR,
+            "connection refused to db-1",
+        ),
+        (
+            "a described error does not replace a description",
+            [(StatusCode.ERROR, "first"), (StatusCode.ERROR, "second")],
+            StatusCode.ERROR,
+            "first",
+        ),
+        (
+            "a description fills in where none was recorded",
+            [(StatusCode.ERROR, None), (StatusCode.ERROR, "boom")],
+            StatusCode.ERROR,
+            "boom",
+        ),
+        (
+            "an empty description counts as missing",
+            [(StatusCode.ERROR, ""), (StatusCode.ERROR, "useful detail")],
+            StatusCode.ERROR,
+            "useful detail",
+        ),
+        (
+            "an empty description does not replace one",
+            [(StatusCode.ERROR, "boom"), (StatusCode.ERROR, "")],
+            StatusCode.ERROR,
+            "boom",
+        ),
+        (
+            "a bare error lands when there is nothing to keep",
+            [(StatusCode.ERROR, None)],
+            StatusCode.ERROR,
+            None,
+        ),
+        (
+            "ok stays final over a longer run",
+            [
+                (StatusCode.ERROR, "boom"),
+                (StatusCode.UNSET, None),
+                (StatusCode.OK, None),
+                (StatusCode.ERROR, "late"),
+            ],
+            StatusCode.OK,
+            None,
+        ),
+    ]
+
+    @staticmethod
+    def _span():
+        return trace.TracerProvider().get_tracer(__name__).start_span("root")
+
+    def test_status_precedence_with_a_status_instance(self):
+        for name, calls, code, description in self._PRECEDENCE_CASES:
+            with self.subTest(name):
+                span = self._span()
+                for call_code, call_description in calls:
+                    span.set_status(trace_api.status.Status(call_code, call_description))
+                self.assertIs(span.status.status_code, code)
+                self.assertEqual(span.status.description, description)
+
+    def test_status_precedence_with_the_statuscode_overload(self):
+        for name, calls, code, description in self._PRECEDENCE_CASES:
+            with self.subTest(name):
+                span = self._span()
+                for call_code, call_description in calls:
+                    span.set_status(call_code, call_description)
+                self.assertIs(span.status.status_code, code)
+                self.assertEqual(span.status.description, description)
 
     def test_record_exception_fqn(self):
         span = trace._Span("name", mock.Mock(spec=trace_api.SpanContext))
@@ -1935,6 +2271,16 @@ class TestSpanLimits(unittest.TestCase):
         self.assertEqual(2, span.events[0].dropped_attributes)
         self.assertEqual(2, span.links[0].dropped_attributes)
 
+    def test_span_attribute_limit_keeps_first_attributes(self):
+        tracer = new_tracer(span_limits=trace.SpanLimits(max_span_attributes=2))
+        with tracer.start_as_current_span("root") as root:
+            root.set_attribute("first", 1)
+            root.set_attribute("second", 2)
+            root.set_attribute("third", 3)
+
+        self.assertEqual(dict(root.attributes), {"first": 1, "second": 2})
+        self.assertEqual(root.dropped_attributes, 1)
+
     def _test_span_limits(
         self,
         tracer,
@@ -2093,15 +2439,17 @@ class TestParentChildSpanException(unittest.TestCase):
 
         child_span = None
         try:
-            with tracer.start_as_current_span(
-                "parent",
-            ) as parent_span:
-                with tracer.start_as_current_span(
+            with (
+                tracer.start_as_current_span(
+                    "parent",
+                ) as parent_span,
+                tracer.start_as_current_span(
                     "child",
                     record_exception=False,
                     set_status_on_exception=False,
-                ) as child_span:
-                    raise exception
+                ) as child_span,
+            ):
+                raise exception
 
         except Exception:  # pylint: disable=broad-exception-caught
             pass

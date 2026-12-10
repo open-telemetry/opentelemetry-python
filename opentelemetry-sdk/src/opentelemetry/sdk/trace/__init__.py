@@ -8,6 +8,7 @@ import concurrent.futures
 import json
 import logging
 import os
+import re
 import threading
 import traceback
 import typing
@@ -28,7 +29,7 @@ from typing import (
 )
 from warnings import filterwarnings
 
-from typing_extensions import deprecated
+from typing_extensions import Never, deprecated
 
 from opentelemetry import context as context_api
 from opentelemetry import metrics as metrics_api
@@ -75,6 +76,26 @@ from opentelemetry.util import types
 from opentelemetry.util._decorator import _agnosticcontextmanager
 
 logger = logging.getLogger(__name__)
+
+_SPAN_TYPE_ERROR_MESSAGE = (
+    "Dropping span type: expected ASCII string of maximum length 255 characters "
+    "starting with a letter, followed by letters, digits, '_' or '.' but got %s"
+)
+
+_SPAN_TYPE_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_.]{0,254}")
+
+
+def _is_valid_span_type(span_type: object) -> bool:
+    """Checks the span type for compliance with the span type syntax."""
+    return isinstance(span_type, str) and _SPAN_TYPE_PATTERN.fullmatch(span_type) is not None
+
+
+def _checked_span_type(span_type: str) -> str | None:
+    if _is_valid_span_type(span_type):
+        return span_type
+    logger.error(_SPAN_TYPE_ERROR_MESSAGE, span_type)
+    return None
+
 
 _DEFAULT_OTEL_ATTRIBUTE_COUNT_LIMIT = 128
 _DEFAULT_OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT = 128
@@ -177,21 +198,33 @@ class SynchronousMultiSpanProcessor(SpanProcessor):
         parent_context: context_api.Context | None = None,
     ) -> None:
         for sp in self._span_processors:
-            sp.on_start(span, parent_context=parent_context)
+            try:
+                sp.on_start(span, parent_context=parent_context)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while calling SpanProcessor.on_start.")
 
     def _on_ending(self, span: "Span") -> None:
         for sp in self._span_processors:
-            # pylint: disable=protected-access
-            sp._on_ending(span)
+            try:
+                # pylint: disable=protected-access
+                sp._on_ending(span)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while calling _on_ending on %s.", sp)
 
     def on_end(self, span: "ReadableSpan") -> None:
         for sp in self._span_processors:
-            sp.on_end(span)
+            try:
+                sp.on_end(span)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while calling SpanProcessor.on_end.")
 
     def shutdown(self) -> None:
         """Sequentially shuts down all underlying span processors."""
         for sp in self._span_processors:
-            sp.shutdown()
+            try:
+                sp.shutdown()
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while calling SpanProcessor.shutdown.")
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         """Sequentially calls force_flush on all underlying
@@ -214,7 +247,11 @@ class SynchronousMultiSpanProcessor(SpanProcessor):
             if current_time_ns >= deadline_ns:
                 return False
 
-            if sp.force_flush((deadline_ns - current_time_ns) // 1000000) is False:
+            try:
+                if sp.force_flush((deadline_ns - current_time_ns) // 1000000) is False:
+                    all_flushed = False
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while calling SpanProcessor.force_flush.")
                 all_flushed = False
 
         return all_flushed
@@ -226,7 +263,9 @@ class ConcurrentMultiSpanProcessor(SpanProcessor):
 
     Calls to the underlying span processors are forwarded in parallel by
     submitting them to a thread pool executor and waiting until each span
-    processor finished its work.
+    processor finished its work. The only exception is ``_on_ending``, which
+    is called synchronously on the thread ending the span, since that is the
+    only thread allowed to mutate the span while it is ending.
 
     Args:
         num_threads: The number of threads managed by the thread pool executor
@@ -269,10 +308,16 @@ class ConcurrentMultiSpanProcessor(SpanProcessor):
     ):
         futures = []
         for sp in self._span_processors:
-            future = self._executor.submit(func(sp), *args, **kwargs)
-            futures.append(future)
+            try:
+                future = self._executor.submit(func(sp), *args, **kwargs)
+                futures.append(future)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while submitting task to SpanProcessor executor.")
         for future in futures:
-            future.result()
+            try:
+                future.result()
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while executing SpanProcessor task.")
 
     def on_start(
         self,
@@ -282,8 +327,15 @@ class ConcurrentMultiSpanProcessor(SpanProcessor):
         self._submit_and_await(lambda sp: sp.on_start, span, parent_context=parent_context)
 
     def _on_ending(self, span: "Span") -> None:
-        # pylint: disable=protected-access
-        self._submit_and_await(lambda sp: sp._on_ending, span)
+        # Unlike the other callbacks, _on_ending runs synchronously on the
+        # thread that ends the span: that is the only thread allowed to
+        # mutate the span while it is ending.
+        for sp in self._span_processors:
+            try:
+                # pylint: disable=protected-access
+                sp._on_ending(span)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while calling _on_ending on %s.", sp)
 
     def on_end(self, span: "ReadableSpan") -> None:
         self._submit_and_await(lambda sp: sp.on_end, span)
@@ -303,21 +355,30 @@ class ConcurrentMultiSpanProcessor(SpanProcessor):
             True if all span processors flushed their spans within the given
             timeout, False otherwise.
         """
+        all_flushed = True
         futures = []
         for sp in self._span_processors:
-            future = self._executor.submit(sp.force_flush, timeout_millis)
-            futures.append(future)
+            try:
+                future = self._executor.submit(sp.force_flush, timeout_millis)
+                futures.append(future)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while submitting task to SpanProcessor executor.")
+                all_flushed = False
 
         timeout_sec = timeout_millis / 1e3
         done_futures, not_done_futures = concurrent.futures.wait(futures, timeout_sec)
         if not_done_futures:
-            return False
+            all_flushed = False
 
         for future in done_futures:
-            if future.result() is False:
-                return False
+            try:
+                if future.result() is False:
+                    all_flushed = False
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while executing SpanProcessor force_flush.")
+                all_flushed = False
 
-        return True
+        return all_flushed
 
 
 class EventBase(abc.ABC):
@@ -378,7 +439,7 @@ def _check_span_ended(func):
     def wrapper(self, *args, **kwargs):
         already_ended = False
         with self._lock:  # pylint: disable=protected-access
-            if self._end_time is None:  # pylint: disable=protected-access
+            if self._is_mutable():  # pylint: disable=protected-access
                 func(self, *args, **kwargs)
             else:
                 already_ended = True
@@ -416,10 +477,13 @@ class ReadableSpan:
         start_time: int | None = None,
         end_time: int | None = None,
         instrumentation_scope: InstrumentationScope | None = None,
+        *,
+        _type: str | None = None,
     ) -> None:
         self._name = name
         self._context = context
         self._kind = kind
+        self._type_value = _type
         self._instrumentation_info = instrumentation_info
         self._instrumentation_scope = instrumentation_scope
         self._parent = parent
@@ -468,6 +532,11 @@ class ReadableSpan:
         return self._kind
 
     @property
+    def _type(self) -> str | None:
+        """Experimental: the span type, if set. Becomes public as ``type`` once span type is stable."""
+        return self._type_value
+
+    @property
     def parent(self) -> trace_api.SpanContext | None:
         return self._parent
 
@@ -484,7 +553,7 @@ class ReadableSpan:
         return self._status
 
     @property
-    def attributes(self) -> types.Attributes:
+    def attributes(self) -> Mapping[str, types.AnyValue]:
         return MappingProxyType(self._attributes or {})
 
     @property
@@ -588,9 +657,9 @@ class ReadableSpan:
 
 
 class SpanLimits:
-    """The limits that should be enforce on recorded data such as events, links, attributes etc.
+    """The limits that should be enforced on recorded data such as events, links, attributes etc.
 
-    This class does not enforce any limits itself. It only provides an a way read limits from env,
+    This class does not enforce any limits itself. It only provides a way to read limits from env,
     default values and from user provided arguments.
 
     All limit arguments must be either a non-negative integer, ``None`` or ``SpanLimits.UNSET``.
@@ -774,7 +843,7 @@ class Span(trace_api.Span, ReadableSpan):
         context: trace_api.SpanContext,
         parent: trace_api.SpanContext | None = None,
         sampler: sampling.Sampler | None = None,
-        trace_config: None = None,  # TODO
+        trace_config: None = None,
         resource: Resource | None = None,
         attributes: types.Attributes = None,
         events: Sequence[Event] | None = None,
@@ -788,6 +857,7 @@ class Span(trace_api.Span, ReadableSpan):
         instrumentation_scope: InstrumentationScope | None = None,
         *,
         record_end_metrics: Callable[[], None] | None = None,
+        _type: str | None = None,
     ) -> None:
         if resource is None:
             resource = Resource.create({})
@@ -796,6 +866,7 @@ class Span(trace_api.Span, ReadableSpan):
             context=context,
             parent=parent,
             kind=kind,
+            _type=_type,
             resource=resource,
             instrumentation_info=instrumentation_info,
             instrumentation_scope=instrumentation_scope,
@@ -807,6 +878,10 @@ class Span(trace_api.Span, ReadableSpan):
         self._span_processor = span_processor
         self._limits = limits
         self._lock = threading.Lock()
+        # Identifier of the thread running end() while the _on_ending
+        # callbacks execute: the end timestamp is already set, but the span
+        # must remain mutable from that thread until the callbacks return.
+        self._ending_thread: int | None = None
         self._attributes = BoundedAttributes(
             self._limits.max_span_attributes,
             attributes,
@@ -816,10 +891,12 @@ class Span(trace_api.Span, ReadableSpan):
         self._events = self._new_events()
         if events:
             for event in events:
+                # Immutable set to true so attributes cannot be added or removed after creation.
                 event._attributes = BoundedAttributes(
                     self._limits.max_event_attributes,
                     event.attributes,
                     max_value_len=self._limits.max_attribute_length,
+                    immutable=True,
                 )
                 self._events.append(event)
 
@@ -840,11 +917,13 @@ class Span(trace_api.Span, ReadableSpan):
         valid_links = []
         for link in links:
             if link and _is_valid_link(link.context, link.attributes):
+                # Immutable set to true so attributes cannot be added or removed after creation.
                 # pylint: disable=protected-access
                 link._attributes = BoundedAttributes(
                     self._limits.max_link_attributes,
                     link.attributes,
                     max_value_len=self._limits.max_attribute_length,
+                    immutable=True,
                 )
                 valid_links.append(link)
 
@@ -853,17 +932,17 @@ class Span(trace_api.Span, ReadableSpan):
     def get_span_context(self) -> trace_api.SpanContext:
         return typing.cast(trace_api.SpanContext, self._context)
 
-    def set_attributes(self, attributes: Mapping[str, types.AttributeValue]) -> None:
+    def set_attributes(self, attributes: Mapping[str, types.AnyValue]) -> None:
         with self._lock:
-            if self._end_time is not None:
+            if not self._is_mutable():
                 logger.warning("Setting attribute on ended span.")
                 return
 
             self._attributes._set_items(attributes)  # pylint: disable=protected-access
 
-    def set_attribute(self, key: str, value: types.AttributeValue) -> None:
+    def set_attribute(self, key: str, value: types.AnyValue) -> None:
         with self._lock:
-            if self._end_time is not None:
+            if not self._is_mutable():
                 logger.warning("Setting attribute on ended span.")
                 return
 
@@ -879,10 +958,12 @@ class Span(trace_api.Span, ReadableSpan):
         attributes: types.Attributes = None,
         timestamp: int | None = None,
     ) -> None:
+        # Immutable set to true so attributes cannot be added or removed after creation.
         attributes = BoundedAttributes(
             self._limits.max_event_attributes,
             attributes,
             max_value_len=self._limits.max_attribute_length,
+            immutable=True,
         )
         self._add_event(
             Event(
@@ -903,11 +984,12 @@ class Span(trace_api.Span, ReadableSpan):
     ) -> None:
         if not _is_valid_link(context, attributes):
             return
-
+        # Immutable set to true so attributes cannot be added or removed after creation.
         attributes = BoundedAttributes(
             self._limits.max_link_attributes,
             attributes,
             max_value_len=self._limits.max_attribute_length,
+            immutable=True,
         )
         self._add_link(
             trace_api.Link(
@@ -926,6 +1008,7 @@ class Span(trace_api.Span, ReadableSpan):
             events=self._events,
             links=self._links,
             kind=self.kind,
+            _type=self._type,
             status=self._status,
             start_time=self._start_time,
             end_time=self._end_time,
@@ -954,21 +1037,35 @@ class Span(trace_api.Span, ReadableSpan):
                 logger.warning("Calling end() on an ended span.")
                 return
 
+            self._ending_thread = threading.get_ident()
             self._end_time = end_time if end_time is not None else time_ns()
-            self._attributes._immutable = True  # pylint: disable=protected-access
 
-        if self._record_end_metrics:
-            self._record_end_metrics()
+        # The span must remain mutable from this thread while the _on_ending
+        # callbacks run; it becomes immutable once they have returned.
         # pylint: disable=protected-access
-        self._span_processor._on_ending(self)
+        try:
+            if self._record_end_metrics:
+                self._record_end_metrics()
+            self._span_processor._on_ending(self)
+        finally:
+            with self._lock:
+                self._ending_thread = None
+                self._attributes._immutable = True
         self._span_processor.on_end(self._readable_span())
 
     @_check_span_ended
     def update_name(self, name: str) -> None:
         self._name = name
 
+    def _is_mutable(self) -> bool:
+        return self._end_time is None or self._ending_thread == threading.get_ident()
+
     def is_recording(self) -> bool:
-        return self._end_time is None
+        # Unlike the mutators, this check is deliberately not taken under
+        # self._lock: it does not modify the span, and the answer can become
+        # stale as soon as it is returned anyway, since another thread may
+        # end the span right after this call.
+        return self._is_mutable()
 
     @_check_span_ended
     def set_status(
@@ -976,21 +1073,43 @@ class Span(trace_api.Span, ReadableSpan):
         status: Status | StatusCode,
         description: str | None = None,
     ) -> None:
-        # Ignore future calls if status is already set to OK
-        # Ignore calls to set to StatusCode.UNSET
         if isinstance(status, Status):
-            if self._status and self._status.status_code is StatusCode.OK or status.status_code is StatusCode.UNSET:
-                return
             if description is not None:
                 logger.warning(
                     "Description %s ignored. Use either `Status` or `(StatusCode, Description)`",
                     description,
                 )
-            self._status = status
+            new_status = status
         elif isinstance(status, StatusCode):
-            if self._status and self._status.status_code is StatusCode.OK or status is StatusCode.UNSET:
-                return
-            self._status = Status(status, description)
+            new_status = Status(status, description)
+        else:
+            return
+
+        if self._accepts_status(new_status):
+            self._status = new_status
+
+    def _accepts_status(self, new_status: Status) -> bool:
+        """Decide whether ``new_status`` may replace the status already recorded.
+
+        The codes are totally ordered, ``Ok > Error > Unset``, an attempt to set
+        ``Unset`` is ignored, and ``Ok`` is final. Once those two are handled, a
+        differing code always outranks the one recorded. A repeat of the same code
+        gets through only when it fills in a description that is still missing,
+        and an empty description counts as missing.
+        """
+        if new_status.status_code is StatusCode.UNSET:
+            return False
+
+        current = self._status
+        if current is None:
+            return True
+        if current.status_code is StatusCode.OK:
+            return False
+
+        # An empty description is equivalent to an absent one.
+        return current.status_code is not new_status.status_code or (
+            not current.description and bool(new_status.description)
+        )
 
     def __exit__(
         self,
@@ -1028,7 +1147,7 @@ class Span(trace_api.Span, ReadableSpan):
         module = type(exception).__module__
         qualname = type(exception).__qualname__
         exception_type = f"{module}.{qualname}" if module and module != "builtins" else qualname
-        _attributes: MutableMapping[str, types.AttributeValue] = {
+        _attributes: MutableMapping[str, types.AnyValue] = {
             EXCEPTION_TYPE: exception_type,
             EXCEPTION_MESSAGE: str(exception),
             EXCEPTION_STACKTRACE: stacktrace,
@@ -1109,6 +1228,9 @@ class Tracer(trace_api.Tracer):
         record_exception: bool = True,
         set_status_on_exception: bool = True,
         end_on_exit: bool = True,
+        *,
+        _type: str | None = None,
+        **_kwargs: Never,
     ) -> Iterator[trace_api.Span]:
         span = self.start_span(
             name=name,
@@ -1119,6 +1241,7 @@ class Tracer(trace_api.Tracer):
             start_time=start_time,
             record_exception=record_exception,
             set_status_on_exception=set_status_on_exception,
+            _type=_type,
         )
         with trace_api.use_span(
             span,
@@ -1138,7 +1261,12 @@ class Tracer(trace_api.Tracer):
         start_time: int | None = None,
         record_exception: bool = True,
         set_status_on_exception: bool = True,
+        *,
+        _type: str | None = None,
+        **_kwargs: Never,
     ) -> trace_api.Span:
+        # Spec: validate before ShouldSample; empty is the same as unset.
+        _type = _checked_span_type(_type) if _type else None
         links = links or ()
         parent_span_context = trace_api.get_current_span(context).get_span_context()
 
@@ -1189,6 +1317,11 @@ class Tracer(trace_api.Tracer):
 
         # Only record if is_recording() is true
         if sampling_result.decision.is_recording():
+            span_attributes = attributes
+            if not span_attributes:
+                span_attributes = sampling_result.attributes
+            elif sampling_result.attributes:
+                span_attributes = {**span_attributes, **sampling_result.attributes}
             # pylint:disable=protected-access
             span = _Span(
                 name=name,
@@ -1196,9 +1329,10 @@ class Tracer(trace_api.Tracer):
                 parent=parent_span_context,
                 sampler=self.sampler,
                 resource=self.resource,
-                attributes=sampling_result.attributes,
+                attributes=span_attributes,
                 span_processor=self.span_processor,
                 kind=kind,
+                _type=_type,
                 links=links,
                 instrumentation_info=self.instrumentation_info,
                 record_exception=record_exception,
@@ -1330,7 +1464,8 @@ class TracerProvider(trace_api.TracerProvider):
         instrumenting_module_name: str,
         instrumenting_library_version: str | None = None,
         schema_url: str | None = None,
-        attributes: types.Attributes | None = None,
+        attributes: types.Attributes = None,
+        **_kwargs: Never,
     ) -> "trace_api.Tracer":
         if self._disabled:
             return NoOpTracer()

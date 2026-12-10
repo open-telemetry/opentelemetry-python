@@ -373,6 +373,83 @@ class TestOTLPMetricsEncoder(unittest.TestCase):
         actual = encode_metrics(metrics_data)
         self.assertEqual(expected, actual)
 
+    def test_encode_gauge_with_start_time(self):
+        metrics_data = MetricsData(
+            resource_metrics=[
+                ResourceMetrics(
+                    resource=Resource(
+                        attributes={"a": 1, "b": False},
+                        schema_url="resource_schema_url",
+                    ),
+                    scope_metrics=[
+                        ScopeMetrics(
+                            scope=SDKInstrumentationScope(
+                                name="first_name",
+                                version="first_version",
+                                schema_url="instrumentation_scope_schema_url",
+                            ),
+                            metrics=[
+                                _generate_gauge(
+                                    "gauge_start_time",
+                                    42,
+                                    start_time_unix_nano=1641946015139533244,
+                                )
+                            ],
+                            schema_url="instrumentation_scope_schema_url",
+                        )
+                    ],
+                    schema_url="resource_schema_url",
+                )
+            ]
+        )
+        expected = ExportMetricsServiceRequest(
+            resource_metrics=[
+                pb2.ResourceMetrics(
+                    schema_url="resource_schema_url",
+                    resource=OTLPResource(
+                        attributes=[
+                            KeyValue(key="a", value=AnyValue(int_value=1)),
+                            KeyValue(key="b", value=AnyValue(bool_value=False)),
+                        ]
+                    ),
+                    scope_metrics=[
+                        pb2.ScopeMetrics(
+                            scope=InstrumentationScope(name="first_name", version="first_version"),
+                            schema_url="instrumentation_scope_schema_url",
+                            metrics=[
+                                pb2.Metric(
+                                    name="gauge_start_time",
+                                    unit="s",
+                                    description="foo",
+                                    gauge=pb2.Gauge(
+                                        data_points=[
+                                            pb2.NumberDataPoint(
+                                                attributes=[
+                                                    KeyValue(
+                                                        key="a",
+                                                        value=AnyValue(int_value=1),
+                                                    ),
+                                                    KeyValue(
+                                                        key="b",
+                                                        value=AnyValue(bool_value=True),
+                                                    ),
+                                                ],
+                                                time_unix_nano=1641946016139533244,
+                                                start_time_unix_nano=1641946015139533244,
+                                                as_int=42,
+                                            )
+                                        ],
+                                    ),
+                                )
+                            ],
+                        )
+                    ],
+                )
+            ]
+        )
+        actual = encode_metrics(metrics_data)
+        self.assertEqual(expected, actual)
+
     def test_encode_histogram(self):
         metrics_data = MetricsData(
             resource_metrics=[
@@ -879,6 +956,76 @@ class TestOTLPMetricsEncoder(unittest.TestCase):
         # pylint: disable=protected-access
         actual = encode_metrics(metrics_data)
         self.assertEqual(expected, actual)
+
+    def test_encode_histogram_without_min_max(self):
+        histogram_data_point = HistogramDataPoint(
+            attributes={},
+            start_time_unix_nano=0,
+            time_unix_nano=1,
+            count=2,
+            sum=55,
+            bucket_counts=[1, 1],
+            explicit_bounds=[10.0],
+            min=None,
+            max=None,
+        )
+        exponential_histogram_data_point = ExponentialHistogramDataPoint(
+            attributes={},
+            start_time_unix_nano=0,
+            time_unix_nano=1,
+            count=2,
+            sum=55,
+            scale=4,
+            zero_count=0,
+            positive=Buckets(offset=6, bucket_counts=[1, 1]),
+            negative=Buckets(offset=0, bucket_counts=[]),
+            flags=0,
+            min=None,
+            max=None,
+        )
+        metrics_data = MetricsData(
+            resource_metrics=[
+                ResourceMetrics(
+                    resource=Resource(attributes={}),
+                    scope_metrics=[
+                        ScopeMetrics(
+                            scope=SDKInstrumentationScope(name="first_name", version="first_version"),
+                            metrics=[
+                                Metric(
+                                    name="histogram",
+                                    description="",
+                                    unit="",
+                                    data=HistogramType(
+                                        data_points=[histogram_data_point],
+                                        aggregation_temporality=AggregationTemporality.DELTA,
+                                    ),
+                                ),
+                                Metric(
+                                    name="exponential_histogram",
+                                    description="",
+                                    unit="",
+                                    data=ExponentialHistogramType(
+                                        data_points=[exponential_histogram_data_point],
+                                        aggregation_temporality=AggregationTemporality.DELTA,
+                                    ),
+                                ),
+                            ],
+                            schema_url="",
+                        )
+                    ],
+                    schema_url="",
+                )
+            ]
+        )
+
+        metrics = encode_metrics(metrics_data).resource_metrics[0].scope_metrics[0].metrics
+        for pt in (
+            metrics[0].histogram.data_points[0],
+            metrics[1].exponential_histogram.data_points[0],
+        ):
+            with self.subTest(data_point=type(pt).__name__):
+                self.assertFalse(pt.HasField("min"))
+                self.assertFalse(pt.HasField("max"))
 
     def test_encoding_exception_reraise(self):
         # this number is too big to fit in a signed 64-bit proto field and causes a ValueError

@@ -189,12 +189,12 @@ class TestOTLPSpanExporter(unittest.TestCase):
         self.assertEqual(attributes["server.address"], "localhost")
         self.assertEqual(attributes["server.port"], 4318)
 
-    def test_default_transport_is_urllib3(self):
+    def test_default_transport_is_requests(self):
         exporter = OTLPSpanExporter()
 
         self.assertEqual(exporter._endpoint, DEFAULT_ENDPOINT + DEFAULT_TRACES_EXPORT_PATH)
         self.assertIs(exporter._compression, _http.Compression.NONE)
-        self.assertIsInstance(exporter._client._transport, Urllib3HTTPTransport)
+        self.assertIsInstance(exporter._client._transport, RequestsHTTPTransport)
 
     def test_session_uses_requests_transport(self):
         session = requests.Session()
@@ -488,8 +488,9 @@ class TestOTLPSpanExporter(unittest.TestCase):
             session=None,
         )
 
-        result = exporter.export(self._make_span())
-        self.assertEqual(result, SpanExportResult.SUCCESS)
+        transport_session = exporter._client._transport._session
+        self.assertEqual(transport_session.verify, "ca.pem")
+        self.assertEqual(transport_session.cert, ("client-cert.pem", "client-key.pem"))
 
     def test_compression_options(self):
         cases = (
@@ -682,6 +683,7 @@ class TestOTLPSpanExporter(unittest.TestCase):
         metrics = sorted(scope_metrics.metrics, key=lambda m: m.name)
         self.assertEqual(len(metrics), 3)
         self.assertEqual(metrics[0].name, "otel.sdk.exporter.operation.duration")
+        self.assertEqual(metrics[0].data.data_points[0].explicit_bounds, ())
         self.assert_standard_metric_attrs(metrics[0].data.data_points[0].attributes)
         self.assertEqual(
             metrics[0].data.data_points[0].attributes["http.response.status_code"],
@@ -715,6 +717,7 @@ class TestOTLPSpanExporter(unittest.TestCase):
         scope_metrics = metrics_data.resource_metrics[0].scope_metrics[0]
         metrics = sorted(scope_metrics.metrics, key=lambda m: m.name)
         self.assertEqual(metrics[0].name, "otel.sdk.exporter.operation.duration")
+        self.assertEqual(metrics[0].data.data_points[0].explicit_bounds, ())
         self.assertIn("error.type", metrics[0].data.data_points[0].attributes)
         self.assertNotIn(
             "http.response.status_code",

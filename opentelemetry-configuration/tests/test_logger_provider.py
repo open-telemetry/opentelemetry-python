@@ -4,11 +4,14 @@
 # Tests access private members of SDK classes to assert correct configuration.
 # pylint: disable=protected-access
 
+import math
+import os
 import sys
+import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from opentelemetry._logs import get_logger_provider
 from opentelemetry.configuration._logger_provider import (
     _DEFAULT_EXPORT_TIMEOUT_MILLIS,
     _DEFAULT_MAX_EXPORT_BATCH_SIZE,
@@ -23,10 +26,31 @@ from opentelemetry.configuration._logger_provider import (
 )
 from opentelemetry.configuration.file._loader import ConfigurationError
 from opentelemetry.configuration.models import (
+    AttributeLimits,
+    NameStringValuePair,
+    OtlpHttpEncoding,
+    SeverityNumber,
+)
+from opentelemetry.configuration.models import (
     BatchLogRecordProcessor as BatchLogRecordProcessorConfig,
 )
 from opentelemetry.configuration.models import (
+    ExperimentalLoggerConfig as LoggerConfigConfig,
+)
+from opentelemetry.configuration.models import (
+    ExperimentalLoggerConfigurator as LoggerConfiguratorConfig,
+)
+from opentelemetry.configuration.models import (
+    ExperimentalLoggerMatcherAndConfig as LoggerMatcherAndConfig,
+)
+from opentelemetry.configuration.models import (
     ExperimentalOtlpFileExporter as ExperimentalOtlpFileExporterConfig,
+)
+from opentelemetry.configuration.models import (
+    GrpcTls as GrpcTlsConfig,
+)
+from opentelemetry.configuration.models import (
+    HttpTls as HttpTlsConfig,
 )
 from opentelemetry.configuration.models import (
     LoggerProvider as LoggerProviderConfig,
@@ -41,9 +65,6 @@ from opentelemetry.configuration.models import (
     LogRecordProcessor as LogRecordProcessorConfig,
 )
 from opentelemetry.configuration.models import (
-    NameStringValuePair,
-)
-from opentelemetry.configuration.models import (
     OtlpGrpcExporter as OtlpGrpcExporterConfig,
 )
 from opentelemetry.configuration.models import (
@@ -52,13 +73,15 @@ from opentelemetry.configuration.models import (
 from opentelemetry.configuration.models import (
     SimpleLogRecordProcessor as SimpleLogRecordProcessorConfig,
 )
-from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs._internal.export import (
+from opentelemetry.logs import get_logger_provider
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import (
     BatchLogRecordProcessor,
     ConsoleLogRecordExporter,
     SimpleLogRecordProcessor,
 )
 from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 
 
 class TestCreateLoggerProviderBasic(unittest.TestCase):
@@ -133,6 +156,11 @@ class TestCreateLogRecordProcessors(unittest.TestCase):
         processor = _create_batch_log_record_processor(self._make_batch_config(schedule_delay=2000))
         self.assertEqual(processor._batch_processor._schedule_delay_millis, 2000.0)
 
+    def test_batch_processor_zero_schedule_delay(self):
+        processor = _create_batch_log_record_processor(self._make_batch_config(schedule_delay=0))
+        self.assertEqual(processor._batch_processor._schedule_delay_millis, 0)
+        processor.shutdown()
+
     def test_batch_processor_explicit_export_timeout(self):
         processor = _create_batch_log_record_processor(self._make_batch_config(export_timeout=5000))
         self.assertEqual(processor._batch_processor._export_timeout_millis, 5000.0)
@@ -182,7 +210,7 @@ class TestCreateLogRecordProcessors(unittest.TestCase):
         )
 
 
-class TestCreateLogRecordExporters(unittest.TestCase):
+class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-many-public-methods
     def test_console_exporter(self):
         config = LogRecordExporterConfig(console={})
         exporter = _create_log_record_exporter(config)
@@ -205,48 +233,71 @@ class TestCreateLogRecordExporters(unittest.TestCase):
         self.assertIs(result, mock_exporter)
 
     def test_unknown_log_exporter_raises_configuration_error(self):
-        with patch(
-            "opentelemetry.configuration._common.entry_points",
-            return_value=[],
+        with (
+            patch(
+                "opentelemetry.configuration._common.entry_points",
+                return_value=[],
+            ),
+            self.assertRaises(ConfigurationError),
         ):
-            with self.assertRaises(ConfigurationError):
-                # pylint: disable=unexpected-keyword-arg
-                _create_log_record_exporter(LogRecordExporterConfig(no_such_exporter={}))
+            # pylint: disable=unexpected-keyword-arg
+            _create_log_record_exporter(LogRecordExporterConfig(no_such_exporter={}))
 
     def test_otlp_http_missing_package_raises(self):
         config = LogRecordExporterConfig(otlp_http=OtlpHttpExporterConfig(endpoint="http://localhost:4318"))
-        with patch.dict(
-            sys.modules,
-            {
-                "opentelemetry.exporter.otlp.proto.http": None,
-                "opentelemetry.exporter.otlp.proto.http._log_exporter": None,
-            },
+        with (
+            patch.dict(
+                sys.modules,
+                {
+                    "opentelemetry.exporter.otlp.proto.http": None,
+                    "opentelemetry.exporter.otlp.proto.http.log_exporter": None,
+                },
+            ),
+            self.assertRaises(ConfigurationError),
         ):
-            with self.assertRaises(ConfigurationError):
-                _create_log_record_exporter(config)
+            _create_log_record_exporter(config)
+
+    def test_otlp_http_json_missing_package_raises(self):
+        config = LogRecordExporterConfig(otlp_http=OtlpHttpExporterConfig(encoding=OtlpHttpEncoding.json))
+        with (
+            patch.dict(
+                sys.modules,
+                {
+                    "opentelemetry.exporter.otlp.common.http": None,
+                    "opentelemetry.exporter.otlp.json.http.log_exporter": None,
+                },
+            ),
+            self.assertRaises(ConfigurationError) as ctx,
+        ):
+            _create_log_record_exporter(config)
+        self.assertIn("opentelemetry-exporter-otlp-json-http", str(ctx.exception))
 
     def test_otlp_grpc_missing_package_raises(self):
         config = LogRecordExporterConfig(otlp_grpc=OtlpGrpcExporterConfig(endpoint="http://localhost:4317"))
-        with patch.dict(
-            sys.modules,
-            {
-                "grpc": None,
-                "opentelemetry.exporter.otlp.proto.grpc._log_exporter": None,
-            },
+        with (
+            patch.dict(
+                sys.modules,
+                {
+                    "grpc": None,
+                    "opentelemetry.exporter.otlp.proto.grpc.log_exporter": None,
+                },
+            ),
+            self.assertRaises(ConfigurationError),
         ):
-            with self.assertRaises(ConfigurationError):
-                _create_log_record_exporter(config)
+            _create_log_record_exporter(config)
 
     def test_otlp_file_development_missing_package_raises(self):
         config = LogRecordExporterConfig(otlp_file_development=ExperimentalOtlpFileExporterConfig())
-        with patch.dict(
-            sys.modules,
-            {
-                "opentelemetry.exporter.otlp.json.file._log_exporter": None,
-            },
+        with (
+            patch.dict(
+                sys.modules,
+                {
+                    "opentelemetry.exporter.otlp.json.file.log_exporter": None,
+                },
+            ),
+            self.assertRaises(ConfigurationError) as ctx,
         ):
-            with self.assertRaises(ConfigurationError) as ctx:
-                _create_log_record_exporter(config)
+            _create_log_record_exporter(config)
         self.assertIn("opentelemetry-exporter-otlp-json-file", str(ctx.exception))
 
     def test_otlp_file_development_default_stdout(self):
@@ -257,7 +308,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):
         with patch.dict(
             sys.modules,
             {
-                "opentelemetry.exporter.otlp.json.file._log_exporter": mock_module,
+                "opentelemetry.exporter.otlp.json.file.log_exporter": mock_module,
             },
         ):
             config = LogRecordExporterConfig(otlp_file_development=ExperimentalOtlpFileExporterConfig())
@@ -275,7 +326,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):
         with patch.dict(
             sys.modules,
             {
-                "opentelemetry.exporter.otlp.json.file._log_exporter": mock_module,
+                "opentelemetry.exporter.otlp.json.file.log_exporter": mock_module,
             },
         ):
             config = LogRecordExporterConfig(
@@ -294,7 +345,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):
         with patch.dict(
             sys.modules,
             {
-                "opentelemetry.exporter.otlp.json.file._log_exporter": mock_module,
+                "opentelemetry.exporter.otlp.json.file.log_exporter": mock_module,
             },
         ):
             config = LogRecordExporterConfig(
@@ -319,13 +370,14 @@ class TestCreateLogRecordExporters(unittest.TestCase):
             sys.modules,
             {
                 "opentelemetry.exporter.otlp.proto.http": mock_module,
-                "opentelemetry.exporter.otlp.proto.http._log_exporter": mock_log_module,
+                "opentelemetry.exporter.otlp.proto.http.log_exporter": mock_log_module,
             },
         ):
             config = LogRecordExporterConfig(
                 otlp_http=OtlpHttpExporterConfig(
                     endpoint="http://collector:4318",
                     timeout=5000,
+                    encoding=OtlpHttpEncoding.protobuf,
                 )
             )
             _create_log_record_exporter(config)
@@ -334,6 +386,43 @@ class TestCreateLogRecordExporters(unittest.TestCase):
         call_kwargs = mock_exporter_cls.call_args.kwargs
         self.assertEqual(call_kwargs["endpoint"], "http://collector:4318")
         self.assertAlmostEqual(call_kwargs["timeout"], 5.0)
+
+    # pylint: disable-next=no-self-use
+    def test_otlp_http_json_exporter_created_with_config(self):
+        mock_exporter_cls = MagicMock()
+        mock_compression_cls = SimpleNamespace(DEFLATE="json_deflate")
+        mock_common_module = MagicMock()
+        mock_common_module.Compression = mock_compression_cls
+        mock_exporter_module = MagicMock()
+        mock_exporter_module.OTLPLogExporter = mock_exporter_cls
+
+        with patch.dict(
+            sys.modules,
+            {
+                "opentelemetry.exporter.otlp.common.http": mock_common_module,
+                "opentelemetry.exporter.otlp.json.http.log_exporter": mock_exporter_module,
+            },
+        ):
+            config = LogRecordExporterConfig(
+                otlp_http=OtlpHttpExporterConfig(
+                    endpoint="http://collector:4318/v1/logs",
+                    headers=[NameStringValuePair(name="x-api-key", value="secret")],
+                    compression="deflate",
+                    timeout=5000,
+                    encoding=OtlpHttpEncoding.json,
+                )
+            )
+            _create_log_record_exporter(config)
+
+        mock_exporter_cls.assert_called_once_with(
+            endpoint="http://collector:4318/v1/logs",
+            certificate_file=None,
+            client_key_file=None,
+            client_certificate_file=None,
+            headers={"x-api-key": "secret"},
+            timeout=5.0,
+            compression="json_deflate",
+        )
 
     def test_otlp_http_exporter_headers(self):
         mock_exporter_cls = MagicMock()
@@ -347,7 +436,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):
             sys.modules,
             {
                 "opentelemetry.exporter.otlp.proto.http": mock_module,
-                "opentelemetry.exporter.otlp.proto.http._log_exporter": mock_log_module,
+                "opentelemetry.exporter.otlp.proto.http.log_exporter": mock_log_module,
             },
         ):
             config = LogRecordExporterConfig(
@@ -371,7 +460,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):
             sys.modules,
             {
                 "opentelemetry.exporter.otlp.proto.http": mock_module,
-                "opentelemetry.exporter.otlp.proto.http._log_exporter": mock_log_module,
+                "opentelemetry.exporter.otlp.proto.http.log_exporter": mock_log_module,
             },
         ):
             config = LogRecordExporterConfig(otlp_http=OtlpHttpExporterConfig(compression="deflate"))
@@ -391,7 +480,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):
             sys.modules,
             {
                 "grpc": mock_grpc,
-                "opentelemetry.exporter.otlp.proto.grpc._log_exporter": mock_grpc_log_module,
+                "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_grpc_log_module,
             },
         ):
             config = LogRecordExporterConfig(
@@ -407,22 +496,292 @@ class TestCreateLogRecordExporters(unittest.TestCase):
         self.assertEqual(call_kwargs["endpoint"], "http://collector:4317")
         self.assertAlmostEqual(call_kwargs["timeout"], 10.0)
 
+    def test_otlp_http_exporter_tls(self):
+        for encoding in (None, OtlpHttpEncoding.protobuf, OtlpHttpEncoding.json):
+            with self.subTest(encoding=encoding):
+                protocol = "json" if encoding == OtlpHttpEncoding.json else "proto"
+                mock_exporter_cls = MagicMock()
+                mock_log_module = MagicMock()
+                mock_log_module.OTLPLogExporter = mock_exporter_cls
+
+                with (
+                    tempfile.TemporaryDirectory() as tmp_dir,
+                    patch.dict(
+                        sys.modules,
+                        {
+                            "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+                            "opentelemetry.exporter.otlp.common.http": MagicMock(),
+                            f"opentelemetry.exporter.otlp.{protocol}.http.log_exporter": mock_log_module,
+                        },
+                    ),
+                ):
+                    paths = {}
+                    for name in ("ca", "client", "client_key"):
+                        paths[name] = os.path.join(tmp_dir, f"{name}.pem")
+                        with open(paths[name], "wb") as file:
+                            file.write(b"data")
+
+                    config = LogRecordExporterConfig(
+                        otlp_http=OtlpHttpExporterConfig(
+                            encoding=encoding,
+                            tls=HttpTlsConfig(
+                                ca_file=paths["ca"],
+                                key_file=paths["client_key"],
+                                cert_file=paths["client"],
+                            ),
+                        )
+                    )
+                    _create_log_record_exporter(config)
+
+                call_kwargs = mock_exporter_cls.call_args.kwargs
+                self.assertEqual(call_kwargs["certificate_file"], paths["ca"])
+                self.assertEqual(call_kwargs["client_key_file"], paths["client_key"])
+                self.assertEqual(call_kwargs["client_certificate_file"], paths["client"])
+
+    def test_otlp_http_tls_missing_file_raises(self):
+        mock_log_module = MagicMock()
+        with (
+            tempfile.TemporaryDirectory() as tmp_dir,
+            patch.dict(
+                sys.modules,
+                {
+                    "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+                    "opentelemetry.exporter.otlp.proto.http.log_exporter": mock_log_module,
+                },
+            ),
+            self.assertRaises(ConfigurationError) as ctx,
+        ):
+            config = LogRecordExporterConfig(
+                otlp_http=OtlpHttpExporterConfig(tls=HttpTlsConfig(ca_file=os.path.join(tmp_dir, "missing.pem")))
+            )
+            _create_log_record_exporter(config)
+        self.assertIn("tls.ca_file", str(ctx.exception))
+        mock_log_module.OTLPLogExporter.assert_not_called()
+
+    def test_otlp_grpc_http_endpoint_overrides_tls_insecure(self):
+        mock_exporter_cls = MagicMock()
+        mock_grpc_log_module = MagicMock()
+        mock_grpc_log_module.OTLPLogExporter = mock_exporter_cls
+
+        with patch.dict(
+            sys.modules,
+            {"grpc": MagicMock(), "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_grpc_log_module},
+        ):
+            config = LogRecordExporterConfig(
+                otlp_grpc=OtlpGrpcExporterConfig(endpoint="http://collector:4317", tls=GrpcTlsConfig(insecure=False))
+            )
+            _create_log_record_exporter(config)
+
+        self.assertTrue(mock_exporter_cls.call_args.kwargs["insecure"])
+
+    @patch.dict(os.environ, {"OTEL_EXPORTER_OTLP_INSECURE": "true", "OTEL_EXPORTER_OTLP_LOGS_INSECURE": "true"})
+    def test_otlp_grpc_secure_default_ignores_insecure_env(self):
+        for tls in (None, GrpcTlsConfig()):
+            mock_module = MagicMock()
+            with (
+                self.subTest(tls=tls),
+                patch.dict(
+                    sys.modules,
+                    {
+                        "grpc": MagicMock(),
+                        "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_module,
+                    },
+                ),
+            ):
+                mock_exporter_cls = mock_module.OTLPLogExporter
+                config = LogRecordExporterConfig(otlp_grpc=OtlpGrpcExporterConfig(endpoint="collector:4317", tls=tls))
+                exporter = _create_log_record_exporter(config)
+                try:
+                    self.assertIs(mock_exporter_cls.call_args.kwargs["insecure"], False)
+                finally:
+                    exporter.shutdown()
+
+    def test_otlp_grpc_exporter_tls(self):
+        mock_exporter_cls = MagicMock()
+        mock_grpc = MagicMock()
+        mock_grpc_log_module = MagicMock()
+        mock_grpc_log_module.OTLPLogExporter = mock_exporter_cls
+
+        with (
+            tempfile.TemporaryDirectory() as tmp_dir,
+            patch.dict(
+                sys.modules,
+                {
+                    "grpc": mock_grpc,
+                    "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_grpc_log_module,
+                },
+            ),
+        ):
+            ca_file = os.path.join(tmp_dir, "ca.pem")
+            with open(ca_file, "wb") as file:
+                file.write(b"ca-bytes")
+            config = LogRecordExporterConfig(
+                otlp_grpc=OtlpGrpcExporterConfig(
+                    endpoint="https://collector:4317", tls=GrpcTlsConfig(ca_file=ca_file, insecure=False)
+                )
+            )
+            _create_log_record_exporter(config)
+
+        mock_grpc.ssl_channel_credentials.assert_called_once_with(
+            root_certificates=b"ca-bytes",
+            private_key=None,
+            certificate_chain=None,
+        )
+        call_kwargs = mock_exporter_cls.call_args.kwargs
+        self.assertIs(call_kwargs["credentials"], mock_grpc.ssl_channel_credentials.return_value)
+        self.assertFalse(call_kwargs["insecure"])
+
+    def test_otlp_zero_timeout_is_unlimited(self):
+        mock_exporter_cls = MagicMock()
+        mock_exporter_module = MagicMock()
+        mock_exporter_module.OTLPLogExporter = mock_exporter_cls
+        cases = (
+            (
+                LogRecordExporterConfig(otlp_http=OtlpHttpExporterConfig(timeout=0)),
+                {
+                    "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+                    "opentelemetry.exporter.otlp.proto.http.log_exporter": mock_exporter_module,
+                },
+            ),
+            (
+                LogRecordExporterConfig(otlp_grpc=OtlpGrpcExporterConfig(timeout=0)),
+                {
+                    "grpc": MagicMock(),
+                    "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_exporter_module,
+                },
+            ),
+        )
+        for config, modules in cases:
+            with self.subTest(config=config), patch.dict(sys.modules, modules):
+                mock_exporter_cls.reset_mock()
+                _create_log_record_exporter(config)
+                self.assertEqual(mock_exporter_cls.call_args.kwargs["timeout"], math.inf)
+
+    def test_otlp_http_max_request_size_passed_through(self):
+        mock_exporter_cls = MagicMock()
+        mock_exporter_module = MagicMock()
+        mock_exporter_module.OTLPLogExporter = mock_exporter_cls
+        with patch.dict(
+            sys.modules,
+            {
+                "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+                "opentelemetry.exporter.otlp.proto.http.log_exporter": mock_exporter_module,
+            },
+        ):
+            _create_log_record_exporter(
+                LogRecordExporterConfig(otlp_http=OtlpHttpExporterConfig(max_request_size=1024))
+            )
+        self.assertEqual(mock_exporter_cls.call_args.kwargs["max_request_size"], 1024)
+
+    def test_otlp_unsupported_size_limits_warn(self):
+        modules = {
+            "grpc": MagicMock(),
+            "opentelemetry.exporter.otlp.proto.grpc.log_exporter": MagicMock(),
+            "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+            "opentelemetry.exporter.otlp.proto.http.log_exporter": MagicMock(),
+            "opentelemetry.exporter.otlp.common.http": MagicMock(),
+            "opentelemetry.exporter.otlp.json.http.log_exporter": MagicMock(),
+        }
+        cases = [
+            (
+                "grpc max_request_size",
+                LogRecordExporterConfig(otlp_grpc=OtlpGrpcExporterConfig(max_request_size=1024)),
+                "max_request_size is not yet supported for otlp_grpc exporter for logs",
+            ),
+            (
+                "grpc max_response_size",
+                LogRecordExporterConfig(otlp_grpc=OtlpGrpcExporterConfig(max_response_size=1024)),
+                "max_response_size is not yet supported for otlp_grpc exporter for logs",
+            ),
+            (
+                "http max_response_size",
+                LogRecordExporterConfig(otlp_http=OtlpHttpExporterConfig(max_response_size=1024)),
+                "max_response_size is not yet supported for otlp_http exporter for logs",
+            ),
+            (
+                "http json max_request_size",
+                LogRecordExporterConfig(
+                    otlp_http=OtlpHttpExporterConfig(max_request_size=1024, encoding=OtlpHttpEncoding.json)
+                ),
+                "max_request_size is not yet supported for otlp_http JSON exporter for logs",
+            ),
+        ]
+        for name, exporter_config, expected in cases:
+            with (
+                self.subTest(name),
+                patch.dict(sys.modules, modules),
+                self.assertLogs("opentelemetry.configuration._common", level="WARNING") as logs,
+            ):
+                _create_log_record_exporter(exporter_config)
+                self.assertTrue(any(expected in message for message in logs.output), logs.output)
+
 
 class TestLogRecordLimits(unittest.TestCase):
-    def test_limits_logs_warning(self):
+    def test_default_limits(self):
+        provider = create_logger_provider(None)
+        self.assertEqual(provider._log_record_limits.max_attributes, 128)
+        self.assertIsNone(provider._log_record_limits.max_attribute_length)
+        self.assertEqual(provider._log_record_limits.max_log_record_attributes, 128)
+        self.assertIsNone(provider._log_record_limits.max_log_record_attribute_length)
+
+    def test_default_limits_do_not_read_env_vars(self):
+        with patch.dict(
+            os.environ,
+            {
+                "OTEL_ATTRIBUTE_COUNT_LIMIT": "1",
+                "OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT": "2",
+            },
+        ):
+            provider = create_logger_provider(None)
+        self.assertEqual(provider._log_record_limits.max_attributes, 128)
+        self.assertIsNone(provider._log_record_limits.max_attribute_length)
+        self.assertEqual(provider._log_record_limits.max_log_record_attributes, 128)
+        self.assertIsNone(provider._log_record_limits.max_log_record_attribute_length)
+
+    def test_limits_from_config(self):
         config = LoggerProviderConfig(
             processors=[],
-            limits=LogRecordLimitsConfig(attribute_count_limit=64),
+            limits=LogRecordLimitsConfig(
+                attribute_count_limit=64,
+                attribute_value_length_limit=256,
+            ),
         )
-        with self.assertLogs(
-            "opentelemetry.configuration._logger_provider",
-            level="WARNING",
-        ) as cm:
-            create_logger_provider(config)
-        self.assertTrue(
-            any("limits" in msg for msg in cm.output),
-            "Expected warning about unsupported limits",
+        provider = create_logger_provider(config)
+        self.assertEqual(provider._log_record_limits.max_attributes, 64)
+        self.assertEqual(provider._log_record_limits.max_attribute_length, 256)
+        self.assertEqual(provider._log_record_limits.max_log_record_attributes, 64)
+        self.assertEqual(provider._log_record_limits.max_log_record_attribute_length, 256)
+
+    def test_config_limits_are_not_overridden_by_log_record_env_vars(self):
+        config = LoggerProviderConfig(
+            processors=[],
+            limits=LogRecordLimitsConfig(
+                attribute_count_limit=64,
+                attribute_value_length_limit=256,
+            ),
         )
+        with patch.dict(
+            os.environ,
+            {
+                "OTEL_LOGRECORD_ATTRIBUTE_COUNT_LIMIT": "5",
+                "OTEL_LOGRECORD_ATTRIBUTE_VALUE_LENGTH_LIMIT": "3",
+            },
+        ):
+            provider = create_logger_provider(config)
+        self.assertEqual(provider._log_record_limits.max_log_record_attributes, 64)
+        self.assertEqual(provider._log_record_limits.max_log_record_attribute_length, 256)
+
+    def test_default_limits_are_not_overridden_by_log_record_env_vars(self):
+        with patch.dict(
+            os.environ,
+            {
+                "OTEL_LOGRECORD_ATTRIBUTE_COUNT_LIMIT": "5",
+                "OTEL_LOGRECORD_ATTRIBUTE_VALUE_LENGTH_LIMIT": "3",
+            },
+        ):
+            provider = create_logger_provider(None)
+        self.assertEqual(provider._log_record_limits.max_log_record_attributes, 128)
+        self.assertIsNone(provider._log_record_limits.max_log_record_attribute_length)
 
     @staticmethod
     def test_no_limits_no_warning():
@@ -430,6 +789,197 @@ class TestLogRecordLimits(unittest.TestCase):
         with patch("opentelemetry.configuration._logger_provider._logger") as mock_logger:
             create_logger_provider(config)
             mock_logger.warning.assert_not_called()
+
+    def test_attribute_value_depth_limit_warns(self):
+        for name, config, global_limits in (
+            (
+                "per-signal",
+                LoggerProviderConfig(processors=[], limits=LogRecordLimitsConfig(attribute_value_depth_limit=3)),
+                None,
+            ),
+            ("global", None, AttributeLimits(attribute_value_depth_limit=3)),
+        ):
+            with (
+                self.subTest(name),
+                self.assertLogs("opentelemetry.configuration._common", level="WARNING") as logs,
+            ):
+                create_logger_provider(config, global_attribute_limits=global_limits)
+                self.assertIn("attribute_value_depth_limit is not yet supported", logs.output[0])
+
+    def test_global_attribute_count_limit_used_when_no_per_signal_limits(self):
+        global_limits = AttributeLimits(attribute_count_limit=42)
+        provider = create_logger_provider(None, global_attribute_limits=global_limits)
+        self.assertEqual(provider._log_record_limits.max_attributes, 42)
+        self.assertEqual(provider._log_record_limits.max_log_record_attributes, 42)
+
+    def test_global_attribute_value_length_limit_used_when_no_per_signal_limits(
+        self,
+    ):
+        global_limits = AttributeLimits(attribute_value_length_limit=64)
+        provider = create_logger_provider(None, global_attribute_limits=global_limits)
+        self.assertEqual(provider._log_record_limits.max_attribute_length, 64)
+        self.assertEqual(provider._log_record_limits.max_log_record_attribute_length, 64)
+
+    def test_per_signal_limits_override_global(self):
+        global_limits = AttributeLimits(attribute_count_limit=100, attribute_value_length_limit=200)
+        config = LoggerProviderConfig(
+            processors=[],
+            limits=LogRecordLimitsConfig(
+                attribute_count_limit=7,
+                attribute_value_length_limit=16,
+            ),
+        )
+        provider = create_logger_provider(config, global_attribute_limits=global_limits)
+        self.assertEqual(provider._log_record_limits.max_attributes, 7)
+        self.assertEqual(provider._log_record_limits.max_attribute_length, 16)
+        self.assertEqual(provider._log_record_limits.max_log_record_attributes, 7)
+        self.assertEqual(provider._log_record_limits.max_log_record_attribute_length, 16)
+
+
+# Configurator tests access the SDK LoggerProvider private
+# _apply_logger_configurator to assert the wired config takes effect.
+# pylint: disable=protected-access
+class TestLoggerConfigurator(unittest.TestCase):
+    @staticmethod
+    def _enabled(provider, name):
+        return provider._apply_logger_configurator(InstrumentationScope(name)).is_enabled
+
+    def test_no_configurator_leaves_loggers_enabled(self):
+        provider = create_logger_provider(LoggerProviderConfig(processors=[]))
+        self.assertTrue(self._enabled(provider, "any.scope"))
+
+    def test_matching_glob_disables_logger(self):
+        config = LoggerProviderConfig(
+            processors=[],
+            logger_configurator_development=LoggerConfiguratorConfig(
+                default_config=LoggerConfigConfig(enabled=True),
+                loggers=[
+                    LoggerMatcherAndConfig(
+                        name="noisy.*",
+                        config=LoggerConfigConfig(enabled=False),
+                    )
+                ],
+            ),
+        )
+        provider = create_logger_provider(config)
+        self.assertFalse(self._enabled(provider, "noisy.http"))
+        self.assertTrue(self._enabled(provider, "app.service"))
+
+    def test_scope_patterns_treat_brackets_literally(self):
+        for pattern in ("noisy.[bc]", "noisy.[bc]*"):
+            with self.subTest(pattern=pattern):
+                config = LoggerProviderConfig(
+                    processors=[],
+                    logger_configurator_development=LoggerConfiguratorConfig(
+                        default_config=LoggerConfigConfig(enabled=True),
+                        loggers=[
+                            LoggerMatcherAndConfig(
+                                name=pattern,
+                                config=LoggerConfigConfig(enabled=False),
+                            )
+                        ],
+                    ),
+                )
+                provider = create_logger_provider(config)
+                self.assertFalse(self._enabled(provider, "noisy.[bc]"))
+                self.assertTrue(self._enabled(provider, "noisy.b"))
+                self.assertTrue(self._enabled(provider, "noisy.btail"))
+                self.assertTrue(self._enabled(provider, "Noisy.[bc]"))
+                self.assertEqual(self._enabled(provider, "noisy.[bc]tail"), pattern == "noisy.[bc]")
+
+    def test_default_config_applies_to_unmatched_scopes(self):
+        config = LoggerProviderConfig(
+            processors=[],
+            logger_configurator_development=LoggerConfiguratorConfig(
+                default_config=LoggerConfigConfig(enabled=False),
+                loggers=[
+                    LoggerMatcherAndConfig(
+                        name="keep.*",
+                        config=LoggerConfigConfig(enabled=True),
+                    )
+                ],
+            ),
+        )
+        provider = create_logger_provider(config)
+        self.assertTrue(self._enabled(provider, "keep.me"))
+        self.assertFalse(self._enabled(provider, "other"))
+
+    def test_first_matching_rule_wins(self):
+        config = LoggerProviderConfig(
+            processors=[],
+            logger_configurator_development=LoggerConfiguratorConfig(
+                loggers=[
+                    LoggerMatcherAndConfig(
+                        name="a.*",
+                        config=LoggerConfigConfig(enabled=False),
+                    ),
+                    LoggerMatcherAndConfig(
+                        name="a.b",
+                        config=LoggerConfigConfig(enabled=True),
+                    ),
+                ],
+            ),
+        )
+        provider = create_logger_provider(config)
+        self.assertFalse(self._enabled(provider, "a.b"))
+
+    def test_absent_enabled_defaults_to_enabled(self):
+        config = LoggerProviderConfig(
+            processors=[],
+            logger_configurator_development=LoggerConfiguratorConfig(
+                default_config=LoggerConfigConfig(),
+            ),
+        )
+        provider = create_logger_provider(config)
+        self.assertTrue(self._enabled(provider, "any.scope"))
+
+    def test_unsupported_minimum_severity_logs_warning(self):
+        config = LoggerProviderConfig(
+            processors=[],
+            logger_configurator_development=LoggerConfiguratorConfig(
+                default_config=LoggerConfigConfig(
+                    enabled=True,
+                    minimum_severity=SeverityNumber.warn,
+                ),
+            ),
+        )
+        with self.assertLogs(
+            "opentelemetry.configuration._logger_provider",
+            level="WARNING",
+        ) as cm:
+            create_logger_provider(config)
+        self.assertTrue(
+            any("minimum_severity" in msg for msg in cm.output),
+            "Expected warning about unsupported minimum_severity",
+        )
+        self.assertFalse(
+            any("trace_based" in msg for msg in cm.output),
+            "Warning must not name trace_based when it is not set",
+        )
+
+    def test_unsupported_trace_based_logs_warning(self):
+        config = LoggerProviderConfig(
+            processors=[],
+            logger_configurator_development=LoggerConfiguratorConfig(
+                default_config=LoggerConfigConfig(
+                    enabled=True,
+                    trace_based=True,
+                ),
+            ),
+        )
+        with self.assertLogs(
+            "opentelemetry.configuration._logger_provider",
+            level="WARNING",
+        ) as cm:
+            create_logger_provider(config)
+        self.assertTrue(
+            any("trace_based" in msg for msg in cm.output),
+            "Expected warning about unsupported trace_based",
+        )
+        self.assertFalse(
+            any("minimum_severity" in msg for msg in cm.output),
+            "Warning must not name minimum_severity when it is not set",
+        )
 
 
 if __name__ == "__main__":

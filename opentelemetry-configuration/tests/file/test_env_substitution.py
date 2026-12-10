@@ -7,7 +7,10 @@ from unittest.mock import patch
 
 import yaml
 
-from opentelemetry.configuration.file import substitute_env_vars
+from opentelemetry.configuration.file import (
+    ConfigurationError,
+    substitute_env_vars,
+)
 
 
 class TestEnvSubstitution(unittest.TestCase):
@@ -109,35 +112,22 @@ line2: value2"""
         result = substitute_env_vars("$$$$")
         self.assertEqual(result, "$$")
 
-    def test_newline_in_value_prevents_yaml_injection(self):
-        """Values containing newlines must not inject YAML structure.
+    def test_newline_in_value_returned_verbatim(self):
+        """A newline in a value is returned as-is.
 
-        Per spec: "It MUST NOT be possible to inject YAML structures by
-        environment variables." A value like "legit\\nmalicious_key: val"
-        must be emitted as a quoted scalar, not raw YAML.
+        Substitution runs per configuration value after parsing, so it does
+        not escape or quote newlines; YAML injection is prevented structurally
+        (see the loader tests), not by rewriting the value here.
         """
-        with patch.dict(
-            os.environ,
-            {"SERVICE_NAME": "legit-service\nmalicious_key: injected_value"},
-        ):
-            result = substitute_env_vars("file_format: '1.0'\nservice_name: ${SERVICE_NAME}")
-        parsed = yaml.safe_load(result)
-        self.assertNotIn("malicious_key", parsed)
-        self.assertIn("legit-service", parsed["service_name"])
-
-    def test_newline_in_value_preserved_as_literal(self):
-        """Newline within a value is preserved as a literal newline character."""
         with patch.dict(os.environ, {"MULTI": "line1\nline2"}):
-            result = substitute_env_vars("key: ${MULTI}")
-        parsed = yaml.safe_load(result)
-        self.assertEqual(parsed["key"], "line1\nline2")
+            result = substitute_env_vars("${MULTI}")
+        self.assertEqual(result, "line1\nline2")
 
-    def test_carriage_return_in_value_is_escaped(self):
-        """Carriage return in value is escaped, not injected."""
+    def test_carriage_return_in_value_returned_verbatim(self):
+        """A carriage return in a value is returned as-is, not escaped."""
         with patch.dict(os.environ, {"VAL": "text\r\nmore"}):
-            result = substitute_env_vars("key: ${VAL}")
-        parsed = yaml.safe_load(result)
-        self.assertIsInstance(parsed["key"], str)
+            result = substitute_env_vars("${VAL}")
+        self.assertEqual(result, "text\r\nmore")
 
     def test_type_coercion_preserved_for_simple_values(self):
         """Simple values without newlines still undergo YAML type coercion per spec."""
@@ -146,3 +136,70 @@ line2: value2"""
             int_result = yaml.safe_load(substitute_env_vars("key: ${INT_VAL}"))
         self.assertIs(bool_result["key"], True)
         self.assertEqual(int_result["key"], 42)
+
+
+class TestEnvSubstitutionSpecification(unittest.TestCase):
+    """Substitution rules from the declarative configuration specification."""
+
+    @patch.dict(os.environ, {"EMPTY_VAR": ""})
+    def test_empty_variable_uses_default(self):
+        """A variable set to an empty value is replaced by its default."""
+        self.assertEqual(substitute_env_vars("${EMPTY_VAR:-fallback}"), "fallback")
+        self.assertEqual(substitute_env_vars("${EMPTY_VAR}"), "")
+
+    @patch.dict(os.environ, {"env": "named-env"}, clear=True)
+    def test_variable_named_env_with_default(self):
+        """``${env:-x}`` is the variable ``env`` with a default, not a prefix."""
+        self.assertEqual(substitute_env_vars("${env:-x}"), "named-env")
+        self.assertEqual(substitute_env_vars("${env}"), "named-env")
+
+    @patch.dict(
+        os.environ,
+        {
+            "STRING_VALUE": "value",
+            "FLOAT_VALUE": "1.1",
+            "DO_NOT_REPLACE_ME": "Never use this value",
+            "REPLACE_ME": "${DO_NOT_REPLACE_ME}",
+            "VALUE_WITH_ESCAPE": "value$$",
+        },
+        clear=True,
+    )
+    def test_specification_examples(self):
+        """Examples from the declarative configuration spec's substitution table."""
+        cases = [
+            ("${STRING_VALUE}", "value"),
+            ("${env:STRING_VALUE}", "value"),
+            ("${env:UNDEFINED_KEY:-fallback}", "fallback"),
+            ("foo ${STRING_VALUE} ${FLOAT_VALUE}", "foo value 1.1"),
+            ("${UNDEFINED_KEY}", ""),
+            ("${UNDEFINED_KEY:-fallback}", "fallback"),
+            ("${REPLACE_ME}", "${DO_NOT_REPLACE_ME}"),
+            ("${UNDEFINED_KEY:-${STRING_VALUE}}", "${STRING_VALUE}"),
+            ("$${STRING_VALUE}", "${STRING_VALUE}"),
+            ("$$${STRING_VALUE}", "$value"),
+            ("$$$${STRING_VALUE}", "$${STRING_VALUE}"),
+            ("$${STRING_VALUE:-fallback}", "${STRING_VALUE:-fallback}"),
+            ("$${STRING_VALUE:-${STRING_VALUE}}", "${STRING_VALUE:-value}"),
+            ("${UNDEFINED_KEY:-$${UNDEFINED_KEY}}", "${UNDEFINED_KEY:-${UNDEFINED_KEY}}"),
+            ("${VALUE_WITH_ESCAPE}", "value$$"),
+            ("a $$ b", "a $ b"),
+            ("a $ b", "a $ b"),
+        ]
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(substitute_env_vars(text), expected)
+
+    @patch.dict(os.environ, {"STRING_VALUE": "value"}, clear=True)
+    def test_invalid_reference_raises(self):
+        """A reference that is not a valid env var substitution is an error."""
+        for text in (
+            "${STRING_VALUE:?error}",
+            "${1API_KEY}",
+            "${API_$KEY}",
+            "${sys:foo}",
+            "${env:1API_KEY}",
+            "prefix ${STRING_VALUE:?error} suffix",
+        ):
+            with self.subTest(text=text):
+                with self.assertRaises(ConfigurationError):
+                    substitute_env_vars(text)

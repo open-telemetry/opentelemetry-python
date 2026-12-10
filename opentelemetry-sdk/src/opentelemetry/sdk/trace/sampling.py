@@ -126,6 +126,7 @@ from __future__ import annotations
 
 import abc
 import enum
+import math
 import os
 from collections.abc import Sequence
 from logging import getLogger
@@ -171,7 +172,7 @@ class SamplingResult:
     """
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}({str(self.decision)}, attributes={str(self.attributes)})"
+        return f"{type(self).__name__}({self.decision!s}, attributes={self.attributes!s})"
 
     def __init__(
         self,
@@ -222,11 +223,9 @@ class StaticSampler(Sampler):
         links: Sequence[Link] | None = None,
         trace_state: TraceState | None = None,
     ) -> SamplingResult:
-        if self._decision is Decision.DROP:
-            attributes = None
         return SamplingResult(
             self._decision,
-            attributes,
+            None,
             _get_parent_trace_state(parent_context),
         )
 
@@ -252,7 +251,7 @@ class TraceIdRatioBased(Sampler):
     """
 
     def __init__(self, rate: float):
-        if rate < 0.0 or rate > 1.0:
+        if math.isnan(rate) or rate < 0.0 or rate > 1.0:
             raise ValueError("Probability must be in range [0.0, 1.0].")
         self._rate = rate
         self._bound = self.get_bound_for_rate(self._rate)
@@ -286,11 +285,9 @@ class TraceIdRatioBased(Sampler):
         decision = Decision.DROP
         if trace_id & self.TRACE_ID_LIMIT < self.bound:
             decision = Decision.RECORD_AND_SAMPLE
-        if decision is Decision.DROP:
-            attributes = None
         return SamplingResult(
             decision,
-            attributes,
+            None,
             _get_parent_trace_state(parent_context),
         )
 
@@ -367,6 +364,53 @@ class ParentBased(Sampler):
         return f"ParentBased{{root:{self._root.get_description()},remoteParentSampled:{self._remote_parent_sampled.get_description()},remoteParentNotSampled:{self._remote_parent_not_sampled.get_description()},localParentSampled:{self._local_parent_sampled.get_description()},localParentNotSampled:{self._local_parent_not_sampled.get_description()}}}"
 
 
+class AlwaysRecordSampler(Sampler):
+    """
+    This sampler will return the sampling result of the provided `root`, unless the
+    sampling result contains the sampling decision `Decision.DROP`, in which case, a
+    new sampling result will be returned that is functionally equivalent to the original, except that
+    it contains the sampling decision `Decision.RECORD_ONLY`. This ensures that all
+    spans are recorded, with no change to sampling.
+
+    The intended use case of this sampler is to provide a means of sending all spans to a
+    processor without having an impact on the sampling rate. This may be desirable if a user wishes
+    to count or otherwise measure all spans produced in a service, without incurring the cost of 100%
+    sampling.
+    """
+
+    def __init__(self, root: Sampler):
+        if root is None:
+            raise ValueError("root must not be None")
+        self._root = root
+
+    def should_sample(
+        self,
+        parent_context: Context | None,
+        trace_id: int,
+        name: str,
+        kind: SpanKind | None = None,
+        attributes: Attributes = None,
+        links: Sequence[Link] | None = None,
+        trace_state: TraceState | None = None,
+    ) -> SamplingResult:
+        result: SamplingResult = self._root.should_sample(
+            parent_context,
+            trace_id,
+            name,
+            kind,
+            attributes,
+            links,
+            trace_state,
+        )
+        if result.decision is Decision.DROP:
+            result = SamplingResult(Decision.RECORD_ONLY, result.attributes, result.trace_state)
+
+        return result
+
+    def get_description(self):
+        return f"AlwaysRecordSampler{{{self._root.get_description()}}}"
+
+
 DEFAULT_OFF = ParentBased(ALWAYS_OFF)
 """Sampler that respects its parent span's sampling decision, but otherwise never samples."""
 
@@ -424,10 +468,10 @@ def _get_from_env_or_default() -> Sampler:
     if trace_sampler in ("traceidratio", "parentbased_traceidratio"):
         try:
             rate = float(os.getenv(OTEL_TRACES_SAMPLER_ARG, ""))
+            return _KNOWN_SAMPLERS[trace_sampler](rate)
         except (ValueError, TypeError):
-            _logger.warning("Could not convert TRACES_SAMPLER_ARG to float.")
-            rate = 1.0
-        return _KNOWN_SAMPLERS[trace_sampler](rate)
+            _logger.warning("Could not convert TRACES_SAMPLER_ARG to float. Using default rate 1.0.")
+            return _KNOWN_SAMPLERS[trace_sampler](1.0)
 
     return _KNOWN_SAMPLERS[trace_sampler]
 

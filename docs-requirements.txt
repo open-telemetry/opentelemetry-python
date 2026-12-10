@@ -13,17 +13,16 @@ sphinx-jekyll-builder==0.3.0
 ./opentelemetry-proto-json
 ./shim/opentelemetry-opencensus-shim
 ./shim/opentelemetry-opentracing-shim
+./exporter/opentelemetry-exporter-otlp-common
 ./exporter/opentelemetry-exporter-otlp-proto-common
 ./exporter/opentelemetry-exporter-otlp-proto-http[requests]
 ./exporter/opentelemetry-exporter-otlp-proto-grpc
+./exporter/opentelemetry-exporter-http-transport
 
 # Required by instrumentation and exporter packages
 grpcio~=1.27
 Deprecated~=1.2
-django~=4.2
-flask~=2.3
 opentracing~=2.2.0
-thrift~=0.10
 wrapt>=1.0.0,<2.0.0
 markupsafe~=2.0
 protobuf==5.29.6

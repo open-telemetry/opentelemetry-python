@@ -6,6 +6,7 @@ import gc
 import logging
 import multiprocessing
 import os
+import sys
 import threading
 import time
 import unittest
@@ -16,17 +17,17 @@ from unittest.mock import Mock
 
 import pytest
 
-from opentelemetry._logs import (
+from opentelemetry.logs import (
     LogRecord,
-)
-from opentelemetry.sdk._logs import (
-    ReadWriteLogRecord,
-)
-from opentelemetry.sdk._logs.export import (
-    BatchLogRecordProcessor,
 )
 from opentelemetry.sdk._shared_internal import (
     DuplicateFilter,
+)
+from opentelemetry.sdk.logs import (
+    ReadWriteLogRecord,
+)
+from opentelemetry.sdk.logs.export import (
+    BatchLogRecordProcessor,
 )
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -113,6 +114,49 @@ class TestBatchProcessor:
         batch_processor._batch_processor.emit(telemetry)
         time.sleep(0.2)
         exporter.export.assert_called_once_with([telemetry])
+        batch_processor.shutdown()
+
+    # pylint: disable=no-self-use
+    def test_zero_schedule_delay_exports_immediately(self, batch_processor_class, telemetry):
+        exporter = Mock()
+        batch_processor = batch_processor_class(
+            exporter,
+            max_queue_size=15,
+            max_export_batch_size=15,
+            schedule_delay_millis=0,
+            export_timeout_millis=500,
+        )
+        batch_processor._batch_processor.emit(telemetry)
+        time.sleep(0.1)
+        exporter.export.assert_called_once_with([telemetry])
+        batch_processor.shutdown()
+
+    # pylint: disable=no-self-use
+    def test_zero_schedule_delay_exports_during_export(self, batch_processor_class, telemetry):
+        export_started = threading.Event()
+        export_unblocked = threading.Event()
+
+        def export(_):
+            export_started.set()
+            export_unblocked.wait(5)
+
+        exporter = Mock()
+        exporter.export.side_effect = export
+        batch_processor = batch_processor_class(
+            exporter,
+            max_queue_size=15,
+            max_export_batch_size=15,
+            schedule_delay_millis=0,
+            export_timeout_millis=500,
+        )
+        batch_processor._batch_processor.emit(telemetry)
+        assert export_started.wait(5)
+        # Emitted while the first export is still in progress.
+        batch_processor._batch_processor.emit(telemetry)
+        export_unblocked.set()
+        time.sleep(0.1)
+        assert exporter.export.call_count == 2
+        exporter.export.assert_called_with([telemetry])
         batch_processor.shutdown()
 
     def test_telemetry_flushed_before_shutdown_and_dropped_after_shutdown(self, batch_processor_class, telemetry):
@@ -203,6 +247,63 @@ class TestBatchProcessor:
         # Then the reference to the processor should no longer exist
         assert weak_ref() is None
 
+    @unittest.skipUnless(
+        hasattr(os, "fork") and hasattr(os, "register_at_fork"),
+        "needs fork and register_at_fork",
+    )
+    def test_garbage_collected_processor_does_not_crash_on_fork(self, batch_processor_class, telemetry):
+        exporter = Mock()
+        processor = batch_processor_class(exporter)
+        w_ref = weakref.ref(processor)
+        processor.shutdown()
+        del processor
+        gc.collect()
+
+        assert w_ref() is None
+
+        # The bug causes an unraisable exception to be printed to stderr.
+        # We redirect stderr to a pipe before fork to capture it.
+        r_fd, w_fd = os.pipe()
+
+        # Save original stderr and redirect it to the pipe
+        # We also temporarily restore the default sys.unraisablehook. Pytest overrides
+        # it to capture exceptions in memory, which would be lost on os._exit(0).
+        old_fd = os.dup(sys.stderr.fileno())
+        old_hook = sys.unraisablehook
+
+        try:
+            os.dup2(w_fd, sys.stderr.fileno())
+            sys.unraisablehook = sys.__unraisablehook__
+
+            pid = os.fork()
+            if pid == 0:
+                os.close(r_fd)
+                # os.fork() has already run the at_fork hooks.
+                os._exit(0)
+
+            os.waitpid(pid, 0)
+        finally:
+            # Restore original stderr and hook in parent
+            sys.unraisablehook = old_hook
+            os.dup2(old_fd, sys.stderr.fileno())
+            os.close(old_fd)
+            os.close(w_fd)
+
+        os.set_blocking(r_fd, False)
+        child_stderr = b""
+        while True:
+            try:
+                chunk = os.read(r_fd, 4096)
+                if not chunk:
+                    break
+                child_stderr += chunk
+            except BlockingIOError:
+                break
+        child_stderr = child_stderr.decode("utf-8")
+        os.close(r_fd)
+
+        assert "TypeError" not in child_stderr
+
     def test_shutdown_allows_1_export_to_finish(self, batch_processor_class, telemetry):
         # This exporter throws an exception if it's export sleep cannot finish.
         exporter = MockExporterForTesting(export_sleep=2)
@@ -216,15 +317,16 @@ class TestBatchProcessor:
         processor._batch_processor.emit(telemetry)
         processor._batch_processor.emit(telemetry)
         processor._batch_processor.emit(telemetry)
-        before = time.time()
+        before = time.monotonic()
         processor._batch_processor.shutdown(timeout_millis=3000)
-        # Shutdown does not kill the thread.
-        assert processor._batch_processor._worker_thread.is_alive() is True
 
-        after = time.time()
+        after = time.monotonic()
         assert after - before < 3.3
-        # Thread will naturally finish after a little bit.
-        time.sleep(0.1)
+
+        # The exporter shutdown interrupts the in-progress export. Depending
+        # on thread scheduling, the worker may stop before or shortly after
+        # shutdown() returns.
+        processor._batch_processor._worker_thread.join(timeout=1)
         assert processor._batch_processor._worker_thread.is_alive() is False
         # Expect the second call to be interrupted by shutdown, and the third call to never be made.
         assert exporter.sleep_interrupted is True

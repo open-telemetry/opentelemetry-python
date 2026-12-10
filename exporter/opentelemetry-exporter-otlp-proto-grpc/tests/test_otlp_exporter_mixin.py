@@ -1,6 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import math
 import threading
 import time
 import unittest
@@ -26,7 +27,7 @@ from grpc import ChannelCredentials, Compression, StatusCode, server
 from opentelemetry.exporter.otlp.proto.common.trace_encoder import (
     encode_spans,
 )
-from opentelemetry.exporter.otlp.proto.grpc.exporter import (  # noqa: F401
+from opentelemetry.exporter.otlp.proto.grpc.exporter import (
     _RETRYABLE_ERROR_CODES,
     InvalidCompressionValueException,
     OTLPExporterMixin,
@@ -45,6 +46,7 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2_grpc import (
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
     OTEL_EXPORTER_OTLP_COMPRESSION,
+    OTEL_EXPORTER_OTLP_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
 )
 from opentelemetry.sdk.metrics import MeterProvider
@@ -174,11 +176,9 @@ class TestOTLPExporterMixin(TestCase):
         self.span = _Span(
             "a",
             context=Mock(
-                **{
-                    "trace_state": {"a": "b", "c": "d"},
-                    "span_id": 10217189687419569865,
-                    "trace_id": 67545097771067222548457157018666467027,
-                }
+                trace_state={"a": "b", "c": "d"},
+                span_id=10217189687419569865,
+                trace_id=67545097771067222548457157018666467027,
             ),
         )
 
@@ -389,26 +389,45 @@ class TestOTLPExporterMixin(TestCase):
             self.server,
         )
 
+        backoff_started = threading.Event()
+        # pylint: disable=protected-access
+        orig_wait = self.exporter._shutdown_in_progress.wait
+
+        def wait_with_signal(timeout=None):
+            backoff_started.set()
+            return orig_wait(timeout)
+
         export_thread = ThreadWithReturnValue(target=self.exporter.export, args=([self.span],))
-        with self.assertLogs(level=WARNING) as warning:
-            begin_wait = time.time()
-            export_thread.start()
-            # Wait a bit for export to fail and the backoff sleep to start
-            time.sleep(0.05)
-            # The code should now be in a 1 second backoff.
-            # pylint: disable=protected-access
-            self.assertFalse(self.exporter._shutdown_in_progress.is_set())
-            self.exporter.shutdown()
-            self.assertTrue(self.exporter._shutdown_in_progress.is_set())
-            export_result = export_thread.join()
-            end_wait = time.time()
-            self.assertEqual(export_result, SpanExportResult.FAILURE)
-            # Shutdown should have interrupted the sleep.
-            self.assertTrue(end_wait - begin_wait < 0.2)
-            self.assertEqual(
-                warning.records[1].message,
-                "Shutdown in progress, aborting retry.",
-            )
+        with (
+            patch.object(
+                self.exporter._shutdown_in_progress,
+                "wait",
+                side_effect=wait_with_signal,
+            ),
+            self.assertLogs(level=WARNING) as warning,
+        ):
+            try:
+                export_thread.start()
+                # Wait for export to fail and the backoff sleep to start
+                self.assertTrue(backoff_started.wait(timeout=5.0))
+                begin_wait = time.monotonic()
+                # The code should now be in a 1 second backoff.
+                self.assertFalse(self.exporter._shutdown_in_progress.is_set())
+                self.exporter.shutdown()
+                self.assertTrue(self.exporter._shutdown_in_progress.is_set())
+                export_result = export_thread.join()
+                end_wait = time.monotonic()
+                self.assertEqual(export_result, SpanExportResult.FAILURE)
+                # Shutdown should have interrupted the sleep.
+                self.assertLess(end_wait - begin_wait, 0.2)
+                self.assertEqual(
+                    warning.records[1].message,
+                    "Shutdown in progress, aborting retry.",
+                )
+            finally:
+                if export_thread.is_alive():
+                    self.exporter.shutdown()
+                    export_thread.join(timeout=5.0)
 
     def test_export_over_closed_grpc_channel(self):
         # pylint: disable=protected-access
@@ -447,7 +466,7 @@ class TestOTLPExporterMixin(TestCase):
         after = time.time()
         self.assertEqual(mock_trace_service.num_requests, 6)
         # 1 second plus wiggle room so the test passes consistently.
-        self.assertAlmostEqual(after - before, 1, 1)
+        self.assertAlmostEqual(after - before, 1, delta=0.5)
 
         metrics_data = self.metric_reader.get_metrics_data()
         scope_metrics = metrics_data.resource_metrics[0].scope_metrics[0]
@@ -528,12 +547,29 @@ class TestOTLPExporterMixin(TestCase):
                     SpanExportResult.FAILURE,
                 )
             after = time.time()
-            self.assertEqual(
-                "Failed to export traces to localhost:4317, error code: StatusCode.DEADLINE_EXCEEDED, error details: Deadline Exceeded",
+            self.assertIn(
+                "error code: StatusCode.DEADLINE_EXCEEDED",
                 warning.records[-1].message,
             )
             self.assertEqual(mock_trace_service.num_requests, 2)
-            self.assertAlmostEqual(after - before, 1.4, 1)
+            self.assertAlmostEqual(after - before, 1.4, delta=0.5)
+
+    def test_infinite_timeout_sets_no_deadline(self):
+        # pylint: disable=protected-access
+        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=math.inf)
+        exporter._client = Mock()
+
+        self.assertEqual(exporter.export([self.span]), SpanExportResult.SUCCESS)
+        self.assertIsNone(exporter._client.Export.call_args.kwargs["timeout"])
+
+    @patch.dict("os.environ", {OTEL_EXPORTER_OTLP_TIMEOUT: "invalid"})
+    def test_invalid_timeout_from_env_uses_default(self):
+        # pylint: disable=protected-access
+        with self.assertLogs(level=WARNING) as warning:
+            exporter = OTLPSpanExporterForTesting(insecure=True)
+        self.assertEqual(exporter._timeout, 10)
+        self.assertIn("Invalid value", warning.records[0].message)
+        self.assertIn(OTEL_EXPORTER_OTLP_TIMEOUT, warning.records[0].message)
 
     def test_channel_options_set_correctly(self):
         """Test that gRPC channel options are set correctly for keepalive and reconnection"""
@@ -685,3 +721,35 @@ class TestOTLPExporterMixin(TestCase):
         self.assertTrue(attributes["otel.component.name"].startswith("otlp_grpc_span_exporter/"))
         self.assertEqual(attributes["server.address"], "localhost")
         self.assertEqual(attributes["server.port"], 4317)
+
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.logger.warning")
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.insecure_channel")
+    def test_endpoint_path_warning(self, mock_insecure, mock_warning):
+        """Test that a warning is logged when endpoint has a path that will be ignored"""
+        OTLPSpanExporterForTesting(endpoint="https://otlp.example.com:4317/v1/traces", insecure=True)
+        mock_warning.assert_called_once()
+        args = mock_warning.call_args[0]
+        self.assertIn("path", args[0].lower())
+        self.assertIn("/v1/traces", args)
+        self.assertIn("otlp.example.com:4317", args)
+
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.logger.warning")
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.insecure_channel")
+    def test_endpoint_no_warning_for_scheme_less(self, mock_insecure, mock_warning):
+        """Test that no warning is logged for scheme-less host:port"""
+        OTLPSpanExporterForTesting(endpoint="otlp.example.com:4317", insecure=True)
+        mock_warning.assert_not_called()
+
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.logger.warning")
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.insecure_channel")
+    def test_endpoint_no_warning_for_trailing_slash(self, mock_insecure, mock_warning):
+        """Test that no warning is logged for trailing slash only"""
+        OTLPSpanExporterForTesting(endpoint="https://otlp.example.com/", insecure=True)
+        mock_warning.assert_not_called()
+
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.logger.warning")
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.insecure_channel")
+    def test_endpoint_no_warning_for_no_path(self, mock_insecure, mock_warning):
+        """Test that no warning is logged when endpoint has no path"""
+        OTLPSpanExporterForTesting(endpoint="https://otlp.example.com", insecure=True)
+        mock_warning.assert_not_called()

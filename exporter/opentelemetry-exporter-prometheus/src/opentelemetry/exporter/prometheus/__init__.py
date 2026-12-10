@@ -52,7 +52,7 @@ API
 """
 
 from collections import deque
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain
 from json import dumps
 from logging import getLogger
@@ -91,6 +91,7 @@ from opentelemetry.sdk.metrics import (
 from opentelemetry.sdk.metrics import Histogram as HistogramInstrument
 from opentelemetry.sdk.metrics.export import (
     AggregationTemporality,
+    CardinalityLimits,
     DataT,
     Gauge,
     Histogram,
@@ -100,17 +101,44 @@ from opentelemetry.sdk.metrics.export import (
     MetricsData,
     Sum,
 )
+from opentelemetry.sdk.metrics.view import Aggregation
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
 )
-from opentelemetry.util.types import Attributes, AttributeValue
+from opentelemetry.util.types import AnyValue, Attributes
 
 _logger = getLogger(__name__)
 
 _TARGET_INFO_NAME = "target"
 _TARGET_INFO_DESCRIPTION = "Target metadata"
+
+_DEFAULT_PORT = 9464
+
+
+def _port_from_env() -> int:
+    """Return ``OTEL_EXPORTER_PROMETHEUS_PORT`` as an int, defaulting to
+    ``_DEFAULT_PORT`` when the variable is unset, empty, or not an integer.
+
+    An invalid value is logged and ignored instead of raising, mirroring the
+    OTLP/Zipkin exporters so a malformed environment variable cannot take
+    auto-instrumentation startup down.
+    """
+    raw = environ.get(OTEL_EXPORTER_PROMETHEUS_PORT)
+    if raw is None or not raw.strip():
+        return _DEFAULT_PORT
+    try:
+        return int(raw)
+    except ValueError:
+        _logger.warning(
+            "Invalid value %r for %s, using default port %s",
+            raw,
+            OTEL_EXPORTER_PROMETHEUS_PORT,
+            _DEFAULT_PORT,
+        )
+        return _DEFAULT_PORT
+
 
 _OTEL_SCOPE_NAME_LABEL = "otel_scope_name"
 _OTEL_SCOPE_VERSION_LABEL = "otel_scope_version"
@@ -246,10 +274,20 @@ class PrometheusMetricReader(MetricReader):
         prefix: Prefix added to exported Prometheus metric names.
         scope_info_enabled: Whether to include instrumentation scope labels on
             exported metrics. Scope labels are exported by default.
+        preferred_aggregation: A mapping between instrument classes and
+            aggregation instances used to override the default aggregation of
+            the corresponding instrument classes. Classes not included in the
+            mapping retain their default aggregation. See
+            :class:`~opentelemetry.sdk.metrics.export.MetricReader` for details.
         resource_attribute_filter: Optional callback to select resource attributes
             that are copied as labels on exported metrics. The callback receives
             the original resource attribute key. Selected keys are sanitized to
             valid Prometheus label names.
+        cardinality_limits: A mapping between instrument classes and the
+            maximum number of metric points a metric stream of that class may
+            export per collection cycle. Classes not included in the mapping
+            use a limit of 2000. See
+            :class:`~opentelemetry.sdk.metrics.export.MetricReader` for details.
     """
 
     def __init__(
@@ -257,9 +295,11 @@ class PrometheusMetricReader(MetricReader):
         disable_target_info: bool = False,
         prefix: str = "",
         scope_info_enabled: bool = True,
+        preferred_aggregation: Mapping[type, Aggregation] | None = None,
         *,
         resource_attribute_filter: Callable[[str], bool] | None = None,
         registry: CollectorRegistry = REGISTRY,
+        cardinality_limits: CardinalityLimits | None = None,
     ) -> None:
         super().__init__(
             preferred_temporality={
@@ -270,6 +310,8 @@ class PrometheusMetricReader(MetricReader):
                 ObservableUpDownCounter: AggregationTemporality.CUMULATIVE,
                 ObservableGauge: AggregationTemporality.CUMULATIVE,
             },
+            preferred_aggregation=dict(preferred_aggregation) if preferred_aggregation is not None else None,
+            cardinality_limits=cardinality_limits,
             otel_component_type=OtelComponentTypeValues.PROMETHEUS_HTTP_TEXT_METRIC_EXPORTER,
         )
         self._collector = _CustomCollector(
@@ -341,10 +383,12 @@ class _CustomCollector:
                     for res in self._metrics_datas[0].resource_metrics:
                         attributes = {**attributes, **res.resource.attributes}
 
-                    self._target_info = self._create_info_metric(
-                        _TARGET_INFO_NAME, _TARGET_INFO_DESCRIPTION, attributes
-                    )
-                metric_family_id_metric_family[_TARGET_INFO_NAME] = self._target_info
+                    if attributes:
+                        self._target_info = self._create_info_metric(
+                            _TARGET_INFO_NAME, _TARGET_INFO_DESCRIPTION, attributes
+                        )
+                if self._target_info is not None:
+                    metric_family_id_metric_family[_TARGET_INFO_NAME] = self._target_info
 
         while self._metrics_datas:
             self._translate_to_prometheus(self._metrics_datas.popleft(), metric_family_id_metric_family)
@@ -372,8 +416,8 @@ class _CustomCollector:
     def _translate_metric(
         self,
         metric: Metric,
-        scope_attrs: dict[str, AttributeValue],
-        resource_attrs: dict[str, AttributeValue],
+        scope_attrs: dict[str, AnyValue],
+        resource_attrs: dict[str, AnyValue],
         metric_family_id_metric_family: dict[str, PrometheusMetric],
     ) -> None:
         metric_name = self._resolve_metric_name(metric.name)
@@ -420,10 +464,10 @@ class _CustomCollector:
         else:
             _logger.warning("Unsupported metric data. %s", type(metric.data))
 
-    def _build_scope_attrs(self, scope: InstrumentationScope) -> dict[str, AttributeValue]:
+    def _build_scope_attrs(self, scope: InstrumentationScope) -> dict[str, AnyValue]:
         if not self._scope_info_enabled:
             return {}
-        attrs: dict[str, AttributeValue] = {}
+        attrs: dict[str, AnyValue] = {}
         if scope.attributes:
             for key, value in scope.attributes.items():
                 attrs[_OTEL_SCOPE_ATTR_PREFIX + key] = value
@@ -432,7 +476,7 @@ class _CustomCollector:
         attrs[_OTEL_SCOPE_SCHEMA_URL_LABEL] = scope.schema_url or ""
         return attrs
 
-    def _build_resource_attrs(self, resource: Resource) -> dict[str, AttributeValue]:
+    def _build_resource_attrs(self, resource: Resource) -> dict[str, AnyValue]:
         if not self._resource_attribute_filter:
             return {}
         return {key: value for key, value in resource.attributes.items() if self._resource_attribute_filter(key)}
@@ -445,8 +489,8 @@ class _CustomCollector:
     def _collect_data_points(
         self,
         metric_data: DataT,
-        scope_attrs: dict[str, AttributeValue],
-        resource_attrs: dict[str, AttributeValue],
+        scope_attrs: dict[str, AnyValue],
+        resource_attrs: dict[str, AnyValue],
     ) -> tuple[list[str], list[list[str]], list[float | dict[str, Any]]]:
         keys: set[str] = set()
         rows: list[dict[str, str]] = []
@@ -482,7 +526,7 @@ class _CustomCollector:
         return label_keys, label_rows, values
 
     # pylint: disable=no-self-use
-    def _check_value(self, value: int | float | str | Sequence) -> str:
+    def _check_value(self, value: float | str | Sequence) -> str:
         """Check the label value and return is appropriate representation"""
         if not isinstance(value, str):
             return dumps(value, default=str)
@@ -510,6 +554,6 @@ class _AutoPrometheusMetricReader(PrometheusMetricReader):
         # Default values are specified in
         # https://github.com/open-telemetry/opentelemetry-specification/blob/v1.24.0/specification/configuration/sdk-environment-variables.md#prometheus-exporter
         start_http_server(
-            port=int(environ.get(OTEL_EXPORTER_PROMETHEUS_PORT, "9464")),
+            port=_port_from_env(),
             addr=environ.get(OTEL_EXPORTER_PROMETHEUS_HOST, "localhost"),
         )

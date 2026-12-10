@@ -13,27 +13,21 @@
 # add these directories to sys.path here. If the directory is relative to the
 # documentation root, use os.path.abspath to make it absolute, like shown here.
 
+# Docs-only: resolves the "AnyValue" forward reference wherever
+# get_type_hints() evaluates it. AnyValue is a recursive alias, so
+# modules that import it only under TYPE_CHECKING hit a NameError.
+# TODO: https://github.com/open-telemetry/opentelemetry-python/issues/5304
+# this can be removed by importing AnyValue at runtime in the
+# modules that annotate with it
+import builtins
 import os
 import sys
 from os import listdir
 from os.path import isdir, join
 
-# configure django to avoid the following exception:
-# django.core.exceptions.ImproperlyConfigured: Requested settings, but settings
-# are not configured. You must either define the environment variable
-# DJANGO_SETTINGS_MODULE or call settings.configure() before accessing settings.
-from django.conf import settings
+from opentelemetry.util.types import AnyValue
 
-settings.configure()
-
-# Provide AnyValue in opentelemetry.attributes module's namespace so the
-# "AnyValue" forward reference in opentelemetry.util.types._ExtendedAttributes
-# resolves when sphinx_autodoc_typehints calls typing.get_type_hints() on
-# BoundedAttributes (whose __globals__ is the attributes module). Docs-only.
-import opentelemetry.attributes  # noqa: E402
-from opentelemetry.util.types import AnyValue as _AnyValue  # noqa: E402
-
-opentelemetry.attributes.AnyValue = _AnyValue
+builtins.AnyValue = AnyValue
 
 
 source_dirs = [
@@ -150,10 +144,10 @@ nitpick_ignore = [
         "py:class",
         "opentelemetry.proto.collector.metrics.v1.metrics_service_pb2.ExportMetricsServiceRequest",
     ),
-    ("py:class", "opentelemetry.sdk._logs._internal.export.LogRecordExporter"),
+    ("py:class", "opentelemetry.sdk.logs._internal.export.LogRecordExporter"),
     (
         "py:class",
-        "opentelemetry.sdk._logs._internal.export.LogRecordExportResult",
+        "opentelemetry.sdk.logs._internal.export.LogRecordExportResult",
     ),
     (
         "py:class",
@@ -179,10 +173,6 @@ nitpick_ignore = [
         "py:class",
         "AnyValue",
     ),
-    (
-        "py:class",
-        "_ExtendedAttributes",
-    ),
     ("py:class", "Token"),
     # ``from os import PathLike`` renders as the bare name ``PathLike`` in the
     # file exporter type hints, which sphinx cannot resolve to os.PathLike.
@@ -192,6 +182,10 @@ nitpick_ignore = [
     (
         "py:class",
         "opentelemetry.exporter.http.transport._base.BaseHTTPTransport",
+    ),
+    (
+        "py:class",
+        "opentelemetry.util._compat.SignatureCompatABC",
     ),
 ]
 
@@ -261,11 +255,31 @@ extlinks = {
 
 
 def on_missing_reference(app, env, node, contnode):
-    # FIXME Remove when opentelemetry.metrics._Gauge is renamed to
-    # opentelemetry.metrics.Gauge
-    if node["reftarget"] == "opentelemetry.metrics.Gauge":
+    # FIXME Remove when the API and SDK expose Gauge without the _ prefix.
+    if node["reftarget"] in (
+        "opentelemetry.metrics.Gauge",
+        "opentelemetry.sdk.metrics._internal.instrument.Gauge",
+    ):
         return contnode
+
+
+_LOGS_SOURCE_MODULES = {
+    "opentelemetry.logs": "opentelemetry.logs._internal",
+    "opentelemetry.sdk.logs": "opentelemetry.sdk.logs._internal",
+    "opentelemetry.sdk.logs.export": "opentelemetry.sdk.logs._internal.export",
+}
+
+
+def on_viewcode_follow_imported(_app, module, attribute):
+    # The logs re-exports report their public modules in __module__.
+    # Let Sphinx resolve methods using their own metadata.
+    if not attribute or "." in attribute:
+        return None
+    if (module, attribute) == ("opentelemetry.sdk.logs.export", "InMemoryLogRecordExporter"):
+        return "opentelemetry.sdk.logs._internal.export.in_memory_log_exporter"
+    return _LOGS_SOURCE_MODULES.get(module)
 
 
 def setup(app):
     app.connect("missing-reference", on_missing_reference)
+    app.connect("viewcode-follow-imported", on_viewcode_follow_imported)
