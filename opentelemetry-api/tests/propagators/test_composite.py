@@ -6,6 +6,9 @@
 import unittest
 from unittest.mock import Mock
 
+from opentelemetry import baggage, trace
+from opentelemetry.baggage.propagation import W3CBaggagePropagator
+from opentelemetry.context import attach, detach
 from opentelemetry.context.context import Context
 from opentelemetry.propagators.composite import CompositePropagator
 
@@ -73,12 +76,17 @@ class TestCompositePropagator(unittest.TestCase):
         self.assertIsInstance(context, Context)
         self.assertEqual(context, {})
 
-    def test_propagators_and_no_context_are_passed_a_root_context(self):
-        propagator = CompositePropagator([self.mock_propagator_0])
+    def test_baggage_only_extract_preserves_current_context(self):
+        propagator = CompositePropagator([W3CBaggagePropagator()])
+        span = trace.NonRecordingSpan(trace.SpanContext(trace_id=1, span_id=1, is_remote=False))
+        active_context = trace.set_span_in_context(span, Context())
+        active_context = baggage.set_baggage("local", "value", context=active_context)
+        self.addCleanup(detach, attach(active_context))
 
-        context = propagator.extract(carrier={}, getter=get_as_list)
+        extracted = propagator.extract(carrier={})
 
-        self.assertEqual(context, {"mock-0": "context"})
+        self.assertIs(trace.get_current_span(extracted), span)
+        self.assertEqual(baggage.get_baggage("local", extracted), "value")
 
     def test_single_propagator(self):
         propagator = CompositePropagator([self.mock_propagator_0])
