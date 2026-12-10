@@ -42,7 +42,7 @@ jobs:
         id: create_pr
         env:
           NUMBER: ${{ github.event.inputs.number }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # not using secrets.GITHUB_TOKEN for pr create since pull requests from that token do not run workflows
           PR_TOKEN: ${{ steps.otelbot-token.outputs.token }}
         run: |
@@ -54,7 +54,7 @@ jobs:
           git cherry-pick $commit
           gh auth setup-git
           git push origin HEAD:$branch
-          pr_url=$(GH_TOKEN="${PR_TOKEN}" gh pr create --title "[$GITHUB_REF_NAME] $title" \
+          pr_url=$(GITHUB_TOKEN="${PR_TOKEN}" gh pr create --title "[$GITHUB_REF_NAME] $title" \
                                 --body "Clean cherry-pick of #$NUMBER to the \`$GITHUB_REF_NAME\` branch." \
                                 --head $branch \
                                 --base $GITHUB_REF_NAME)

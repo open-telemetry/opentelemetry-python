@@ -78,7 +78,7 @@ jobs:
       - name: Create pull request
         id: create_pr
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # not using secrets.GITHUB_TOKEN for pr create since pull requests from that token do not run workflows
           PR_TOKEN: ${{ steps.otelbot-token.outputs.token }}
         run: |
@@ -88,7 +88,7 @@ jobs:
           git commit -a -m "$message"
           gh auth setup-git
           git push origin HEAD:$branch
-          pr_url=$(GH_TOKEN="${PR_TOKEN}" gh pr create --title "[$GITHUB_REF_NAME] $message" \
+          pr_url=$(GITHUB_TOKEN="${PR_TOKEN}" gh pr create --title "[$GITHUB_REF_NAME] $message" \
                        --body "$message." \
                        --head $branch \
                        --base $GITHUB_REF_NAME)
@@ -113,7 +113,7 @@ jobs:
       - name: Backport patch release changelog to main
         id: backport_pr
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_TOKEN: ${{ steps.otelbot-token.outputs.token }}
         run: |
           release_branch="otelbot/prepare-release-${STABLE_VERSION}-${UNSTABLE_VERSION}"
@@ -129,7 +129,7 @@ jobs:
 
           gh auth setup-git
           git push origin HEAD:$branch
-          pr_url=$(GH_TOKEN="${PR_TOKEN}" gh pr create --title "$message" \
+          pr_url=$(GITHUB_TOKEN="${PR_TOKEN}" gh pr create --title "$message" \
                                 --body "$body" \
                                 --head $branch \
                                 --base main)
