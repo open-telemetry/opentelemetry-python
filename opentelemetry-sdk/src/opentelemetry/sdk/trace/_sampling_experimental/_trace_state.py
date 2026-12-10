@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -87,7 +88,7 @@ class OtelTraceState:
 
 
 def _parse_th(value: str, default: int) -> int:
-    if not value or len(value) > _MAX_VALUE_LENGTH:
+    if not re.fullmatch(rf"[0-9a-f]{{1,{_MAX_VALUE_LENGTH}}}", value):
         return default
 
     try:
@@ -102,7 +103,7 @@ def _parse_th(value: str, default: int) -> int:
 
 
 def _parse_rv(value: str, default: int) -> int:
-    if not value or len(value) != _MAX_VALUE_LENGTH:
+    if not re.fullmatch(rf"[0-9a-f]{{{_MAX_VALUE_LENGTH}}}", value):
         return default
 
     try:
