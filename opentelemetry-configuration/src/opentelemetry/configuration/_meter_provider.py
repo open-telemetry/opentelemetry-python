@@ -492,7 +492,12 @@ def _create_metric_producer(config: MetricProducerConfig) -> MetricProducer | No
         return None
     if config.additional_properties:
         name, plugin_config = next(iter(config.additional_properties.items()))
-        return load_entry_point("opentelemetry_metrics_producer", name)(**(plugin_config or {}))
+        producer = load_entry_point("opentelemetry_metrics_producer", name)(**(plugin_config or {}))
+        if not callable(getattr(producer, "produce", None)):
+            raise ConfigurationError(
+                f"Metric producer plugin '{name}' returned {producer!r}, which has no produce() method."
+            )
+        return producer
     raise ConfigurationError("No producer type specified in metric producer config.")
 
 
@@ -508,7 +513,11 @@ def _create_periodic_metric_reader(
     """Create a PeriodicExportingMetricReader from config.
 
     Passes explicit interval/timeout defaults to suppress env var reading.
+    Producers are created before the exporter so that a producer failure
+    does not leave an exporter behind.
     """
+    metric_producers = _create_metric_producers(config.producers)
+    cardinality_limits = _create_cardinality_limits(config.cardinality_limits)
     exporter = _create_push_metric_exporter(config.exporter)
     interval = config.interval if config.interval is not None else _DEFAULT_EXPORT_INTERVAL_MILLIS
     timeout = config.timeout if config.timeout is not None else _DEFAULT_EXPORT_TIMEOUT_MILLIS
@@ -518,8 +527,8 @@ def _create_periodic_metric_reader(
         exporter=exporter,
         export_interval_millis=float(interval),
         export_timeout_millis=export_timeout_millis,
-        cardinality_limits=_create_cardinality_limits(config.cardinality_limits),
-        metric_producers=_create_metric_producers(config.producers),
+        cardinality_limits=cardinality_limits,
+        metric_producers=metric_producers,
     )
 
 
@@ -693,18 +702,29 @@ def create_meter_provider(
     readers: list[MetricReader] = []
     views: list[View] = []
 
-    if config is not None:
-        for reader_config in config.readers:
-            readers.append(_create_metric_reader(reader_config))
-        if config.views:
-            for view_config in config.views:
-                views.append(_create_view(view_config))
+    try:
+        if config is not None:
+            for reader_config in config.readers:
+                readers.append(_create_metric_reader(reader_config))
+            if config.views:
+                for view_config in config.views:
+                    views.append(_create_view(view_config))
 
-    meter_configurator = (
-        _create_meter_configurator(config.meter_configurator_development)
-        if config is not None and config.meter_configurator_development is not None
-        else None
-    )
+        meter_configurator = (
+            _create_meter_configurator(config.meter_configurator_development)
+            if config is not None and config.meter_configurator_development is not None
+            else None
+        )
+    except BaseException:
+        # Readers created so far are not owned by any provider yet, shut them
+        # down so their exporters and background threads do not leak.
+        for reader in readers:
+            try:
+                reader.shutdown()
+            # pylint: disable-next=broad-exception-caught
+            except Exception:
+                _logger.exception("Failed to shut down metric reader after configuration error.")
+        raise
 
     return MeterProvider(
         resource=resource,

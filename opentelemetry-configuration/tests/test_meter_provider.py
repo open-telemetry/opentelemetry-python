@@ -1118,6 +1118,55 @@ class TestCreateMetricProducers(unittest.TestCase):
         with self.assertRaises(ConfigurationError):
             create_meter_provider(self._make_config([MetricProducerConfig()]))
 
+    def test_plugin_producer_invalid_result_raises_configuration_error(self):
+        for result in (None, object()):
+            with self.subTest(result=result):
+                with self._patch_entry_points(
+                    {("opentelemetry_metrics_producer", "my_producer"): MagicMock(return_value=result)}
+                ):
+                    with self.assertRaises(ConfigurationError) as ctx:
+                        # pylint: disable=unexpected-keyword-arg
+                        create_meter_provider(self._make_config([MetricProducerConfig(my_producer={})]))
+                self.assertIn("my_producer", str(ctx.exception))
+
+    def test_producer_failure_does_not_create_exporter(self):
+        exporter_class = MagicMock()
+        with self._patch_entry_points({("opentelemetry_metrics_exporter", "capture"): exporter_class}):
+            with self.assertRaises(ConfigurationError):
+                create_meter_provider(
+                    self._make_config(
+                        # pylint: disable=unexpected-keyword-arg
+                        [MetricProducerConfig(no_such_producer={})],
+                        exporter=PushMetricExporterConfig(capture={}),
+                    )
+                )
+        exporter_class.assert_not_called()
+
+    def test_reader_failure_shuts_down_earlier_readers(self):
+        exporter = _CapturingMetricExporter()
+        config = MeterProviderConfig(
+            readers=[
+                MetricReaderConfig(
+                    # pylint: disable=unexpected-keyword-arg
+                    periodic=PeriodicMetricReaderConfig(exporter=PushMetricExporterConfig(capture={}))
+                ),
+                MetricReaderConfig(
+                    periodic=PeriodicMetricReaderConfig(
+                        exporter=PushMetricExporterConfig(console=ConsoleMetricExporterConfig()),
+                        # pylint: disable=unexpected-keyword-arg
+                        producers=[MetricProducerConfig(no_such_producer={})],
+                    )
+                ),
+            ]
+        )
+        with (
+            self._patch_entry_points({("opentelemetry_metrics_exporter", "capture"): MagicMock(return_value=exporter)}),
+            patch.object(exporter, "shutdown") as exporter_shutdown,
+        ):
+            with self.assertRaises(ConfigurationError):
+                create_meter_provider(config)
+        exporter_shutdown.assert_called_once()
+
     def _export_once(self, producer_class):
         exporter = _CapturingMetricExporter()
         resource = Resource.create({"service.name": "producer-test"})
