@@ -183,7 +183,7 @@ class TestProxy(MetricsGlobalsTest, TestCase):
     def test_proxy_provider_forwards_meter_attributes(self):
         attributes = {"key": "value"}
         proxy_meter_provider = _ProxyMeterProvider()
-        proxy_meter = proxy_meter_provider.get_meter("before", attributes=attributes)
+        proxy_meter_provider.get_meter("before", attributes=attributes)
 
         mock_real_mp = Mock()
         proxy_meter_provider.on_set_meter_provider(mock_real_mp)
