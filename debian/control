@@ -1,4 +1,4 @@
-Source: python-opentelemetry-exporter-otlp-proto-common
+Source: python-opentelemetry
 Section: python
 Priority: optional
 Maintainer: Vítězslav Dvořák <info@vitexsoftware.cz>
@@ -7,12 +7,120 @@ Build-Depends:
  dh-python,
  pybuild-plugin-pyproject,
  python3-all,
+ python3-build,
  python3-hatchling,
+ python3-installer,
 Standards-Version: 4.7.0
-Homepage: https://github.com/open-telemetry/opentelemetry-python/tree/main/exporter/opentelemetry-exporter-otlp-proto-common
+Homepage: https://github.com/open-telemetry/opentelemetry-python
 Vcs-Git: https://github.com/Vitexus/opentelemetry-python.git
 Vcs-Browser: https://github.com/Vitexus/opentelemetry-python
 Rules-Requires-Root: no
+
+Package: python3-opentelemetry-api
+Architecture: all
+Multi-Arch: foreign
+Depends:
+ ${misc:Depends},
+ ${python3:Depends},
+ python3-typing-extensions (>= 4.5.0),
+Description: OpenTelemetry Python API
+ OpenTelemetry is a collection of tools, APIs, and SDKs used to instrument,
+ generate, collect, and export telemetry data (metrics, logs, and traces)
+ for analysis in order to understand software performance and behavior.
+ .
+ This package provides the OpenTelemetry API for Python, which defines the
+ interfaces for creating and managing telemetry data.
+ .
+ This package provides the Python 3 library.
+
+Package: python3-opentelemetry-proto
+Architecture: all
+Multi-Arch: foreign
+Depends:
+ ${misc:Depends},
+ ${python3:Depends},
+ python3-protobuf,
+Description: OpenTelemetry Python Proto definitions
+ OpenTelemetry is a collection of tools, APIs, and SDKs used to instrument,
+ generate, collect, and export telemetry data (metrics, logs, and traces).
+ .
+ This package provides the generated Protocol Buffer bindings for the
+ OTLP wire format, shared by the OTLP gRPC and HTTP exporters.
+ .
+ This package provides the Python 3 library.
+
+Package: python3-opentelemetry-semantic-conventions
+Architecture: all
+Multi-Arch: foreign
+Depends:
+ ${misc:Depends},
+ ${python3:Depends},
+ python3-opentelemetry-api (>= 1.47.0),
+ python3-typing-extensions (>= 4.5.0),
+Description: OpenTelemetry Semantic Conventions
+ OpenTelemetry is a collection of tools, APIs, and SDKs used to instrument,
+ generate, collect, and export telemetry data (metrics, logs, and traces).
+ .
+ This package provides the OpenTelemetry Semantic Conventions module,
+ which defines the standardized attribute names, values, and resource
+ conventions used across OpenTelemetry instrumentation for consistent
+ telemetry data.
+ .
+ This package provides the Python 3 library.
+
+Package: python3-opentelemetry-sdk
+Architecture: all
+Multi-Arch: foreign
+Depends:
+ ${misc:Depends},
+ ${python3:Depends},
+ python3-opentelemetry-api (>= 1.47.0),
+ python3-opentelemetry-semantic-conventions (>= 0.68b0),
+ python3-typing-extensions (>= 4.5.0),
+Description: OpenTelemetry Python SDK
+ OpenTelemetry is a collection of tools, APIs, and SDKs used to instrument,
+ generate, collect, and export telemetry data (metrics, logs, and traces).
+ .
+ This package provides the OpenTelemetry Python SDK, the reference
+ implementation of the OpenTelemetry API, including trace, metrics, and
+ logs providers along with exporters, samplers, and resource detection.
+ .
+ This package provides the Python 3 library.
+
+Package: python3-opentelemetry-exporter-http-transport
+Architecture: all
+Multi-Arch: foreign
+Depends:
+ ${misc:Depends},
+ ${python3:Depends},
+ python3-opentelemetry-api (>= 1.47.0),
+ python3-urllib3,
+Recommends:
+ python3-requests,
+Description: OpenTelemetry HTTP transport helpers
+ OpenTelemetry is a collection of tools, APIs, and SDKs used to instrument,
+ generate, collect, and export telemetry data (metrics, logs, and traces).
+ .
+ This package provides the pluggable HTTP transport layer shared by the
+ OpenTelemetry OTLP JSON exporters, with backends for urllib3 and requests.
+ .
+ This package provides the Python 3 library.
+
+Package: python3-opentelemetry-exporter-otlp-common
+Architecture: all
+Multi-Arch: foreign
+Depends:
+ ${misc:Depends},
+ ${python3:Depends},
+ python3-opentelemetry-sdk (>= 1.47.0),
+Description: OpenTelemetry OTLP shared exporter code
+ OpenTelemetry is a collection of tools, APIs, and SDKs used to instrument,
+ generate, collect, and export telemetry data (metrics, logs, and traces).
+ .
+ This package provides code shared by the OpenTelemetry OTLP exporters,
+ such as compression and retry helpers.
+ .
+ This package provides the Python 3 library.
 
 Package: python3-opentelemetry-exporter-otlp-proto-common
 Architecture: all
@@ -20,7 +128,7 @@ Multi-Arch: foreign
 Depends:
  ${misc:Depends},
  ${python3:Depends},
- python3-opentelemetry-proto,
+ python3-opentelemetry-proto (>= 1.47.0),
 Description: OpenTelemetry Protobuf encoding (common)
  OpenTelemetry is a collection of tools, APIs, and SDKs used to instrument,
  generate, collect, and export telemetry data (metrics, logs, and traces).
@@ -28,5 +136,54 @@ Description: OpenTelemetry Protobuf encoding (common)
  This package provides shared OTLP protobuf encoding helpers used by the
  OpenTelemetry OTLP exporters (gRPC and HTTP) to translate spans, metrics
  and log records into their OTLP protobuf wire representations.
+ .
+ This package provides the Python 3 library.
+
+Package: python3-opentelemetry-exporter-otlp-proto-grpc
+Architecture: all
+Multi-Arch: foreign
+Depends:
+ ${misc:Depends},
+ ${python3:Depends},
+ python3-googleapis-common-protos (>= 1.57),
+ python3-grpcio,
+ python3-opentelemetry-api (>= 1.47.0),
+ python3-opentelemetry-exporter-otlp-common (>= 0.68b0),
+ python3-opentelemetry-exporter-otlp-proto-common (>= 1.47.0),
+ python3-opentelemetry-proto (>= 1.47.0),
+ python3-opentelemetry-sdk (>= 1.47.0),
+ python3-typing-extensions (>= 4.6.0),
+Description: OpenTelemetry Collector Protobuf over gRPC Exporter
+ OpenTelemetry is a collection of tools, APIs, and SDKs used to instrument,
+ generate, collect, and export telemetry data (metrics, logs, and traces).
+ .
+ This package provides the OTLP gRPC exporter, which sends trace, metric,
+ and log telemetry to an OpenTelemetry Collector (or any OTLP-compatible
+ backend) over gRPC using Protocol Buffers.
+ .
+ This package provides the Python 3 library.
+
+Package: python3-opentelemetry-exporter-otlp-proto-http
+Architecture: all
+Multi-Arch: foreign
+Depends:
+ ${misc:Depends},
+ ${python3:Depends},
+ python3-googleapis-common-protos (>= 1.52),
+ python3-opentelemetry-api (>= 1.47.0),
+ python3-opentelemetry-exporter-http-transport (>= 0.68b0),
+ python3-opentelemetry-exporter-otlp-common (>= 0.68b0),
+ python3-opentelemetry-exporter-otlp-proto-common (>= 1.47.0),
+ python3-opentelemetry-proto (>= 1.47.0),
+ python3-opentelemetry-sdk (>= 1.47.0),
+ python3-requests (>= 2.7),
+ python3-typing-extensions (>= 4.5.0),
+Description: OpenTelemetry Collector Protobuf over HTTP Exporter
+ OpenTelemetry is a collection of tools, APIs, and SDKs used to instrument,
+ generate, collect, and export telemetry data (metrics, logs, and traces).
+ .
+ This package provides the OTLP HTTP exporter, which sends trace, metric,
+ and log telemetry to an OpenTelemetry Collector (or any OTLP-compatible
+ backend) over HTTP using Protocol Buffers.
  .
  This package provides the Python 3 library.

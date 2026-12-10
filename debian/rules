@@ -1,30 +1,79 @@
 #!/usr/bin/make -f
 
-export PYBUILD_NAME=opentelemetry-exporter-otlp-proto-common
-export PYBUILD_DIR=exporter/opentelemetry-exporter-otlp-proto-common
+# Single Debian source package for the whole open-telemetry/opentelemetry-python
+# monorepo. Every member package is a subdirectory with its own pyproject.toml,
+# so instead of one pybuild run per source package we run pybuild once per
+# member, keyed by --name, which makes pybuild install each member straight
+# into debian/python3-<name>/ (that is pybuild's behaviour when --name is set
+# and the destination is still debian/tmp).
+#
+# Format of each entry: <pybuild --name>:<source subdirectory>.
+PKGS = \
+	opentelemetry-api:opentelemetry-api \
+	opentelemetry-proto:opentelemetry-proto \
+	opentelemetry-semantic-conventions:opentelemetry-semantic-conventions \
+	opentelemetry-sdk:opentelemetry-sdk \
+	opentelemetry-exporter-http-transport:exporter/opentelemetry-exporter-http-transport \
+	opentelemetry-exporter-otlp-common:exporter/opentelemetry-exporter-otlp-common \
+	opentelemetry-exporter-otlp-proto-common:exporter/opentelemetry-exporter-otlp-proto-common \
+	opentelemetry-exporter-otlp-proto-grpc:exporter/opentelemetry-exporter-otlp-proto-grpc \
+	opentelemetry-exporter-otlp-proto-http:exporter/opentelemetry-exporter-otlp-proto-http
 
 %:
 	dh $@ --with python3 --buildsystem=pybuild
 
+# Prepare a member for a Debian build:
+#  * the git tree carries "...dev" pre-release versions, pin them to the
+#    release we are packaging by dropping the ".dev" suffix;
+#  * upstream pins sibling packages with pip-style exact (~=/==) versions
+#    that Debian dependency resolution cannot satisfy once the ".dev" suffix
+#    is gone, so relax them to floor (>=) constraints;
+#  * Debian's python3-hatching (1.27.0) validates classifiers against an
+#    older trove-classifiers list that does not know "Framework ::
+#    OpenTelemetry" or Python 3.13+, and raises a hard ValueError during the
+#    build backend's metadata step. Strip those classifiers; they carry no
+#    functional meaning for the Debian package.
 override_dh_auto_configure:
-	sed -i 's/__version__ = "1\.42\.0\.dev"/__version__ = "1.43.0"/' \
-	    exporter/opentelemetry-exporter-otlp-proto-common/src/opentelemetry/exporter/otlp/proto/common/version/__init__.py
-	sed -i 's/opentelemetry-proto == 1\.42\.0\.dev/opentelemetry-proto/' \
-	    exporter/opentelemetry-exporter-otlp-proto-common/pyproject.toml
-	# Debian's packaged python3-hatchling (1.27.0) validates classifiers
-	# against an older trove-classifiers list that does not yet know
-	# "Framework :: OpenTelemetry" or Python 3.13/3.14, and raises a hard
-	# ValueError during the build backend's metadata step. Strip these
-	# unrecognized classifiers; they carry no functional meaning for the
-	# Debian package.
-	sed -i '/"Framework :: OpenTelemetry",/d; /"Programming Language :: Python :: 3\.1[34]",/d' \
-	    exporter/opentelemetry-exporter-otlp-proto-common/pyproject.toml
-	dh_auto_configure
+	for spec in $(PKGS); do \
+		name=$${spec%%:*}; dir=$${spec#*:}; \
+		echo "I: preparing $$name ($$dir)"; \
+		find "$$dir/src" -path '*/version/__init__.py' -exec \
+		    sed -i 's/^\(__version__ = "\)\(.*\)\.dev"$$/\1\2"/' {} + ; \
+		sed -i \
+		    -e 's/ == \([0-9][^",]*\)\.dev/ >= \1/' \
+		    -e 's/ ~= \([0-9][^",]*\)\.dev/ >= \1/' \
+		    -e '/"Framework :: OpenTelemetry/d' \
+		    -e '/"Programming Language :: Python :: 3\.1[3-9]",/d' \
+		    "$$dir/pyproject.toml"; \
+		echo "I: pybuild configure $$name"; \
+		PYBUILD_NAME=$$name PYBUILD_DIR=$$dir \
+		    dh_auto_configure --buildsystem=pybuild || exit 1; \
+	done
+
+override_dh_auto_build:
+	for spec in $(PKGS); do \
+		name=$${spec%%:*}; dir=$${spec#*:}; \
+		echo "I: pybuild build $$name ($$dir)"; \
+		PYBUILD_NAME=$$name PYBUILD_DIR=$$dir \
+		    dh_auto_build --buildsystem=pybuild || exit 1; \
+	done
 
 override_dh_auto_test:
-	# Skip tests - test dependencies not packaged
+	# Test dependencies are not packaged, tests are skipped.
+
+override_dh_auto_install:
+	for spec in $(PKGS); do \
+		name=$${spec%%:*}; dir=$${spec#*:}; \
+		echo "I: pybuild install $$name ($$dir)"; \
+		PYBUILD_NAME=$$name PYBUILD_DIR=$$dir \
+		    dh_auto_install --buildsystem=pybuild || exit 1; \
+	done
 
 override_dh_auto_clean:
-	dh_auto_clean
-	git checkout exporter/opentelemetry-exporter-otlp-proto-common/src/opentelemetry/exporter/otlp/proto/common/version/__init__.py 2>/dev/null || true
-	git checkout exporter/opentelemetry-exporter-otlp-proto-common/pyproject.toml 2>/dev/null || true
+	for spec in $(PKGS); do \
+		dir=$${spec#*:}; \
+		git checkout -- "$$dir/pyproject.toml" 2>/dev/null || true; \
+		find "$$dir/src" -path '*/version/__init__.py' -print0 2>/dev/null | \
+		    xargs -0 -r git checkout -- 2>/dev/null || true; \
+	done
+	rm -rf .pybuild

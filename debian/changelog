@@ -1,5 +1,20 @@
-python-opentelemetry-exporter-otlp-proto-common (1.43.0-1) UNRELEASED; urgency=low
+python-opentelemetry (1.47.0-1) UNRELEASED; urgency=low
 
-  * Initial Debian packaging
+  * Single Debian source package for the whole opentelemetry-python
+    monorepo, building the API, Proto, Semantic Conventions and SDK
+    libraries together with the OTLP exporters in one build run.
+  * Packages built from this source:
+    - python3-opentelemetry-api
+    - python3-opentelemetry-proto
+    - python3-opentelemetry-semantic-conventions
+    - python3-opentelemetry-sdk
+    - python3-opentelemetry-exporter-http-transport
+    - python3-opentelemetry-exporter-otlp-common
+    - python3-opentelemetry-exporter-otlp-proto-common
+    - python3-opentelemetry-exporter-otlp-proto-grpc
+    - python3-opentelemetry-exporter-otlp-proto-http
+  * Replaces the former per-member debian-packaging branches
+    (python-opentelemetry-api, -proto, -semconv, -sdk, -otlp-grpc and the
+    OTLP proto common/http packages).
 
- -- Vítězslav Dvořák <info@vitexsoftware.cz>  Tue, 07 Jul 2026 23:54:32 +0200
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 10 Dec 2026 22:48:17 +0100

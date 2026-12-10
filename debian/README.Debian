@@ -1,0 +1,65 @@
+python-opentelemetry for Debian
+===============================
+
+This single Debian source package builds the whole
+open-telemetry/opentelemetry-python monorepo. Previously every member of the
+monorepo was packaged from its own branch / checkout
+(python-opentelemetry-api, -proto, -semconv, -sdk, -otlp-grpc, otlp-common,
+otlp-proto-http, ...). Those per-member debian/ directories have been merged
+into this one, so one `debuild -b` run produces all python3-opentelemetry*
+binary packages in lockstep.
+
+Packaged members
+----------------
+
+  python3-opentelemetry-api                          opentelemetry-api/
+  python3-opentelemetry-proto                        opentelemetry-proto/
+  python3-opentelemetry-semantic-conventions         opentelemetry-semantic-conventions/
+  python3-opentelemetry-sdk                          opentelemetry-sdk/
+  python3-opentelemetry-exporter-http-transport      exporter/opentelemetry-exporter-http-transport/
+  python3-opentelemetry-exporter-otlp-common         exporter/opentelemetry-exporter-otlp-common/
+  python3-opentelemetry-exporter-otlp-proto-common   exporter/opentelemetry-exporter-otlp-proto-common/
+  python3-opentelemetry-exporter-otlp-proto-grpc     exporter/opentelemetry-exporter-otlp-proto-grpc/
+  python3-opentelemetry-exporter-otlp-proto-http     exporter/opentelemetry-exporter-otlp-proto-http/
+
+Members of the monorepo that are not (yet) listed in debian/control and in the
+PKGS variable of debian/rules (opentelemetry-proto-json, opentelemetry-
+configuration, the OTLP JSON exporters, prometheus/zipkin exporters,
+propagators, shims) are intentionally out of scope: they are not part of the
+merged per-member packaging and some of them are still at a different
+development version in the upstream tree.
+
+How the build works
+-------------------
+
+pybuild builds one source directory at a time, so debian/rules loops over the
+PKGS list (<pybuild --name>:<member subdirectory>) and calls
+`dh_auto_{configure,build,install} --buildsystem=pybuild` once per member with
+PYBUILD_NAME/PYBUILD_DIR set. Because PYBUILD_NAME is set and the debhelper
+destination is debian/tmp, pybuild installs each member directly into
+debian/python3-<name>/, which is exactly the directory dh_python3 and
+dh_builddeb expect for that binary package. No .install files are needed.
+
+During configure each member is prepared in place in the git checkout:
+
+  * the "...dev" pre-release version in src/**/version/__init__.py is pinned
+    to the release version being packaged (".dev" is dropped);
+  * upstream's pip-style exact pins on sibling packages (==/~= x.y.z.dev) are
+    relaxed to floor (>=) constraints, because Debian dependency resolution
+    does not use pip version specifiers;
+  * "Framework :: OpenTelemetry" and "Programming Language :: Python ::
+    3.13+" classifiers are removed, since Debian's python3-hatchling (1.27.0)
+    validates them against an older trove-classifiers list and aborts the
+    build otherwise.
+
+`debian/rules clean` restores the modified files from git (`git checkout --`)
+so the checkout stays clean.
+
+Adding another monorepo member
+------------------------------
+
+1. Add a binary package stanza to debian/control (with explicit Depends, since
+   sibling opentelemetry-* distributions are listed there by hand).
+2. Add <pybuild-name>:<subdirectory> to the PKGS list in debian/rules.
+3. Rebuild. Nothing else is needed -- packaging into debian/python3-<name>/
+   happens automatically.

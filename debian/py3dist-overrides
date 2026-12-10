@@ -1,0 +1,22 @@
+# Map PyPI distribution names used in the wheels' Requires-Dist metadata to
+# the Debian packages providing them, so dh_python3 can fill in
+# ${python3:Depends}. All opentelemetry-* distributions built from this source
+# package are mapped too, which keeps dh_python3 from warning about unknown
+# distributions; version constraints derived from the metadata are merged with
+# the ones listed explicitly in debian/control.
+googleapis_common_protos python3-googleapis-common-protos
+grpcio python3-grpcio
+importlib_metadata python3-importlib-metadata
+jsonschema python3-jsonschema
+opentelemetry_api python3-opentelemetry-api
+opentelemetry_exporter_http_transport python3-opentelemetry-exporter-http-transport
+opentelemetry_exporter_otlp_common python3-opentelemetry-exporter-otlp-common
+opentelemetry_exporter_otlp_proto_common python3-opentelemetry-exporter-otlp-proto-common
+opentelemetry_proto python3-opentelemetry-proto
+opentelemetry_sdk python3-opentelemetry-sdk
+opentelemetry_semantic_conventions python3-opentelemetry-semantic-conventions
+prometheus_client python3-prometheus-client
+pyyaml python3-yaml
+requests python3-requests
+typing_extensions python3-typing-extensions
+urllib3 python3-urllib3

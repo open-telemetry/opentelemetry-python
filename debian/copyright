@@ -1,7 +1,7 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: opentelemetry-exporter-otlp-proto-common
+Upstream-Name: opentelemetry-python
 Upstream-Contact: OpenTelemetry Authors <cncf-opentelemetry-contributors@lists.cncf.io>
-Source: https://github.com/open-telemetry/opentelemetry-python/tree/main/exporter/opentelemetry-exporter-otlp-proto-common
+Source: https://github.com/open-telemetry/opentelemetry-python
 
 Files: *
 Copyright: The OpenTelemetry Authors
