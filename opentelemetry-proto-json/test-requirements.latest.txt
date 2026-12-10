@@ -21,7 +21,9 @@ pluggy==1.6.0
     #   -r opentelemetry-proto-json/test-requirements.in
     #   pytest
 pygments==2.20.0
-    # via pytest
+    # via
+    #   -r opentelemetry-proto-json/test-requirements.in
+    #   pytest
 pytest==9.0.3
     # via
     #   -c dev-requirements.txt
