@@ -1,0 +1,17 @@
+description: >
+  A log exporter fails to load after the tracer provider has been created.
+  Configuration fails, the tracer provider stays unset, and no spans are exported.
+until:
+  - exited: {}
+expect:
+  - output:
+      stream: stderr
+      pattern: Failed to auto initialize OpenTelemetry
+  - output:
+      stream: stderr
+      pattern: bogus_exporter
+  - output:
+      stream: stdout
+      pattern: "(?m)^tracer_provider=ProxyTracerProvider$"
+  - spans:
+      count: 0

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, TypeAlias
 
-from opentelemetry.configuration._common import _additional_properties
+from opentelemetry.configuration._common import _additional_properties, _exactly_one_property
 
 AlwaysOffSampler: TypeAlias = dict[str, Any] | None
 
@@ -363,6 +363,7 @@ class SeverityNumber(Enum):
     fatal4 = "fatal4"
 
 
+@_exactly_one_property
 @_additional_properties
 @dataclass
 class SpanExporter:
@@ -413,6 +414,7 @@ class ViewSelector:
     meter_schema_url: str | None = None
 
 
+@_exactly_one_property
 @dataclass
 class Aggregation:
     default: DefaultAggregation | None = None
@@ -508,6 +510,7 @@ class ExperimentalPrometheusMetricExporter:
     translation_strategy: ExperimentalPrometheusTranslationStrategy | None = None
 
 
+@_exactly_one_property
 @_additional_properties
 @dataclass
 class ExperimentalResourceDetector:
@@ -534,6 +537,7 @@ class ExperimentalTracerConfigurator:
     tracers: list[ExperimentalTracerMatcherAndConfig] | None = None
 
 
+@_exactly_one_property
 @_additional_properties
 @dataclass
 class IdGenerator:
@@ -541,6 +545,7 @@ class IdGenerator:
     additional_properties: dict[str, dict[str, Any] | None] = field(default_factory=dict, init=False)
 
 
+@_exactly_one_property
 @_additional_properties
 @dataclass
 class LogRecordExporter:
@@ -551,6 +556,7 @@ class LogRecordExporter:
     additional_properties: dict[str, dict[str, Any] | None] = field(default_factory=dict, init=False)
 
 
+@_exactly_one_property
 @_additional_properties
 @dataclass
 class MetricProducer:
@@ -558,6 +564,7 @@ class MetricProducer:
     additional_properties: dict[str, dict[str, Any] | None] = field(default_factory=dict, init=False)
 
 
+@_exactly_one_property
 @_additional_properties
 @dataclass
 class PullMetricExporter:
@@ -572,6 +579,7 @@ class PullMetricReader:
     cardinality_limits: CardinalityLimits | None = None
 
 
+@_exactly_one_property
 @_additional_properties
 @dataclass
 class PushMetricExporter:
@@ -592,6 +600,7 @@ class SimpleSpanProcessor:
     exporter: SpanExporter
 
 
+@_exactly_one_property
 @_additional_properties
 @dataclass
 class SpanProcessor:
@@ -600,6 +609,7 @@ class SpanProcessor:
     additional_properties: dict[str, dict[str, Any] | None] = field(default_factory=dict, init=False)
 
 
+@_exactly_one_property
 @_additional_properties
 @dataclass
 class TextMapPropagator:
@@ -668,6 +678,7 @@ class ExperimentalResourceDetection:
     detectors: list[ExperimentalResourceDetector] | None = None
 
 
+@_exactly_one_property
 @_additional_properties
 @dataclass
 class LogRecordProcessor:
@@ -714,6 +725,7 @@ class LoggerProvider:
     logger_configurator_development: ExperimentalLoggerConfigurator | None = None
 
 
+@_exactly_one_property
 @dataclass
 class MetricReader:
     periodic: PeriodicMetricReader | None = None
@@ -776,6 +788,7 @@ class ExperimentalComposableRuleBasedSamplerRule:
     parent: list[ExperimentalSpanParent] | None = None
 
 
+@_exactly_one_property
 @_additional_properties
 @dataclass
 class ExperimentalComposableSampler:
@@ -803,6 +816,7 @@ class ParentBasedSampler:
     local_parent_not_sampled: Sampler | None = None
 
 
+@_exactly_one_property
 @_additional_properties
 @dataclass
 class Sampler:

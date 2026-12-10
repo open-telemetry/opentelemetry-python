@@ -16,7 +16,6 @@ from unittest.mock import MagicMock, patch
 from opentelemetry import trace as trace_api
 from opentelemetry.configuration._conversion import _dict_to_dataclass
 from opentelemetry.configuration._tracer_provider import (
-    configure_tracer_provider,
     create_tracer_provider,
 )
 from opentelemetry.configuration.file._loader import ConfigurationError
@@ -106,7 +105,7 @@ from opentelemetry.configuration.models import (
     TracerProvider as TracerProviderConfig,
 )
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import SynchronousMultiSpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import (
     BatchSpanProcessor,
     ConsoleSpanExporter,
@@ -158,20 +157,6 @@ class TestCreateTracerProviderBasic(unittest.TestCase):
         with patch.dict(os.environ, {"OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT": "1"}):
             provider = create_tracer_provider(None)
         self.assertEqual(provider._span_limits.max_span_attributes, 128)
-
-    def test_configure_none_does_not_set_global(self):
-        original = __import__("opentelemetry.trace", fromlist=["get_tracer_provider"]).get_tracer_provider()
-        configure_tracer_provider(None)
-        after = __import__("opentelemetry.trace", fromlist=["get_tracer_provider"]).get_tracer_provider()
-        self.assertIs(original, after)
-
-    def test_configure_with_config_sets_global(self):
-        config = TracerProviderConfig(processors=[])
-        with patch("opentelemetry.configuration._tracer_provider.trace.set_tracer_provider") as mock_set:
-            configure_tracer_provider(config)
-            mock_set.assert_called_once()
-            arg = mock_set.call_args[0][0]
-            self.assertIsInstance(arg, TracerProvider)
 
     def test_processors_added_in_order(self):
         mock_proc_a = MagicMock()
@@ -261,9 +246,13 @@ class TestCreateSampler(unittest.TestCase):
         self.assertIs(sampler._local_parent_sampled, ALWAYS_ON)
         self.assertIs(sampler._local_parent_not_sampled, ALWAYS_OFF)
 
-    def test_no_sampler_raises_configuration_error(self):
-        with self.assertRaises(ConfigurationError):
-            self._make_provider(SamplerConfig())
+    def test_no_sampler_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            SamplerConfig()
+
+    def test_multiple_samplers_raise_value_error(self):
+        with self.assertRaises(ValueError):
+            SamplerConfig(always_on={}, always_off={})
 
     def test_null_valued_always_on_from_parsed_config(self):
         # Regression test for #5451: a leaf sampler written as ``always_on:``
@@ -668,6 +657,59 @@ class TestCreateSpanExporterAndProcessor(unittest.TestCase):  # pylint: disable=
             create_tracer_provider(config)
         self.assertIn("otlp-proto-http", str(ctx.exception))
 
+    @staticmethod
+    def _make_partial_failure_config():
+        return TracerProviderConfig(
+            processors=[
+                SpanProcessorConfig(batch=BatchSpanProcessorConfig(exporter=SpanExporterConfig(console={}))),
+                SpanProcessorConfig(
+                    batch=BatchSpanProcessorConfig(exporter=SpanExporterConfig(otlp_http=OtlpHttpExporterConfig()))
+                ),
+            ]
+        )
+
+    def test_failed_processor_shuts_down_created_processors(self):
+        with (
+            patch.dict(
+                sys.modules,
+                {
+                    "opentelemetry.exporter.otlp.proto.http.trace_exporter": None,
+                    "opentelemetry.exporter.otlp.proto.http": None,
+                },
+            ),
+            patch.object(
+                BatchSpanProcessor, "shutdown", autospec=True, side_effect=BatchSpanProcessor.shutdown
+            ) as mock_shutdown,
+            self.assertRaises(ConfigurationError),
+        ):
+            create_tracer_provider(self._make_partial_failure_config())
+        mock_shutdown.assert_called_once()
+
+    def test_failed_cleanup_does_not_mask_configuration_error(self):
+        shutdown = SynchronousMultiSpanProcessor.shutdown
+
+        def fail_after_shutdown(processor):
+            shutdown(processor)
+            raise RuntimeError("shutdown failed")
+
+        def create_provider(*args, **kwargs):
+            provider = TracerProvider(*args, **kwargs)
+            self.addCleanup(provider.shutdown)
+            return provider
+
+        with (
+            patch("opentelemetry.configuration._tracer_provider.TracerProvider", side_effect=create_provider),
+            patch(
+                "opentelemetry.configuration._tracer_provider._create_otlp_http_span_exporter",
+                side_effect=ConfigurationError("exporter failed"),
+            ),
+            patch.object(SynchronousMultiSpanProcessor, "shutdown", autospec=True, side_effect=fail_after_shutdown),
+            self.assertLogs("opentelemetry.configuration._common", level="ERROR") as logs,
+            self.assertRaisesRegex(ConfigurationError, "exporter failed"),
+        ):
+            create_tracer_provider(self._make_partial_failure_config())
+        self.assertIn("Failed to shut down TracerProvider", logs.output[0])
+
     def test_otlp_http_created_with_endpoint(self):
         mock_exporter_cls = MagicMock()
         mock_compression_cls = MagicMock()
@@ -692,7 +734,8 @@ class TestCreateSpanExporterAndProcessor(unittest.TestCase):  # pylint: disable=
                     )
                 )
             )
-            create_tracer_provider(config)
+            meter_provider = MagicMock()
+            create_tracer_provider(config, meter_provider=meter_provider)
 
         mock_exporter_cls.assert_called_once_with(
             endpoint="http://localhost:4318",
@@ -702,6 +745,7 @@ class TestCreateSpanExporterAndProcessor(unittest.TestCase):  # pylint: disable=
             headers=None,
             timeout=10.0,
             compression=mock_compression_cls.NoCompression,
+            meter_provider=meter_provider,
             max_request_size=None,
         )
 
@@ -971,14 +1015,12 @@ class TestCreateSpanExporterAndProcessor(unittest.TestCase):  # pylint: disable=
         self.assertIn("otlp-proto-grpc", str(ctx.exception))
 
     def test_no_processor_type_raises(self):
-        config = TracerProviderConfig(processors=[SpanProcessorConfig()])
-        with self.assertRaises(ConfigurationError):
-            create_tracer_provider(config)
+        with self.assertRaises(ValueError):
+            SpanProcessorConfig()
 
     def test_no_exporter_type_raises(self):
-        config = self._make_batch_config(SpanExporterConfig())
-        with self.assertRaises(ConfigurationError):
-            create_tracer_provider(config)
+        with self.assertRaises(ValueError):
+            SpanExporterConfig()
 
     def test_plugin_span_exporter_loaded_via_entry_point(self):
         mock_exporter = MagicMock()
@@ -1252,6 +1294,7 @@ class TestSpanExporterAndProcessorSchemaDefaults(unittest.TestCase):
             headers=None,
             timeout=10.0,
             compression=mock_compression_cls.NoCompression,
+            meter_provider=None,
             max_request_size=None,
         )
 
@@ -1277,6 +1320,7 @@ class TestSpanExporterAndProcessorSchemaDefaults(unittest.TestCase):
             headers=None,
             timeout=10.0,
             compression=mock_grpc_module.Compression.NoCompression,
+            meter_provider=None,
         )
 
 
@@ -1382,10 +1426,10 @@ class TestCreateIdGenerator(unittest.TestCase):
             # pylint: disable=unexpected-keyword-arg
             self._make_provider(IdGeneratorConfig(no_such_generator={}))
 
-    def test_empty_id_generator_raises_configuration_error(self):
-        """Empty IdGenerator config (no type specified) raises ConfigurationError."""
-        with self.assertRaises(ConfigurationError):
-            self._make_provider(IdGeneratorConfig())
+    def test_empty_id_generator_raises_value_error(self):
+        """Empty IdGenerator config (no type specified) raises ValueError."""
+        with self.assertRaises(ValueError):
+            IdGeneratorConfig()
 
 
 # Configurator tests access the SDK TracerProvider private
