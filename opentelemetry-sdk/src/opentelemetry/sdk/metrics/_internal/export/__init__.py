@@ -70,6 +70,7 @@ from opentelemetry.util._once import Once
 from ._metric_reader_metrics import (
     MetricReaderMetricsT,
     NoOpMetricReaderMetrics,
+    auto_component_id,
     create_metric_reader_metrics,
 )
 
@@ -280,6 +281,7 @@ class MetricReader(ABC):
     .. automethod:: _receive_metrics
     """
 
+    @auto_component_id
     def __init__(
         self,
         preferred_temporality: dict[type, AggregationTemporality] | None = None,
@@ -384,7 +386,7 @@ class MetricReader(ABC):
 
         self._otel_component_type = otel_component_type.value if otel_component_type else type(self).__qualname__
         self._metrics: MetricReaderMetricsT = NoOpMetricReaderMetrics()
-        self._otel_component_id: int | None = None
+        self._otel_component_id: int = 0
 
     @final
     def collect(self, timeout_millis: float = 10_000) -> None:
@@ -446,8 +448,6 @@ class MetricReader(ABC):
             parse_boolean_environment_variable(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
             component_id=self._otel_component_id,
         )
-        if self._otel_component_id is None:
-            self._otel_component_id = self._metrics.component_id
 
     def force_flush(self, timeout_millis: float = 10_000) -> bool:
         self.collect(timeout_millis=timeout_millis)

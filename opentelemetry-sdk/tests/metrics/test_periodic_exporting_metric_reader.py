@@ -423,7 +423,11 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
 
         pmr1 = PeriodicExportingMetricReader(FakeMetricsExporter(), export_interval_millis=100000)
         self.addCleanup(pmr1.shutdown)
-        self.assertIsNone(pmr1._otel_component_id)
+        self.assertEqual(pmr1._otel_component_id, initial_count)
+        self.assertEqual(
+            _component_counter["periodic_metric_reader"],
+            initial_count + 1,
+        )
 
         mp1 = MeterProvider(metric_readers=[pmr1])
         self.addCleanup(mp1.shutdown)

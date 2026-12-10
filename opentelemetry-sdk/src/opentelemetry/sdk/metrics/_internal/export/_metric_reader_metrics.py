@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections import Counter
-from typing import Protocol
+from collections.abc import Callable
+from functools import wraps
+from typing import Concatenate, ParamSpec, Protocol, TypeVar
 
 from opentelemetry.metrics import MeterProvider, NoOpMeterProvider
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
@@ -13,21 +15,42 @@ from opentelemetry.semconv._incubating.metrics.otel_metrics import (
     create_otel_sdk_metric_reader_collection_duration,
 )
 
-_component_counter = Counter()
+_component_counter: Counter[str] = Counter()
+
+_P = ParamSpec("_P")
+
+
+class _ComponentWithID(Protocol):
+    _otel_component_type: str
+    _otel_component_id: int
+
+
+_T = TypeVar("_T", bound=_ComponentWithID)
+
+
+def auto_component_id(
+    init: Callable[Concatenate[_T, _P], None],
+) -> Callable[Concatenate[_T, _P], None]:
+    """Decorator for MetricReader.__init__ that allocates an auto-incrementing
+    component ID once per reader type."""
+
+    @wraps(init)
+    def wrapper(self: _T, *args: _P.args, **kwargs: _P.kwargs) -> None:
+        init(self, *args, **kwargs)
+        # pylint: disable=protected-access
+        component_type = self._otel_component_type
+        component_id = _component_counter[component_type]
+        _component_counter[component_type] = component_id + 1
+        self._otel_component_id = component_id
+
+    return wrapper
 
 
 class MetricReaderMetricsT(Protocol):
-    @property
-    def component_id(self) -> int | None: ...
-
     def record_collection(self, duration: float) -> None: ...
 
 
 class NoOpMetricReaderMetrics:
-    @property
-    def component_id(self) -> int | None:
-        return None
-
     def record_collection(self, duration: float) -> None:
         pass
 
@@ -37,27 +60,16 @@ class MetricReaderMetrics:
         self,
         component_type: str,
         meter_provider: MeterProvider,
-        component_id: int | None = None,
+        component_id: int,
     ) -> None:
         meter = meter_provider.get_meter("opentelemetry-sdk")
 
-        if component_id is None:
-            count = _component_counter[component_type]
-            _component_counter[component_type] = count + 1
-        else:
-            count = component_id
-
-        self._component_id = count
         self._standard_attrs = {
             OTEL_COMPONENT_TYPE: component_type,
-            OTEL_COMPONENT_NAME: f"{component_type}/{count}",
+            OTEL_COMPONENT_NAME: f"{component_type}/{component_id}",
         }
 
         self._collection_duration = create_otel_sdk_metric_reader_collection_duration(meter)
-
-    @property
-    def component_id(self) -> int | None:
-        return self._component_id
 
     def record_collection(self, duration: float) -> None:
         self._collection_duration.record(duration, self._standard_attrs)
@@ -67,7 +79,7 @@ def create_metric_reader_metrics(
     component_type: str,
     meter_provider: MeterProvider,
     enabled: bool,
-    component_id: int | None = None,
+    component_id: int,
 ) -> MetricReaderMetricsT:
     if not enabled or isinstance(meter_provider, NoOpMeterProvider):
         return NoOpMetricReaderMetrics()

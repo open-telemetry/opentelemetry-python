@@ -182,15 +182,17 @@ class TestInMemoryMetricReader(TestCase):
         self.addCleanup(meter_provider.shutdown)
         self.addCleanup(reader.shutdown)
 
-        # Before registration, reader metrics is a no-op and component ID is not allocated
+        # Before registration, reader metrics is a no-op and component ID is allocated once
         self.assertIsInstance(reader._metrics, NoOpMetricReaderMetrics)
-        self.assertIsNone(reader._otel_component_id)
+        self.assertEqual(reader._otel_component_id, initial_count)
+        self.assertEqual(_component_counter["InMemoryMetricReader"], initial_count + 1)
 
         meter_provider.add_metric_reader(reader)
 
-        # After registration via add_metric_reader, reader metrics is wired and component ID is allocated once
+        # After registration via add_metric_reader, reader metrics is wired and component ID is reused
         self.assertIsInstance(reader._metrics, MetricReaderMetrics)
         self.assertEqual(reader._otel_component_id, initial_count)
+        self.assertEqual(_component_counter["InMemoryMetricReader"], initial_count + 1)
         self.assertEqual(
             reader._metrics._standard_attrs["otel.component.name"],
             f"InMemoryMetricReader/{initial_count}",
