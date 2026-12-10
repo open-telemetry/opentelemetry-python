@@ -5,6 +5,9 @@ on:
 permissions:
   contents: read
 
+env:
+  UV_LOCKED: "1"
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,8 +33,8 @@ jobs:
       - name: Determine release versions
         id: versions
         run: |
-          stable_version=$(uv run --frozen --only-dev ./scripts/eachdist.py version --mode stable)
-          unstable_version=$(uv run --frozen --only-dev ./scripts/eachdist.py version --mode prerelease)
+          stable_version=$(uv run --only-group toml ./scripts/eachdist.py version --mode stable)
+          unstable_version=$(uv run --only-group toml ./scripts/eachdist.py version --mode prerelease)
 
           if [[ $stable_version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
             stable_major="${BASH_REMATCH[1]}"
@@ -119,12 +122,12 @@ jobs:
           name: dist
           path: dist/
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
-
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.10'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       # The step below publishes to testpypi in order to catch any issues
       # with the package configuration that would cause a failure to upload
@@ -137,14 +140,14 @@ jobs:
           TWINE_USERNAME: '__token__'
           TWINE_PASSWORD: ${{ secrets.test_pypi_token }}
         run: |
-          uv run --frozen --only-dev twine upload --repository testpypi --skip-existing --verbose dist/*
+          uv run --only-group twine twine upload --repository testpypi --skip-existing --verbose dist/*
 
       - name: Publish to PyPI
         env:
           TWINE_USERNAME: '__token__'
           TWINE_PASSWORD: ${{ secrets.pypi_password }}
         run: |
-          uv run --frozen --only-dev twine upload --skip-existing --verbose dist/*
+          uv run --only-group twine twine upload --skip-existing --verbose dist/*
 
       - name: Generate release notes
         run: |

@@ -21,15 +21,16 @@ DISTDIR=dist
   mkdir -p "$DISTDIR"
   rm -rf "${DISTDIR:?}/"*
 
-  for d in opentelemetry-api/ opentelemetry-configuration/ opentelemetry-sdk/ opentelemetry-proto/ opentelemetry-proto-json/ opentelemetry-semantic-conventions/ exporter/*/ shim/*/ propagator/*/ tests/opentelemetry-test-utils/; do
-    (
-      echo "building $d"
-      cd "$d"
-      # Some ext directories (such as docker tests) are not intended to be
-      # packaged. Verify the intent by looking for a pyproject.toml.
-      if [ -f pyproject.toml ]; then
-        uv run --frozen --only-dev uv build --no-build-isolation --out-dir "$BASEDIR/$DISTDIR/"
-      fi
-    )
-  done
+ for d in opentelemetry-api/ opentelemetry-configuration/ opentelemetry-sdk/ opentelemetry-proto/ opentelemetry-proto-json/ opentelemetry-semantic-conventions/ exporter/*/ shim/*/ propagator/*/ tests/opentelemetry-test-utils/; do
+   (
+     echo "building $d"
+     cd "$d"
+     # Some ext directories (such as docker tests) are not intended to be
+     # packaged. Verify the intent by looking for a pyproject.toml.
+     if [ -f pyproject.toml ]; then
+       uv run --locked --only-group build --project "$BASEDIR" \
+         uv build --no-build-isolation --out-dir "$BASEDIR/$DISTDIR/"
+     fi
+   )
+ done
 )
