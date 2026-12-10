@@ -116,7 +116,7 @@ def _encode_span(sdk_span: ReadableSpan) -> PB2SPan:
         dropped_events_count=sdk_span.dropped_events,
         dropped_links_count=sdk_span.dropped_links,
         flags=_span_flags(sdk_span.parent),
-        type=sdk_span._type,  # pylint: disable=protected-access
+        type=getattr(sdk_span, "_type", ""),
     )
 
 
