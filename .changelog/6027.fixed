@@ -1,0 +1,1 @@
+`opentelemetry-configuration`: apply the schema's `INFO` default to the internal `opentelemetry` logger when `log_level` is omitted
