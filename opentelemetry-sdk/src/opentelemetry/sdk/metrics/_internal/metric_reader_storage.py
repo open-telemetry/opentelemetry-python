@@ -1,9 +1,12 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+from collections import defaultdict
+from collections.abc import Sequence
 from logging import getLogger
 from threading import RLock
 from time import time_ns
+from typing import cast
 
 from opentelemetry.metrics import (
     Asynchronous,
@@ -33,10 +36,13 @@ from opentelemetry.sdk.metrics._internal.instrument import (
 from opentelemetry.sdk.metrics._internal.measurement import Measurement
 from opentelemetry.sdk.metrics._internal.point import (
     ExponentialHistogram,
+    ExponentialHistogramDataPoint,
     Gauge,
     Histogram,
+    HistogramDataPoint,
     Metric,
     MetricsData,
+    NumberDataPoint,
     ResourceMetrics,
     ScopeMetrics,
     Sum,
@@ -146,7 +152,7 @@ class MetricReaderStorage:
             # A newly registered instrument must not be newer than the end of
             # the collection interval that includes its measurements.
             collection_start_nanos = time_ns()
-            instrumentation_scope_scope_metrics: dict[InstrumentationScope, ScopeMetrics] = {}
+            metrics_by_scope: defaultdict[InstrumentationScope, list[Metric]] = defaultdict(list)
 
             instrument_matches_snapshot = list(self._instrument_view_instrument_matches.items())
 
@@ -171,7 +177,7 @@ class MetricReaderStorage:
                     ):
                         data = Sum(
                             aggregation_temporality=aggregation_temporality,
-                            data_points=data_points,
+                            data_points=cast(Sequence[NumberDataPoint], data_points),
                             is_monotonic=isinstance(instrument, (Counter, ObservableCounter)),
                         )
                     elif isinstance(
@@ -179,14 +185,14 @@ class MetricReaderStorage:
                         view_instrument_match._aggregation,
                         _LastValueAggregation,
                     ):
-                        data = Gauge(data_points=data_points)
+                        data = Gauge(data_points=cast(Sequence[NumberDataPoint], data_points))
                     elif isinstance(
                         # pylint: disable=protected-access
                         view_instrument_match._aggregation,
                         _ExplicitBucketHistogramAggregation,
                     ):
                         data = Histogram(
-                            data_points=data_points,
+                            data_points=cast(Sequence[HistogramDataPoint], data_points),
                             aggregation_temporality=aggregation_temporality,
                         )
                     elif isinstance(
@@ -202,14 +208,18 @@ class MetricReaderStorage:
                         _ExponentialBucketHistogramAggregation,
                     ):
                         data = ExponentialHistogram(
-                            data_points=data_points,
+                            data_points=cast(Sequence[ExponentialHistogramDataPoint], data_points),
                             aggregation_temporality=aggregation_temporality,
+                        )
+                    else:
+                        raise RuntimeError(
+                            # pylint: disable=protected-access
+                            f"Unsupported aggregation type {type(view_instrument_match._aggregation).__name__}"
                         )
 
                     metrics.append(
                         Metric(
                             # pylint: disable=protected-access
-                            # pylint: disable=possibly-used-before-assignment
                             name=view_instrument_match._name,
                             description=view_instrument_match._description,
                             unit=view_instrument_match._instrument.unit,
@@ -218,23 +228,18 @@ class MetricReaderStorage:
                     )
 
                 if metrics:
-                    if instrument.instrumentation_scope not in (instrumentation_scope_scope_metrics):
-                        instrumentation_scope_scope_metrics[instrument.instrumentation_scope] = ScopeMetrics(
-                            scope=instrument.instrumentation_scope,
-                            metrics=metrics,
-                            schema_url=instrument.instrumentation_scope.schema_url,
-                        )
-                    else:
-                        instrumentation_scope_scope_metrics[instrument.instrumentation_scope].metrics.extend(metrics)
+                    metrics_by_scope[instrument.instrumentation_scope].extend(metrics)
 
             self._previous_collection_start_nanos = collection_start_nanos
-
-            if instrumentation_scope_scope_metrics:
+            if metrics_by_scope:
                 return MetricsData(
                     resource_metrics=[
                         ResourceMetrics(
                             resource=self._sdk_config.resource,
-                            scope_metrics=list(instrumentation_scope_scope_metrics.values()),
+                            scope_metrics=[
+                                ScopeMetrics(scope=scope, metrics=metrics, schema_url=scope.schema_url or "")
+                                for scope, metrics in metrics_by_scope.items()
+                            ],
                             schema_url=self._sdk_config.resource.schema_url,
                         )
                     ]
