@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: ignore a negative `OTEL_METRIC_EXPORT_INTERVAL` with a warning and use the default, as the spec requires for durations, instead of raising `ValueError`

@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from opentelemetry.sdk.environment_variables import (
+    OTEL_METRIC_EXPORT_INTERVAL,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
 )
 from opentelemetry.sdk.metrics import (
@@ -150,6 +151,14 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
         self.assertEqual(pmr._export_timeout_millis, 30000)
         with self.assertLogs(level=WARNING):
             pmr.shutdown()
+
+    @patch.dict("os.environ", {OTEL_METRIC_EXPORT_INTERVAL: "-1000"})
+    def test_negative_interval_from_env_uses_default(self):
+        with self.assertLogs(level=WARNING) as logs:
+            pmr = PeriodicExportingMetricReader(FakeMetricsExporter())
+        self.assertEqual(pmr._export_interval_millis, 60000)
+        self.assertIn(OTEL_METRIC_EXPORT_INTERVAL, logs.output[0])
+        pmr.shutdown()
 
     def _create_periodic_reader(
         self,

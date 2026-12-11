@@ -549,6 +549,15 @@ class PeriodicExportingMetricReader(MetricReader):
             except ValueError:
                 _logger.warning("Found invalid value for export interval, using default")
                 export_interval_millis = 60000
+            # A negative duration from the environment is ignored with a
+            # warning, as the configuration spec requires for durations.
+            if export_interval_millis < 0:
+                _logger.warning(
+                    "Found negative value %s for %s, using default",
+                    export_interval_millis,
+                    OTEL_METRIC_EXPORT_INTERVAL,
+                )
+                export_interval_millis = 60000
         if export_timeout_millis is None:
             try:
                 export_timeout_millis = float(environ.get(OTEL_METRIC_EXPORT_TIMEOUT, 30000))
