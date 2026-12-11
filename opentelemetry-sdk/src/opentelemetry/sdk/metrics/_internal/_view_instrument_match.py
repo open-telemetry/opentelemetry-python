@@ -76,13 +76,17 @@ _OVERFLOW_ATTRIBUTES: dict[str, AnyValue] = {"otel.metric.overflow": True}
 _OVERFLOW_KEY = _hash_attributes(_OVERFLOW_ATTRIBUTES)
 
 
-def _is_view_stream_disabled(view: View, instrument: _Instrument) -> bool:
-    # pylint: disable=protected-access
-    if view._enabled is False:
+def _is_stream_disabled(enabled: bool | None, instrument: _Instrument) -> bool:
+    if enabled is False:
         return True
     advisory = getattr(instrument, "_advisory", None)
     opt_in = isinstance(advisory, _InstrumentAdvisory) and advisory.opt_in
-    return opt_in and view._enabled is not True
+    return opt_in and enabled is not True
+
+
+def _is_view_stream_disabled(view: View, instrument: _Instrument) -> bool:
+    # pylint: disable=protected-access
+    return _is_stream_disabled(view._enabled, instrument)
 
 
 class _ViewInstrumentMatch:
