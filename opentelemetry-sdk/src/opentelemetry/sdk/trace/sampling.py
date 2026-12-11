@@ -19,7 +19,7 @@ A `TraceIdRatioBased` sampler makes a random sampling result based on the sampli
 
 If the span being sampled has a parent, `ParentBased` will respect the parent delegate sampler. Otherwise, it returns the sampling result from the given root sampler.
 
-Currently, sampling results are always made during the creation of the span. However, this might not always be the case in the future (see `OTEP #115 <https://github.com/open-telemetry/oteps/pull/115>`_).
+Currently, sampling results are always made during the creation of the span. However, this might not always be the case in the future (see the Sampling section of the SDK specification: <https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/trace/sdk.md#sampling>).
 
 Custom samplers can be created by subclassing `Sampler` and implementing `Sampler.should_sample` as well as `Sampler.get_description`.
 
