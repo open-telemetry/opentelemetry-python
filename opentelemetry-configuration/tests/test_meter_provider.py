@@ -113,6 +113,7 @@ from opentelemetry.sdk.metrics._internal.instrument import (
 from opentelemetry.sdk.metrics.export import (
     AggregationTemporality,
     ConsoleMetricExporter,
+    InMemoryMetricReader,
     PeriodicExportingMetricReader,
 )
 from opentelemetry.sdk.metrics.view import (
@@ -1255,6 +1256,54 @@ class TestCreateViews(unittest.TestCase):
     def test_selector_meter_name(self):
         view = self._get_view(self._make_view_config({"meter_name": "my.meter"}))
         self.assertEqual(view._meter_name, "my.meter")
+
+    def test_empty_selector_matches_all_instruments(self):
+        config = MeterProviderConfig(
+            readers=[],
+            views=[ViewConfig(selector=ViewSelector(), stream=ViewStream())],
+        )
+        view = self._get_view(config)
+        self.assertEqual(view._instrument_name, "*")
+
+    def test_empty_selector_view_applies_to_all_instruments(self):
+        for selector, dropped in [
+            (ViewSelector(), {"requests", "active", "latency", "temperature"}),
+            (ViewSelector(instrument_name="requests"), {"requests"}),
+        ]:
+            with self.subTest(selector=selector):
+                config = MeterProviderConfig(
+                    readers=[],
+                    views=[
+                        ViewConfig(
+                            selector=selector,
+                            stream=ViewStream(aggregation=AggregationConfig(drop={})),
+                        )
+                    ],
+                )
+                reader = InMemoryMetricReader()
+                provider = MeterProvider(
+                    metric_readers=[reader],
+                    views=create_meter_provider(config)._sdk_config.views,
+                )
+                meter_a = provider.get_meter("meter.a", version="1.0")
+                meter_b = provider.get_meter("meter.b")
+                meter_a.create_counter("requests").add(1)
+                meter_a.create_up_down_counter("active").add(1)
+                meter_b.create_histogram("latency").record(1)
+                meter_b.create_gauge("temperature").set(1)
+
+                metrics_data = reader.get_metrics_data()
+                exported = {
+                    metric.name
+                    for resource_metrics in (metrics_data.resource_metrics if metrics_data else [])
+                    for scope_metrics in resource_metrics.scope_metrics
+                    for metric in scope_metrics.metrics
+                }
+                self.assertEqual(
+                    exported,
+                    {"requests", "active", "latency", "temperature"} - dropped,
+                )
+                provider.shutdown()
 
     def test_stream_name(self):
         view = self._get_view(
