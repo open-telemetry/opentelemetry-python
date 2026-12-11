@@ -1014,14 +1014,21 @@ class TestCreateLogRecordProcessorPlugin(unittest.TestCase):
 
     def test_plugin_processor_from_parsed_dict(self):
         mock_processor = MagicMock(spec=LogRecordProcessor)
-        mock_class = MagicMock(return_value=mock_processor)
+        constructors = MagicMock()
+        constructors.provider.side_effect = LoggerProvider
+        constructors.processor.return_value = mock_processor
         config = _dict_to_dataclass(
             {"processors": [{"my_processor": {"x": 1}}]},
             LoggerProviderConfig,
         )
-        with self._patch_entry_points(mock_class):
+        with (
+            patch("opentelemetry.configuration._logger_provider.LoggerProvider", constructors.provider),
+            self._patch_entry_points(constructors.processor),
+        ):
             provider = create_logger_provider(config)
-        mock_class.assert_called_once_with(x=1)
+        self.addCleanup(provider.shutdown)
+        self.assertEqual([name for name, _, _ in constructors.mock_calls], ["provider", "processor"])
+        constructors.processor.assert_called_once_with(x=1)
         self.assertEqual(self._processors(provider), (mock_processor,))
 
     def test_event_to_span_event_bridge_is_unsupported(self):
@@ -1092,13 +1099,25 @@ class TestCreateLogRecordProcessorPlugin(unittest.TestCase):
         self.assertIn("my_processor", str(ctx.exception))
         self.assertIn("ConsoleLogRecordExporter", str(ctx.exception))
 
-    def test_plugin_processor_init_error_propagates(self):
+    def test_plugin_processor_init_error_shuts_down_previous_processors(self):
         error = RuntimeError("boom")
-        with self._patch_entry_points(MagicMock(side_effect=error)):
+        processor = MagicMock(spec=LogRecordProcessor)
+        broken_processor = MagicMock(spec=LogRecordProcessor)
+        broken_processor.shutdown.side_effect = RuntimeError("shutdown failed")
+        factory = MagicMock(side_effect=[processor, broken_processor, error])
+        config = _dict_to_dataclass({"processors": [{"my_processor": {}} for _ in range(3)]}, LoggerProviderConfig)
+        with (
+            self._patch_entry_points(factory),
+            self.assertLogs("opentelemetry.configuration._common", level="ERROR") as logs,
+        ):
             with self.assertRaises(RuntimeError) as ctx:
-                # pylint: disable=unexpected-keyword-arg
-                _create_log_record_processor(LogRecordProcessorConfig(my_processor={}))
-        self.assertIs(ctx.exception, error)
+                create_logger_provider(config)
+            self.assertIs(ctx.exception, error)
+            processor.shutdown.assert_called_once()
+            broken_processor.shutdown.assert_called_once()
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].getMessage(), "Cleanup callback failed.")
+        self.assertIn("shutdown failed", logs.output[0])
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import ExitStack
 
 from opentelemetry import trace
 from opentelemetry.configuration._common import (
@@ -16,6 +17,7 @@ from opentelemetry.configuration._common import (
     _resolve_export_timeout,
     _resolve_otlp_grpc_endpoint,
     _resolve_otlp_http_endpoint,
+    _run_cleanup_callback,
     _scope_name_matches_glob,
     _validate_http_tls,
     _warn_unsupported_attribute_value_depth_limit,
@@ -590,9 +592,20 @@ def create_tracer_provider(
         _tracer_configurator=tracer_configurator,
     )
 
-    if config is not None:
+    if config is None:
+        return provider
+
+    processors = []
+    with ExitStack() as cleanup:
+        cleanup.callback(_run_cleanup_callback, provider.shutdown)
         for proc_config in config.processors:
-            provider.add_span_processor(_create_span_processor(proc_config))
+            processor = _create_span_processor(proc_config)
+            cleanup.callback(_run_cleanup_callback, processor.shutdown)
+            processors.append(processor)
+        cleanup.pop_all()
+
+    for processor in processors:
+        provider.add_span_processor(processor)
 
     return provider
 

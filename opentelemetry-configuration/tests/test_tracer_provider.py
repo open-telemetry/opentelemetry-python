@@ -1584,14 +1584,21 @@ class TestCreateSpanProcessorPlugin(unittest.TestCase):
 
     def test_plugin_processor_from_parsed_dict(self):
         mock_processor = MagicMock(spec=SpanProcessor)
-        mock_class = MagicMock(return_value=mock_processor)
+        constructors = MagicMock()
+        constructors.provider.side_effect = TracerProvider
+        constructors.processor.return_value = mock_processor
         config = _dict_to_dataclass(
             {"processors": [{"my_processor": {"x": 1}}]},
             TracerProviderConfig,
         )
-        with self._patch_entry_points(mock_class):
+        with (
+            patch("opentelemetry.configuration._tracer_provider.TracerProvider", constructors.provider),
+            self._patch_entry_points(constructors.processor),
+        ):
             provider = create_tracer_provider(config)
-        mock_class.assert_called_once_with(x=1)
+        self.addCleanup(provider.shutdown)
+        self.assertEqual([name for name, _, _ in constructors.mock_calls], ["provider", "processor"])
+        constructors.processor.assert_called_once_with(x=1)
         self.assertEqual(provider._active_span_processor._span_processors, (mock_processor,))
 
     def test_duplicate_plugin_processor_entry_points_raise(self):
@@ -1629,15 +1636,18 @@ class TestCreateSpanProcessorPlugin(unittest.TestCase):
         self.assertIsInstance(procs[0], SimpleSpanProcessor)
         self.assertIs(procs[1], mock_processor)
 
-    def test_unknown_plugin_processor_raises_configuration_error(self):
-        with patch("opentelemetry.configuration._common.entry_points", return_value=[]):
-            with self.assertRaises(ConfigurationError):
-                create_tracer_provider(
-                    TracerProviderConfig(
-                        # pylint: disable=unexpected-keyword-arg
-                        processors=[SpanProcessorConfig(no_such_processor={})]
-                    )
-                )
+    def test_unknown_plugin_processor_shuts_down_previous_processor(self):
+        processor = MagicMock(spec=SpanProcessor)
+        entry = MagicMock(**{"load.return_value": MagicMock(return_value=processor)})
+        config = _dict_to_dataclass(
+            {"processors": [{"my_processor": {}}, {"no_such_processor": {}}]}, TracerProviderConfig
+        )
+        with (
+            patch("opentelemetry.configuration._common.entry_points", side_effect=[[entry], []]),
+            self.assertRaisesRegex(ConfigurationError, "no_such_processor"),
+        ):
+            create_tracer_provider(config)
+        processor.shutdown.assert_called_once_with()
 
     def test_plugin_returning_non_processor_raises_configuration_error(self):
         with self._patch_entry_points(MagicMock(return_value=ConsoleSpanExporter())):

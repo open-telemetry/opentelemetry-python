@@ -137,6 +137,14 @@ def load_entry_point(group: str, name: str, *, require_unique: bool = False) -> 
         raise ConfigurationError(f"Failed to load plugin '{name}' from group '{group}': {exc}") from exc
 
 
+def _run_cleanup_callback(callback: Callable[[], None]) -> None:
+    try:
+        callback()
+    # pylint: disable-next=broad-exception-caught
+    except Exception:
+        _logger.exception("Cleanup callback failed.")
+
+
 class _ComponentConfig(Protocol):
     """Protocol for config dataclasses decorated with @_additional_properties.
 

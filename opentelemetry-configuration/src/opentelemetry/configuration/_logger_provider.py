@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import ExitStack
 
 from opentelemetry.configuration._common import (
     _grpc_credentials_from_tls,
@@ -14,6 +15,7 @@ from opentelemetry.configuration._common import (
     _resolve_export_timeout,
     _resolve_otlp_grpc_endpoint,
     _resolve_otlp_http_endpoint,
+    _run_cleanup_callback,
     _scope_name_matches_glob,
     _validate_http_tls,
     _warn_unsupported_attribute_value_depth_limit,
@@ -435,8 +437,17 @@ def create_logger_provider(
     if config is None:
         return provider
 
-    for processor_config in config.processors:
-        provider.add_log_record_processor(_create_log_record_processor(processor_config))
+    processors = []
+    with ExitStack() as cleanup:
+        cleanup.callback(_run_cleanup_callback, provider.shutdown)
+        for processor_config in config.processors:
+            processor = _create_log_record_processor(processor_config)
+            cleanup.callback(_run_cleanup_callback, processor.shutdown)
+            processors.append(processor)
+        cleanup.pop_all()
+
+    for processor in processors:
+        provider.add_log_record_processor(processor)
 
     return provider
 
