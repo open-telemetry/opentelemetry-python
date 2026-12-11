@@ -17,11 +17,14 @@ from typing_extensions import Never
 
 # This kind of import is needed to avoid Sphinx errors.
 import opentelemetry.sdk.metrics
+from opentelemetry.metrics import (
+    CallbackT,
+    NoOpMeter,
+)
 from opentelemetry.metrics import Counter as APICounter
 from opentelemetry.metrics import Histogram as APIHistogram
 from opentelemetry.metrics import Meter as APIMeter
 from opentelemetry.metrics import MeterProvider as APIMeterProvider
-from opentelemetry.metrics import NoOpMeter
 from opentelemetry.metrics import ObservableCounter as APIObservableCounter
 from opentelemetry.metrics import ObservableGauge as APIObservableGauge
 from opentelemetry.metrics import (
@@ -45,6 +48,7 @@ from opentelemetry.sdk.metrics._internal.exemplar import (
     TraceBasedExemplarFilter,
 )
 from opentelemetry.sdk.metrics._internal.instrument import (
+    _Asynchronous,
     _Counter,
     _Gauge,
     _Histogram,
@@ -202,6 +206,50 @@ class Meter(APIMeter):
             )
         return instrument
 
+    def _create_observable_instrument(
+        self,
+        instrument_class: type[_Asynchronous],
+        api_type: type,
+        name: str,
+        callbacks: Sequence[CallbackT] | None,
+        unit: str,
+        description: str,
+        advisory,
+    ):
+        with self._instrument_registration_lock:
+            status = self._register_instrument(name, instrument_class, unit, description, advisory)
+            if not status.already_registered:
+                self._instrument_id_instrument[status.instrument_id] = instrument_class(
+                    name,
+                    self._instrumentation_scope,
+                    self._measurement_consumer,
+                    callbacks,
+                    unit,
+                    description,
+                    _advisory=advisory,
+                    _meter_config=self._meter_config,
+                )
+                instrument = self._instrument_id_instrument[status.instrument_id]
+            else:
+                instrument = self._instrument_id_instrument[status.instrument_id]
+                instrument._add_callbacks(callbacks)
+
+        if not status.already_registered:
+            self._measurement_consumer.register_asynchronous_instrument(instrument)
+
+        if status.conflict:
+            # FIXME #2558 go through all views here and check if this
+            # instrument registration conflict can be fixed. If it can be, do
+            # not log the following warning.
+            self._log_instrument_registration_conflict(
+                name,
+                api_type.__name__,
+                unit,
+                description,
+                status,
+            )
+        return instrument
+
     def create_observable_counter(
         self,
         name,
@@ -214,37 +262,15 @@ class Meter(APIMeter):
         **_kwargs: Never,
     ) -> APIObservableCounter:
         advisory = _instrument_advisory(_attributes_advisory, _opt_in_advisory)
-
-        with self._instrument_registration_lock:
-            status = self._register_instrument(name, _ObservableCounter, unit, description, advisory)
-            if not status.already_registered:
-                self._instrument_id_instrument[status.instrument_id] = _ObservableCounter(
-                    name,
-                    self._instrumentation_scope,
-                    self._measurement_consumer,
-                    callbacks,
-                    unit,
-                    description,
-                    _advisory=advisory,
-                    _meter_config=self._meter_config,
-                )
-            instrument = self._instrument_id_instrument[status.instrument_id]
-
-        if not status.already_registered:
-            self._measurement_consumer.register_asynchronous_instrument(instrument)
-
-        if status.conflict:
-            # FIXME #2558 go through all views here and check if this
-            # instrument registration conflict can be fixed. If it can be, do
-            # not log the following warning.
-            self._log_instrument_registration_conflict(
-                name,
-                APIObservableCounter.__name__,
-                unit,
-                description,
-                status,
-            )
-        return instrument
+        return self._create_observable_instrument(
+            _ObservableCounter,
+            APIObservableCounter,
+            name,
+            callbacks,
+            unit,
+            description,
+            advisory,
+        )
 
     def create_histogram(
         self,
@@ -343,37 +369,15 @@ class Meter(APIMeter):
         **_kwargs: Never,
     ) -> APIObservableGauge:
         advisory = _instrument_advisory(_attributes_advisory, _opt_in_advisory)
-
-        with self._instrument_registration_lock:
-            status = self._register_instrument(name, _ObservableGauge, unit, description, advisory)
-            if not status.already_registered:
-                self._instrument_id_instrument[status.instrument_id] = _ObservableGauge(
-                    name,
-                    self._instrumentation_scope,
-                    self._measurement_consumer,
-                    callbacks,
-                    unit,
-                    description,
-                    _advisory=advisory,
-                    _meter_config=self._meter_config,
-                )
-            instrument = self._instrument_id_instrument[status.instrument_id]
-
-        if not status.already_registered:
-            self._measurement_consumer.register_asynchronous_instrument(instrument)
-
-        if status.conflict:
-            # FIXME #2558 go through all views here and check if this
-            # instrument registration conflict can be fixed. If it can be, do
-            # not log the following warning.
-            self._log_instrument_registration_conflict(
-                name,
-                APIObservableGauge.__name__,
-                unit,
-                description,
-                status,
-            )
-        return instrument
+        return self._create_observable_instrument(
+            _ObservableGauge,
+            APIObservableGauge,
+            name,
+            callbacks,
+            unit,
+            description,
+            advisory,
+        )
 
     def create_observable_up_down_counter(
         self,
@@ -387,37 +391,15 @@ class Meter(APIMeter):
         **_kwargs: Never,
     ) -> APIObservableUpDownCounter:
         advisory = _instrument_advisory(_attributes_advisory, _opt_in_advisory)
-
-        with self._instrument_registration_lock:
-            status = self._register_instrument(name, _ObservableUpDownCounter, unit, description, advisory)
-            if not status.already_registered:
-                self._instrument_id_instrument[status.instrument_id] = _ObservableUpDownCounter(
-                    name,
-                    self._instrumentation_scope,
-                    self._measurement_consumer,
-                    callbacks,
-                    unit,
-                    description,
-                    _advisory=advisory,
-                    _meter_config=self._meter_config,
-                )
-            instrument = self._instrument_id_instrument[status.instrument_id]
-
-        if not status.already_registered:
-            self._measurement_consumer.register_asynchronous_instrument(instrument)
-
-        if status.conflict:
-            # FIXME #2558 go through all views here and check if this
-            # instrument registration conflict can be fixed. If it can be, do
-            # not log the following warning.
-            self._log_instrument_registration_conflict(
-                name,
-                APIObservableUpDownCounter.__name__,
-                unit,
-                description,
-                status,
-            )
-        return instrument
+        return self._create_observable_instrument(
+            _ObservableUpDownCounter,
+            APIObservableUpDownCounter,
+            name,
+            callbacks,
+            unit,
+            description,
+            advisory,
+        )
 
 
 def _get_exemplar_filter(exemplar_filter: str) -> ExemplarFilter:

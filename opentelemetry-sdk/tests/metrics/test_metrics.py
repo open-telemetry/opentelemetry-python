@@ -17,7 +17,7 @@ from typing import Any
 from unittest.mock import MagicMock, Mock, patch
 
 from opentelemetry.attributes import BoundedAttributes
-from opentelemetry.metrics import NoOpMeter
+from opentelemetry.metrics import NoOpMeter, Observation
 from opentelemetry.sdk.environment_variables import (
     OTEL_EXPERIMENTAL_RESOURCE_DETECTORS,
     OTEL_METRICS_EXEMPLAR_FILTER,
@@ -1143,6 +1143,89 @@ class TestDuplicateInstrumentAggregateData(TestCase):
         self.assertEqual(metric_1.unit, "unit")
         self.assertEqual(metric_1.description, "description")
         self.assertEqual(next(iter(metric_1.data.data_points)).value, 7)
+
+    def test_duplicate_observable_instrument_registers_all_callbacks(self):
+        for method_name in [
+            "create_observable_counter",
+            "create_observable_up_down_counter",
+            "create_observable_gauge",
+        ]:
+            with self.subTest(method=method_name):
+                reader = InMemoryMetricReader()
+                provider = MeterProvider(metric_readers=[reader])
+                meter = provider.get_meter("test")
+
+                def first(_options):
+                    return [Observation(1, {"who": "first"})]
+
+                def second(_options):
+                    return [Observation(2, {"who": "second"})]
+
+                empty = getattr(meter, method_name)(
+                    f"x.{method_name}",
+                    callbacks=None,
+                    unit="{c}",
+                    description="d",
+                )
+                first_inst = getattr(meter, method_name)(
+                    f"x.{method_name}",
+                    callbacks=[first],
+                    unit="{c}",
+                    description="d",
+                )
+                second_inst = getattr(meter, method_name)(
+                    f"x.{method_name}",
+                    callbacks=[second],
+                    unit="{c}",
+                    description="d",
+                )
+
+                self.assertIs(empty, first_inst)
+                self.assertIs(first_inst, second_inst)
+
+                metrics_data = reader.get_metrics_data()
+                data_points = metrics_data.resource_metrics[0].scope_metrics[0].metrics[0].data.data_points
+                observed = {p.attributes["who"]: p.value for p in data_points}
+                self.assertEqual(observed, {"first": 1, "second": 2})
+
+    def test_duplicate_observable_instrument_generator_callbacks(self):
+        reader = InMemoryMetricReader()
+        provider = MeterProvider(metric_readers=[reader])
+        meter = provider.get_meter("test")
+
+        def gen_first():
+            _options = yield
+            yield [Observation(10, {"gen": "first"})]
+
+        def gen_second():
+            _options = yield
+            yield [Observation(20, {"gen": "second"})]
+
+        meter.create_observable_counter("x.gen", callbacks=[gen_first()])
+        meter.create_observable_counter("x.gen", callbacks=[gen_second()])
+
+        metrics_data = reader.get_metrics_data()
+        data_points = metrics_data.resource_metrics[0].scope_metrics[0].metrics[0].data.data_points
+        observed = {p.attributes["gen"]: p.value for p in data_points}
+        self.assertEqual(observed, {"first": 10, "second": 20})
+
+    def test_duplicate_same_callback_not_registered_twice(self):
+        reader = InMemoryMetricReader()
+        meter = MeterProvider(metric_readers=[reader]).get_meter("test")
+        calls = 0
+
+        def shared_cb(_options):
+            nonlocal calls
+            calls += 1
+            return [Observation(5, {"who": "shared"})]
+
+        meter.create_observable_counter("x.shared", callbacks=[shared_cb])
+        meter.create_observable_counter("x.shared", callbacks=[shared_cb])
+
+        metrics_data = reader.get_metrics_data()
+        data_points = metrics_data.resource_metrics[0].scope_metrics[0].metrics[0].data.data_points
+        self.assertEqual(calls, 1)
+        self.assertEqual([(dict(p.attributes), p.value) for p in data_points], [({"who": "shared"}, 5)])
 
 
 class TestMeasurement(TestCase):
