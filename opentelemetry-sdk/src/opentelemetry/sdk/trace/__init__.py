@@ -1153,7 +1153,7 @@ class Span(trace_api.Span, ReadableSpan):
             EXCEPTION_TYPE: exception_type,
             EXCEPTION_MESSAGE: str(exception),
             EXCEPTION_STACKTRACE: stacktrace,
-            EXCEPTION_ESCAPED: str(escaped),
+            EXCEPTION_ESCAPED: escaped,
         }
         if attributes:
             _attributes.update(attributes)
