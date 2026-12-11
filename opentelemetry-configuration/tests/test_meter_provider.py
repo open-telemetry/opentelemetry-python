@@ -1035,9 +1035,9 @@ class TestCreateMetricProducers(unittest.TestCase):
     def test_plugin_producer_loaded_via_entry_point(self):
         for plugin_config, expected_kwargs in (({"x": 1}, {"x": 1}), (None, {}), ({}, {})):
             with self.subTest(plugin_config=plugin_config):
-                mock_producer = MagicMock()
+                mock_producer = MagicMock(spec=MetricProducer)
                 mock_class = MagicMock(return_value=mock_producer)
-                with self._patch_entry_points({("opentelemetry_metrics_producer", "my_producer"): mock_class}):
+                with self._patch_entry_points({("opentelemetry_metric_producer", "my_producer"): mock_class}):
                     provider = create_meter_provider(
                         # pylint: disable=unexpected-keyword-arg
                         self._make_config([MetricProducerConfig(my_producer=plugin_config)])
@@ -1046,7 +1046,7 @@ class TestCreateMetricProducers(unittest.TestCase):
                 self.assertEqual(provider._metric_readers[0]._metric_producers, (mock_producer,))
 
     def test_plugin_producer_from_parsed_dict(self):
-        mock_producer = MagicMock()
+        mock_producer = MagicMock(spec=MetricProducer)
         mock_class = MagicMock(return_value=mock_producer)
         config = _dict_to_dataclass(
             {
@@ -1061,17 +1061,17 @@ class TestCreateMetricProducers(unittest.TestCase):
             },
             MeterProviderConfig,
         )
-        with self._patch_entry_points({("opentelemetry_metrics_producer", "my_producer"): mock_class}):
+        with self._patch_entry_points({("opentelemetry_metric_producer", "my_producer"): mock_class}):
             provider = create_meter_provider(config)
         mock_class.assert_called_once_with(x=1)
         self.assertEqual(provider._metric_readers[0]._metric_producers, (mock_producer,))
 
     def test_multiple_producers_preserve_order(self):
-        first, second = MagicMock(), MagicMock()
+        first, second = MagicMock(spec=MetricProducer), MagicMock(spec=MetricProducer)
         with self._patch_entry_points(
             {
-                ("opentelemetry_metrics_producer", "first"): MagicMock(return_value=first),
-                ("opentelemetry_metrics_producer", "second"): MagicMock(return_value=second),
+                ("opentelemetry_metric_producer", "first"): MagicMock(return_value=first),
+                ("opentelemetry_metric_producer", "second"): MagicMock(return_value=second),
             }
         ):
             provider = create_meter_provider(
@@ -1081,9 +1081,9 @@ class TestCreateMetricProducers(unittest.TestCase):
         self.assertEqual(provider._metric_readers[0]._metric_producers, (first, second))
 
     def test_opencensus_producer_warns_and_is_skipped(self):
-        mock_producer = MagicMock()
+        mock_producer = MagicMock(spec=MetricProducer)
         with self._patch_entry_points(
-            {("opentelemetry_metrics_producer", "my_producer"): MagicMock(return_value=mock_producer)}
+            {("opentelemetry_metric_producer", "my_producer"): MagicMock(return_value=mock_producer)}
         ):
             with self.assertLogs("opentelemetry.configuration._meter_provider", level="WARNING") as cm:
                 provider = create_meter_provider(
@@ -1106,9 +1106,7 @@ class TestCreateMetricProducers(unittest.TestCase):
 
     def test_plugin_producer_init_error_propagates(self):
         error = RuntimeError("boom")
-        with self._patch_entry_points(
-            {("opentelemetry_metrics_producer", "my_producer"): MagicMock(side_effect=error)}
-        ):
+        with self._patch_entry_points({("opentelemetry_metric_producer", "my_producer"): MagicMock(side_effect=error)}):
             with self.assertRaises(RuntimeError) as ctx:
                 # pylint: disable=unexpected-keyword-arg
                 create_meter_provider(self._make_config([MetricProducerConfig(my_producer={})]))
@@ -1119,10 +1117,10 @@ class TestCreateMetricProducers(unittest.TestCase):
             create_meter_provider(self._make_config([MetricProducerConfig()]))
 
     def test_plugin_producer_invalid_result_raises_configuration_error(self):
-        for result in (None, object()):
+        for result in (None, object(), MagicMock()):
             with self.subTest(result=result):
                 with self._patch_entry_points(
-                    {("opentelemetry_metrics_producer", "my_producer"): MagicMock(return_value=result)}
+                    {("opentelemetry_metric_producer", "my_producer"): MagicMock(return_value=result)}
                 ):
                     with self.assertRaises(ConfigurationError) as ctx:
                         # pylint: disable=unexpected-keyword-arg
@@ -1167,12 +1165,26 @@ class TestCreateMetricProducers(unittest.TestCase):
                 create_meter_provider(config)
         exporter_shutdown.assert_called_once()
 
+    def test_meter_provider_failure_shuts_down_readers(self):
+        exporter = _CapturingMetricExporter()
+        error = RuntimeError("boom")
+        with (
+            self._patch_entry_points({("opentelemetry_metrics_exporter", "capture"): MagicMock(return_value=exporter)}),
+            patch.object(exporter, "shutdown") as exporter_shutdown,
+            patch("opentelemetry.configuration._meter_provider.MeterProvider", side_effect=error),
+        ):
+            with self.assertRaises(RuntimeError) as ctx:
+                # pylint: disable=unexpected-keyword-arg
+                create_meter_provider(self._make_config(None, exporter=PushMetricExporterConfig(capture={})))
+        self.assertIs(ctx.exception, error)
+        exporter_shutdown.assert_called_once()
+
     def _export_once(self, producer_class):
         exporter = _CapturingMetricExporter()
         resource = Resource.create({"service.name": "producer-test"})
         with self._patch_entry_points(
             {
-                ("opentelemetry_metrics_producer", "my_producer"): producer_class,
+                ("opentelemetry_metric_producer", "my_producer"): producer_class,
                 ("opentelemetry_metrics_exporter", "capture"): MagicMock(return_value=exporter),
             }
         ):

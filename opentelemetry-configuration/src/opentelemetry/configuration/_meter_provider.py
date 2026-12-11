@@ -483,7 +483,7 @@ def _create_cardinality_limits(config: CardinalityLimitsConfig | None) -> Cardin
 def _create_metric_producer(config: MetricProducerConfig) -> MetricProducer | None:
     """Create a MetricProducer from config.
 
-    Plugin producers are loaded via the ``opentelemetry_metrics_producer``
+    Plugin producers are loaded via the ``opentelemetry_metric_producer``
     entry point group. The deprecated ``opencensus`` producer is not supported
     and is skipped with a warning, so ``None`` is returned for it.
     """
@@ -492,10 +492,10 @@ def _create_metric_producer(config: MetricProducerConfig) -> MetricProducer | No
         return None
     if config.additional_properties:
         name, plugin_config = next(iter(config.additional_properties.items()))
-        producer = load_entry_point("opentelemetry_metrics_producer", name)(**(plugin_config or {}))
-        if not callable(getattr(producer, "produce", None)):
+        producer = load_entry_point("opentelemetry_metric_producer", name)(**(plugin_config or {}))
+        if not isinstance(producer, MetricProducer):
             raise ConfigurationError(
-                f"Metric producer plugin '{name}' returned {producer!r}, which has no produce() method."
+                f"Metric producer plugin '{name}' returned {producer!r}, which is not a MetricProducer."
             )
         return producer
     raise ConfigurationError("No producer type specified in metric producer config.")
@@ -715,7 +715,15 @@ def create_meter_provider(
             if config is not None and config.meter_configurator_development is not None
             else None
         )
-    except BaseException:
+
+        return MeterProvider(
+            resource=resource,
+            metric_readers=readers,
+            exemplar_filter=exemplar_filter,  # type: ignore[arg-type]
+            views=views,
+            _meter_configurator=meter_configurator,
+        )
+    except Exception:
         # Readers created so far are not owned by any provider yet, shut them
         # down so their exporters and background threads do not leak.
         for reader in readers:
@@ -725,14 +733,6 @@ def create_meter_provider(
             except Exception:
                 _logger.exception("Failed to shut down metric reader after configuration error.")
         raise
-
-    return MeterProvider(
-        resource=resource,
-        metric_readers=readers,
-        exemplar_filter=exemplar_filter,  # type: ignore[arg-type]
-        views=views,
-        _meter_configurator=meter_configurator,
-    )
 
 
 def configure_meter_provider(

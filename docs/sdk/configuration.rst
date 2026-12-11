@@ -123,7 +123,7 @@ Metric producers
 ----------------
 
 Metric producers listed under a periodic reader's ``producers`` are loaded
-from the ``opentelemetry_metrics_producer`` entry-point group, by the name used
+from the ``opentelemetry_metric_producer`` entry-point group, by the name used
 in the configuration file. Their metrics are collected alongside the SDK's own
 metrics each time the reader collects.
 
@@ -140,13 +140,13 @@ metrics each time the reader collects.
 
 .. code-block:: toml
 
-    [project.entry-points.opentelemetry_metrics_producer]
+    [project.entry-points.opentelemetry_metric_producer]
     my_producer = "my_package.producers:MyProducer"
 
 The entry point is called with the producer's configuration mapping as keyword
 arguments (``MyProducer(x=1)`` above), or with no arguments when the mapping is
-empty or ``null``. The returned object must implement
-:class:`opentelemetry.sdk.metrics.export.MetricProducer`, if it does not (for
+empty or ``null``. The returned object must be an instance of
+:class:`opentelemetry.sdk.metrics.export.MetricProducer`, if it is not (for
 example, if the entry point returns ``None``), configuration fails with a
 ``ConfigurationError``.
 
