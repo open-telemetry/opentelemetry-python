@@ -582,7 +582,7 @@ class _ProxyMeter(Meter):
         attributes: Attributes = None,
     ) -> None:
         super().__init__(name, version=version, schema_url=schema_url)
-        self._attributes = attributes
+        self._attributes = dict(attributes)
         self._lock = Lock()
         self._instruments: list[_ProxyInstrumentT] = []
         self._real_meter: Meter | None = None
