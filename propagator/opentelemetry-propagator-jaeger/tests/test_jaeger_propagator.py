@@ -326,6 +326,10 @@ class TestJaegerPropagator(TestCase):
             "00000000000000000000000000000000:00000000deadbef0:00:00",
             "000000000000000000000000deadbeef:0000000000000000:00:00",
             "000000000000000000000000deadbeef:0000000000000000:00:xyz",
+            f"{(1 << 128):x}:1:0:01",
+            f"1:{(1 << 64):x}:0:01",
+            "+1:1:0:01",
+            " 1:1:0:01",
         ]
         for trace_id_header in trace_id_headers:
             with self.subTest(trace_id_header=trace_id_header):
@@ -334,6 +338,20 @@ class TestJaegerPropagator(TestCase):
 
                 ctx = FORMAT.extract(carrier, orig_ctx)
                 self.assertDictEqual(orig_ctx, ctx)
+
+    def test_extract_invalid_ids_preserves_existing_span(self):
+        existing_span = trace_api.NonRecordingSpan(trace_api.SpanContext(1, 2, is_remote=False))
+        original_context = trace_api.set_span_in_context(existing_span, Context())
+        invalid_headers = (
+            f"{(1 << 128):x}:1:0:01",
+            f"1:{(1 << 64):x}:0:01",
+        )
+
+        for header in invalid_headers:
+            with self.subTest(header=header):
+                extracted_context = FORMAT.extract({FORMAT.TRACE_ID_KEY: header}, original_context)
+
+                self.assertIs(trace_api.get_current_span(extracted_context), existing_span)
 
     def test_extract_invalid_uber_trace_id_header_to_implicit_ctx(self):
         trace_id_headers = [
