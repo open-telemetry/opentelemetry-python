@@ -246,6 +246,68 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
         self.assertTrue(pmr._shutdown)
         self.assertTrue(exporter._shutdown)
 
+    def test_shutdown_forwards_remaining_timeout_millis(self):
+        class RecordingExporter(FakeMetricsExporter):
+            def __init__(self):
+                super().__init__()
+                self.received_timeouts: list[float] = []
+                self.kwargs: dict[str, object] = {}
+
+            def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
+                self.kwargs = kwargs
+                self.received_timeouts.append(timeout_millis)
+                super().shutdown(timeout_millis=timeout_millis, **kwargs)
+
+        cases = [
+            (
+                "remaining_budget",
+                [1_000_000_000, 1_050_000_000, 1_125_000_000],
+                0.15,
+                75.0,
+            ),
+            (
+                "expired_budget_clamped_to_zero",
+                [2_000_000_000, 2_050_000_000, 2_300_000_000],
+                0.15,
+                0.0,
+            ),
+        ]
+
+        for name, timestamps, expected_join_timeout, expected_exporter_timeout in cases:
+            with self.subTest(name=name):
+                exporter = RecordingExporter()
+                pmr = self._create_periodic_reader(
+                    MetricsData(resource_metrics=[]),
+                    exporter,
+                    interval=600_000,
+                )
+                daemon_thread = pmr._daemon_thread
+                self.assertIsNotNone(daemon_thread)
+                assert daemon_thread is not None
+                try:
+                    with (
+                        patch(
+                            "opentelemetry.sdk.metrics._internal.export.time_ns",
+                            side_effect=timestamps,
+                        ),
+                        patch.object(daemon_thread, "join") as mock_join,
+                    ):
+                        pmr.shutdown(timeout_millis=200)
+                finally:
+                    daemon_thread.join(timeout=5)
+
+                mock_join.assert_called_once()
+                self.assertAlmostEqual(
+                    mock_join.call_args.kwargs["timeout"],
+                    expected_join_timeout,
+                )
+                self.assertTrue(exporter._shutdown)
+                self.assertEqual(exporter.kwargs, {})
+                self.assertEqual(
+                    exporter.received_timeouts,
+                    [expected_exporter_timeout],
+                )
+
     def test_shutdown_multiple_times(self):
         pmr = self._create_periodic_reader(MetricsData(resource_metrics=[]), FakeMetricsExporter())
         with self.assertLogs(level="WARNING") as w:
