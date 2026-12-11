@@ -1024,6 +1024,39 @@ class TestCreateLogRecordProcessorPlugin(unittest.TestCase):
         mock_class.assert_called_once_with(x=1)
         self.assertEqual(self._processors(provider), (mock_processor,))
 
+    def test_event_to_span_event_bridge_is_unsupported(self):
+        for settings in (None, {}):
+            with self.subTest(settings=settings):
+                config = _dict_to_dataclass(
+                    {"event_to_span_event_bridge/development": settings}, LogRecordProcessorConfig
+                )
+                with (
+                    patch("opentelemetry.configuration._common.entry_points") as mock_entry_points,
+                    self.assertRaisesRegex(
+                        ConfigurationError, "The event-to-span event bridge processor is currently not supported"
+                    ),
+                ):
+                    _create_log_record_processor(config)
+                mock_entry_points.assert_not_called()
+
+    def test_duplicate_plugin_processor_entry_points_raise(self):
+        factory = MagicMock(return_value=MagicMock(spec=LogRecordProcessor))
+        entries = [
+            MagicMock(value="plugin:Processor", dist=SimpleNamespace(name=package), **{"load.return_value": factory})
+            for package in ("package-a", "package-b")
+        ]
+        config = _dict_to_dataclass({"my_processor": {}}, LogRecordProcessorConfig)
+        with (
+            patch("opentelemetry.configuration._common.entry_points", return_value=entries),
+            self.assertRaisesRegex(
+                ConfigurationError,
+                "Multiple entry points.*my_processor.*opentelemetry_logs_processor.*package-a.*package-b",
+            ),
+        ):
+            _create_log_record_processor(config)
+        for entry in entries:
+            entry.load.assert_not_called()
+
     def test_plugin_processor_order_preserved_with_builtin(self):
         mock_processor = MagicMock(spec=LogRecordProcessor)
         with self._patch_entry_points(MagicMock(return_value=mock_processor)):

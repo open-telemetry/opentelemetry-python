@@ -318,7 +318,9 @@ def _create_span_processor(
         return SimpleSpanProcessor(_create_span_exporter(config.simple.exporter))
     if config.additional_properties:
         name, plugin_config = next(iter(config.additional_properties.items()))
-        processor = load_entry_point("opentelemetry_traces_processor", name)(**(plugin_config or {}))
+        processor = load_entry_point("opentelemetry_traces_processor", name, require_unique=True)(
+            **(plugin_config or {})
+        )
         if not isinstance(processor, SpanProcessor):
             raise ConfigurationError(
                 f"Span processor plugin '{name}' returned {type(processor).__name__}, which is not a SpanProcessor."

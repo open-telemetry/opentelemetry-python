@@ -104,17 +104,27 @@ def _additional_properties(cls):
     return cls
 
 
-def load_entry_point(group: str, name: str) -> type:
+def load_entry_point(group: str, name: str, *, require_unique: bool = False) -> type:
     """Load a plugin class from an entry point group by name.
 
     Returns the loaded class — callers are responsible for instantiation
     with whatever arguments their config requires.
 
     Raises:
-        ConfigurationError: If the entry point is not found or fails to load.
+        ConfigurationError: If the entry point is not found, fails to load,
+            or has multiple matches when ``require_unique`` is set.
     """
     try:
-        ep = next(iter(entry_points(group=group, name=name)), None)
+        matches = entry_points(group=group, name=name)
+        if require_unique and len(matches) > 1:
+            providers = []
+            for match in matches:
+                package = match.dist.name if match.dist is not None else None
+                providers.append(f"{match.value} ({package})" if package else match.value)
+            raise ConfigurationError(
+                f"Multiple entry points for plugin '{name}' in group '{group}': {', '.join(sorted(providers))}."
+            )
+        ep = next(iter(matches), None)
         if ep is None:
             raise ConfigurationError(
                 f"Plugin '{name}' not found in group '{group}'. "

@@ -294,9 +294,11 @@ def _create_log_record_processor(
         return _create_batch_log_record_processor(config.batch)
     if config.simple is not None:
         return _create_simple_log_record_processor(config.simple)
+    if config.event_to_span_event_bridge_development is not None:
+        raise ConfigurationError("The event-to-span event bridge processor is currently not supported.")
     if config.additional_properties:
         name, plugin_config = next(iter(config.additional_properties.items()))
-        processor = load_entry_point("opentelemetry_logs_processor", name)(**(plugin_config or {}))
+        processor = load_entry_point("opentelemetry_logs_processor", name, require_unique=True)(**(plugin_config or {}))
         if not isinstance(processor, LogRecordProcessor):
             raise ConfigurationError(
                 f"Log record processor plugin '{name}' returned {type(processor).__name__}, "

@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 from opentelemetry import trace as trace_api
 from opentelemetry.configuration._conversion import _dict_to_dataclass
 from opentelemetry.configuration._tracer_provider import (
+    _create_span_processor,
     configure_tracer_provider,
     create_tracer_provider,
 )
@@ -1592,6 +1593,24 @@ class TestCreateSpanProcessorPlugin(unittest.TestCase):
             provider = create_tracer_provider(config)
         mock_class.assert_called_once_with(x=1)
         self.assertEqual(provider._active_span_processor._span_processors, (mock_processor,))
+
+    def test_duplicate_plugin_processor_entry_points_raise(self):
+        factory = MagicMock(return_value=MagicMock(spec=SpanProcessor))
+        entries = [
+            MagicMock(value=f"{module}:Processor", dist=None, **{"load.return_value": factory})
+            for module in ("plugin_a", "plugin_b")
+        ]
+        config = _dict_to_dataclass({"my_processor": {}}, SpanProcessorConfig)
+        with (
+            patch("opentelemetry.configuration._common.entry_points", return_value=entries),
+            self.assertRaisesRegex(
+                ConfigurationError,
+                "Multiple entry points.*my_processor.*opentelemetry_traces_processor.*plugin_a.*plugin_b",
+            ),
+        ):
+            _create_span_processor(config)
+        for entry in entries:
+            entry.load.assert_not_called()
 
     def test_plugin_processor_order_preserved_with_builtin(self):
         mock_processor = MagicMock(spec=SpanProcessor)
