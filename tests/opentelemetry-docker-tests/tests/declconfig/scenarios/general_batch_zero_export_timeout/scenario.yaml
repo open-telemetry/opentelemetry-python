@@ -1,0 +1,20 @@
+description: >
+  Exports spans and log records over OTLP/HTTP through batch processors with an unlimited export timeout (0).
+until:
+  - spans:
+      min_count: 5
+      name: zero-timeout-span
+  - logs:
+      min_count: 1
+expect:
+  - resource:
+      attributes:
+        values:
+          service.name: declconfig-general-batch-zero-export-timeout
+  - spans:
+      name: zero-timeout-span
+      count: 5
+  - logs:
+      body: zero timeout log
+      span: {name: handler}
+      count: 1

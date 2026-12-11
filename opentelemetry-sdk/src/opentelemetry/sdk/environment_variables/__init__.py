@@ -95,8 +95,9 @@ OTEL_BLRP_EXPORT_TIMEOUT = "OTEL_BLRP_EXPORT_TIMEOUT"
 """
 .. envvar:: OTEL_BLRP_EXPORT_TIMEOUT
 
-The :envvar:`OTEL_BLRP_EXPORT_TIMEOUT` represents the maximum allowed time to export data from the BatchLogRecordProcessor.
-This environment variable currently does nothing, see https://github.com/open-telemetry/opentelemetry-python/issues/4555.
+The maximum time in milliseconds for the BatchLogRecordProcessor to export a batch.
+A value of 0 means no time limit. The SDK does not currently enforce this timeout
+(see https://github.com/open-telemetry/opentelemetry-python/issues/4555).
 Default: 30000
 """
 
@@ -128,7 +129,9 @@ OTEL_BSP_EXPORT_TIMEOUT = "OTEL_BSP_EXPORT_TIMEOUT"
 """
 .. envvar:: OTEL_BSP_EXPORT_TIMEOUT
 
-The :envvar:`OTEL_BSP_EXPORT_TIMEOUT` represents the maximum allowed time to export data from the BatchSpanProcessor.
+The maximum time in milliseconds for the BatchSpanProcessor to export a batch.
+A value of 0 means no time limit. The SDK does not currently enforce this timeout
+(see https://github.com/open-telemetry/opentelemetry-python/issues/4555).
 Default: 30000
 """
 
