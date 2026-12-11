@@ -50,6 +50,32 @@ class TestOTLPTraceEncoder(unittest.TestCase):
         otel_spans, expected_encoding = self.get_exhaustive_test_spans()
         self.assertEqual(encode_spans(otel_spans), expected_encoding)
 
+    def test_encode_span_type(self):
+        span = SDKSpan(
+            "test-span",
+            context=SDKSpanContext(0x1, 0x2, is_remote=False),
+            _type="http.client",
+        )
+        encoded = encode_spans([span]).resource_spans[0].scope_spans[0].spans[0]
+        self.assertEqual(encoded.type, "http.client")
+
+    def test_encode_span_no_type(self):
+        span = SDKSpan("test-span", context=SDKSpanContext(0x1, 0x2, is_remote=False))
+        encoded = encode_spans([span]).resource_spans[0].scope_spans[0].spans[0]
+        self.assertEqual(encoded.type, "")
+
+    def test_encode_span_missing_type_attr(self):
+        span = SDKSpan("test-span", context=SDKSpanContext(0x1, 0x2, is_remote=False))
+
+        class _LegacySpan:
+            def __getattr__(self, name):
+                if name == "_type":
+                    raise AttributeError(name)
+                return getattr(span, name)
+
+        encoded = encode_spans([_LegacySpan()]).resource_spans[0].scope_spans[0].spans[0]
+        self.assertEqual(encoded.type, "")
+
     @staticmethod
     def get_exhaustive_otel_span_list() -> list[SDKSpan]:
         trace_id = 0x3E0C63257DE34C926F9EFCD03927272E
