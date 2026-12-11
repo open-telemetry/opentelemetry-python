@@ -75,9 +75,9 @@ def configure_sdk(config: OpenTelemetryConfiguration) -> None:
     behavior.
 
     Honors the top-level ``disabled`` flag: when true, the function returns
-    early without setting any globals. The ``log_level`` field, when present
-    and not disabled, is applied to the internal ``opentelemetry`` logger to
-    control the verbosity of SDK self-diagnostics.
+    early without setting any globals. Otherwise the ``log_level`` field is
+    applied to the internal ``opentelemetry`` logger to control the verbosity
+    of SDK self-diagnostics. When ``log_level`` is omitted, ``INFO`` is used.
 
     Args:
         config: Parsed ``OpenTelemetryConfiguration`` (typically from
@@ -95,9 +95,8 @@ def configure_sdk(config: OpenTelemetryConfiguration) -> None:
         _logger.warning("Declarative configuration has disabled=true; skipping SDK setup.")
         return
 
-    if config.log_level is not None:
-        level = _SEVERITY_TO_LOGGING_LEVEL.get(config.log_level, INFO)
-        getLogger("opentelemetry").setLevel(level)
+    log_level = config.log_level if config.log_level is not None else SeverityNumber.info
+    getLogger("opentelemetry").setLevel(_SEVERITY_TO_LOGGING_LEVEL[log_level])
 
     global_attribute_limits = config.attribute_limits
     resource = create_resource(config.resource)

@@ -257,8 +257,17 @@ class TestOTLPExporterMixin(TestCase):
                 "test_gzip": "gzip",
                 "test_gzip_caseinsensitive_with_whitespace": " GzIp ",
                 "test_invalid": "some invalid compression",
+                "test_none": "none",
+                "test_none_caseinsensitive": " None ",
+                "test_empty": "",
             },
         ):
+            self.assertEqual(environ_to_compression("test_none"), Compression.NoCompression)
+            self.assertEqual(
+                environ_to_compression("test_none_caseinsensitive"),
+                Compression.NoCompression,
+            )
+            self.assertIsNone(environ_to_compression("test_empty"))
             self.assertEqual(environ_to_compression("test_gzip"), Compression.Gzip)
             self.assertEqual(
                 environ_to_compression("test_gzip_caseinsensitive_with_whitespace"),

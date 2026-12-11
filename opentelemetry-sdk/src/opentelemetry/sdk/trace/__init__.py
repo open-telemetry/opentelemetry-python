@@ -609,6 +609,8 @@ class ReadableSpan:
             "links": self._format_links(self._links),
             "resource": json.loads(self.resource.to_json()),
         }
+        if self._type_value:
+            f_span["type"] = self._type_value
 
         return json.dumps(f_span, indent=indent)
 
