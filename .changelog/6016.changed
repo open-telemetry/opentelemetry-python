@@ -1,0 +1,1 @@
+`opentelemetry-proto`, `opentelemetry-proto-json`: bump bundled opentelemetry-proto to v1.12.0 and regenerate; OTLP exporters and `ReadableSpan.to_json()` (console exporter) now include experimental span type
