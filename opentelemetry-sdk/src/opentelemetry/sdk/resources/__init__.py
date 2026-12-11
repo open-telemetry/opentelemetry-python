@@ -164,7 +164,14 @@ TELEMETRY_SDK_LANGUAGE = ResourceAttributes.TELEMETRY_SDK_LANGUAGE
 
 
 class Resource:
-    """A Resource is an immutable representation of the entity producing telemetry as Attributes."""
+    """A Resource is an immutable representation of the entity producing telemetry as Attributes.
+
+    Note:
+        Attribute values are expected not to be mutated after ``Resource``
+        creation. ``Resource.__hash__`` lazily caches the computed hash, so
+        mutating nested mutable values (such as mappings) in place is
+        unsupported and can leave the cached hash stale.
+    """
 
     _attributes: BoundedAttributes
     _schema_url: str
@@ -279,6 +286,10 @@ class Resource:
         )
 
     def __hash__(self) -> int:
+        # The hash is lazily cached under the Resource immutability contract.
+        # BoundedAttributes(immutable=True) blocks top-level changes, but nested
+        # mutable values (such as mappings) are not deep-frozen; mutating them
+        # in place after creation is unsupported and leaves _hash stale.
         if self._hash is None:
             self._hash = hash(
                 f"{dumps(self._attributes.copy(), sort_keys=True, default=_json_default)}"
