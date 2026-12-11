@@ -1,0 +1,1 @@
+`opentelemetry-api`: bound raw baggage header scanning and deduplicate warning logs
