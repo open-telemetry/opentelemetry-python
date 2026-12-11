@@ -33,6 +33,8 @@ if _version_not_supported:
 class ProfilesServiceStub(object):
     """Service that can be used to push profiles between one Application instrumented with
     OpenTelemetry and a collector, or between a collector and a central collector.
+
+    [Since v1.4.0]
     """
 
     def __init__(self, channel):
@@ -51,6 +53,8 @@ class ProfilesServiceStub(object):
 class ProfilesServiceServicer(object):
     """Service that can be used to push profiles between one Application instrumented with
     OpenTelemetry and a collector, or between a collector and a central collector.
+
+    [Since v1.4.0]
     """
 
     def Export(self, request, context):
@@ -77,6 +81,8 @@ def add_ProfilesServiceServicer_to_server(servicer, server):
 class ProfilesService(object):
     """Service that can be used to push profiles between one Application instrumented with
     OpenTelemetry and a collector, or between a collector and a central collector.
+
+    [Since v1.4.0]
     """
 
     @staticmethod
