@@ -195,6 +195,9 @@ def _parse_trace_id_header(
         return invalid_header_result
 
     trace_id_str, span_id_str, _parent_id_str, flags_str = fields
+    if not _is_valid_hex_id(trace_id_str, 32) or not _is_valid_hex_id(span_id_str, 16):
+        return invalid_header_result
+
     flags = _int_from_hex_str(flags_str)
     if flags is None:
         return invalid_header_result
@@ -206,6 +209,10 @@ def _parse_trace_id_header(
     if span_id is None:
         span_id = trace.INVALID_SPAN_ID
     return trace_id, span_id, flags
+
+
+def _is_valid_hex_id(identifier: str, max_length: int) -> bool:
+    return 0 < len(identifier) <= max_length and all(char in "0123456789abcdefABCDEF" for char in identifier)
 
 
 def _int_from_hex_str(identifier: str) -> int | None:
