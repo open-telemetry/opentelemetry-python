@@ -415,6 +415,29 @@ class TestLogger(unittest.TestCase):
             attributes[exception_attributes.EXCEPTION_STACKTRACE],
         )
 
+    def test_emit_with_exception_whose_str_raises_does_not_crash(self):
+        """An exception whose __str__ itself raises must not crash emit();
+        the exception message attribute falls back to a placeholder instead
+        of propagating the failure into the caller."""
+
+        class _RaisingStrException(Exception):
+            def __str__(self):
+                raise RuntimeError("boom from exception __str__")
+
+        logger, log_record_processor_mock = self._get_logger()
+        exc = _RaisingStrException("ignored")
+
+        with self.assertLogs(level="WARNING"):
+            logger.emit(body="a log line", exception=exc)
+
+        log_record_processor_mock.on_emit.assert_called_once()
+        log_data = log_record_processor_mock.on_emit.call_args.args[0]
+        attributes = dict(log_data.log_record.attributes)
+        self.assertEqual(
+            attributes[exception_attributes.EXCEPTION_MESSAGE],
+            "<unprintable exception message>",
+        )
+
     def test_emit_with_raised_exception_has_stacktrace(self):
         logger, log_record_processor_mock = self._get_logger()
 
