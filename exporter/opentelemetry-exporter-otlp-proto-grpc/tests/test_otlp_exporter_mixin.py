@@ -33,6 +33,9 @@ from opentelemetry.exporter.otlp.proto.grpc.exporter import (
     OTLPExporterMixin,
     environ_to_compression,
 )
+from opentelemetry.exporter.otlp.proto.grpc.log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.otlp.proto.grpc.version import __version__
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
@@ -46,7 +49,10 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2_grpc import (
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
     OTEL_EXPORTER_OTLP_COMPRESSION,
+    OTEL_EXPORTER_OTLP_LOGS_TIMEOUT,
+    OTEL_EXPORTER_OTLP_METRICS_TIMEOUT,
     OTEL_EXPORTER_OTLP_TIMEOUT,
+    OTEL_EXPORTER_OTLP_TRACES_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
 )
 from opentelemetry.sdk.metrics import MeterProvider
@@ -563,13 +569,44 @@ class TestOTLPExporterMixin(TestCase):
             self.assertEqual(mock_trace_service.num_requests, 2)
             self.assertAlmostEqual(after - before, 1.4, delta=0.5)
 
+    def test_zero_timeout_precedence(self):
+        # pylint: disable=protected-access
+        for cls, signal_timeout in (
+            (OTLPSpanExporter, OTEL_EXPORTER_OTLP_TRACES_TIMEOUT),
+            (OTLPLogExporter, OTEL_EXPORTER_OTLP_LOGS_TIMEOUT),
+            (OTLPMetricExporter, OTEL_EXPORTER_OTLP_METRICS_TIMEOUT),
+        ):
+            for timeout, env, expected in (
+                (0, {signal_timeout: "5"}, math.inf),
+                (None, {signal_timeout: "0", OTEL_EXPORTER_OTLP_TIMEOUT: "5"}, math.inf),
+                (None, {OTEL_EXPORTER_OTLP_TIMEOUT: "0"}, math.inf),
+                (5, {signal_timeout: "0"}, 5),
+            ):
+                with self.subTest(cls=cls, timeout=timeout, env=env), patch.dict("os.environ", env, clear=True):
+                    exporter = cls(insecure=True, timeout=timeout)
+                    self.addCleanup(exporter.shutdown)
+                    self.assertEqual(exporter._timeout, expected)
+
     def test_infinite_timeout_sets_no_deadline(self):
         # pylint: disable=protected-access
-        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=math.inf)
-        exporter._client = Mock()
+        service = TraceServiceServicerWithExportParams(StatusCode.RESOURCE_EXHAUSTED)
+        add_TraceServiceServicer_to_server(service, self.server)
 
-        self.assertEqual(exporter.export([self.span]), SpanExportResult.SUCCESS)
-        self.assertIsNone(exporter._client.Export.call_args.kwargs["timeout"])
+        def recover_during_backoff(_delay):
+            service.export_result = StatusCode.OK
+            return False
+
+        for timeout in (0, math.inf):
+            with self.subTest(timeout=timeout):
+                service.export_result = StatusCode.RESOURCE_EXHAUSTED
+                exporter = OTLPSpanExporterForTesting(insecure=True, timeout=timeout)
+                self.addCleanup(exporter.shutdown)
+                with (
+                    patch.object(exporter._shutdown_in_progress, "wait", side_effect=recover_during_backoff),
+                    patch.object(exporter._client, "Export", wraps=exporter._client.Export) as rpc,
+                ):
+                    self.assertEqual(exporter.export([self.span]), SpanExportResult.SUCCESS)
+                self.assertEqual([call.kwargs["timeout"] for call in rpc.call_args_list], [None, None])
 
     @patch.dict("os.environ", {OTEL_EXPORTER_OTLP_TIMEOUT: "invalid"})
     def test_invalid_timeout_from_env_uses_default(self):

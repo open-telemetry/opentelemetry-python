@@ -263,7 +263,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         insecure: Connection type
         credentials: ChannelCredentials object for server authentication
         headers: Headers to send when exporting
-        timeout: Backend request timeout in seconds; ``math.inf`` disables the deadline
+        timeout: Backend request timeout in seconds. Zero or ``math.inf`` disables the deadline.
         compression: gRPC compression method to use
         channel_options: gRPC channel options
     """
@@ -334,7 +334,9 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         else:
             self._channel_options = tuple(_OTLP_GRPC_CHANNEL_OPTIONS)
 
-        self._timeout = timeout or _timeout_from_env(OTEL_EXPORTER_OTLP_TIMEOUT, default=10)
+        if timeout is None:
+            timeout = _timeout_from_env(OTEL_EXPORTER_OTLP_TIMEOUT, default=10)
+        self._timeout = math.inf if timeout == 0 else timeout
         self._collector_kwargs = None
 
         self._compression = (
