@@ -6,6 +6,7 @@ import abc
 import copy
 import enum
 import logging
+import math
 import sys
 from collections.abc import Callable, Sequence
 from os import environ, linesep
@@ -382,8 +383,8 @@ class BatchLogRecordProcessor(LogRecordProcessor):
         if max_queue_size <= 0:
             raise ValueError("max_queue_size must be a positive integer.")
 
-        if schedule_delay_millis < 0:
-            raise ValueError("schedule_delay_millis must be non-negative.")
+        if not math.isfinite(schedule_delay_millis) or schedule_delay_millis < 0:
+            raise ValueError("schedule_delay_millis must be non-negative and finite.")
 
         if max_export_batch_size <= 0:
             raise ValueError("max_export_batch_size must be a positive integer.")
@@ -391,5 +392,7 @@ class BatchLogRecordProcessor(LogRecordProcessor):
         if max_export_batch_size > max_queue_size:
             raise ValueError("max_export_batch_size must be less than or equal to max_queue_size.")
 
-        if export_timeout_millis is not None and export_timeout_millis <= 0:
-            raise ValueError("export_timeout_millis must be positive.")
+        if export_timeout_millis is not None and (
+            not math.isfinite(export_timeout_millis) or export_timeout_millis <= 0
+        ):
+            raise ValueError("export_timeout_millis must be positive and finite.")

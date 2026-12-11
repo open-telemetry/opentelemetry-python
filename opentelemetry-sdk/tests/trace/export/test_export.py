@@ -246,6 +246,14 @@ class TestBatchSpanProcessor(unittest.TestCase):
             export.BatchSpanProcessor(MySpanExporter(destination=[]), export_timeout_millis=0)
         with self.assertRaises(ValueError):
             export.BatchSpanProcessor(MySpanExporter(destination=[]), export_timeout_millis=-500)
+        with self.assertRaises(ValueError):
+            export.BatchSpanProcessor(MySpanExporter(destination=[]), export_timeout_millis=float("nan"))
+        with self.assertRaises(ValueError):
+            export.BatchSpanProcessor(MySpanExporter(destination=[]), export_timeout_millis=float("inf"))
+        with self.assertRaises(ValueError):
+            export.BatchSpanProcessor(MySpanExporter(destination=[]), schedule_delay_millis=float("nan"))
+        with self.assertRaises(ValueError):
+            export.BatchSpanProcessor(MySpanExporter(destination=[]), schedule_delay_millis=float("inf"))
 
     def test_args_env_var_defaults(self):
         batch_span_processor = export.BatchSpanProcessor(MySpanExporter(destination=[]))
