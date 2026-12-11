@@ -65,7 +65,7 @@ from opentelemetry.trace import TraceState
         ("rv:0X000000000001", ""),
         ("rv:0000000_000001", ""),
         ("rv: 0000000000001", ""),
-        ("rv:AAAAAAAAAAAAAA;th:c", "th:12"),
+        ("rv:AAAAAAAAAAAAAA;th:c", "th:c"),
         ("th:ABC;rv:1234567890abcd", "rv:1234567890abcd"),
     ),
 )
