@@ -3,7 +3,7 @@
 
 import unittest
 
-from opentelemetry.sdk._logs import Logger, LoggerProvider
+from opentelemetry.sdk.logs import Logger, LoggerProvider
 from opentelemetry.sdk.metrics import Meter, MeterProvider
 from opentelemetry.sdk.trace import Tracer, TracerProvider
 
