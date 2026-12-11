@@ -108,12 +108,10 @@ jobs:
           private-key: ${{ secrets.OTELBOT_PRIVATE_KEY }}
           permission-pull-requests: write
 
-      - name: Create pull request against the release branch
-        id: create_release_branch_pr
+      - name: Push release preparation branch
+        id: push_release_branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # not using secrets.GITHUB_TOKEN for pr create since pull requests from that token do not run workflows
-          PR_TOKEN: ${{ steps.otelbot-token.outputs.token }}
         run: |
           message="Prepare release ${STABLE_VERSION}/${UNSTABLE_VERSION}"
           branch="otelbot/prepare-release-${STABLE_VERSION}-${UNSTABLE_VERSION}"
@@ -121,9 +119,20 @@ jobs:
           git commit -a -m "$message"
           gh auth setup-git
           git push origin HEAD:$branch
-          pr_url=$(GITHUB_TOKEN="${PR_TOKEN}" gh pr create --title "[$RELEASE_BRANCH_NAME] $message" \
-                       --body "$message." \
-                       --head $branch \
+          echo "message=$message" >> $GITHUB_OUTPUT
+          echo "branch=$branch" >> $GITHUB_OUTPUT
+
+      - name: Create pull request against the release branch
+        id: create_release_branch_pr
+        env:
+          MESSAGE: ${{ steps.push_release_branch.outputs.message }}
+          BRANCH: ${{ steps.push_release_branch.outputs.branch }}
+          # not using secrets.GITHUB_TOKEN since pull requests from that token do not run workflows
+          GITHUB_TOKEN: ${{ steps.otelbot-token.outputs.token }}
+        run: |
+          pr_url=$(gh pr create --title "[$RELEASE_BRANCH_NAME] $MESSAGE" \
+                       --body "$MESSAGE." \
+                       --head "$BRANCH" \
                        --base $RELEASE_BRANCH_NAME)
           echo "pr_url=$pr_url" >> $GITHUB_OUTPUT
 
@@ -208,23 +217,32 @@ jobs:
           private-key: ${{ secrets.OTELBOT_PRIVATE_KEY }}
           permission-pull-requests: write
 
-      - name: Create pull request against main
-        id: create_main_pr
+      - name: Push main version update branch
+        id: push_main_branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # not using secrets.GITHUB_TOKEN for pr create since pull requests from that token do not run workflows
-          PR_TOKEN: ${{ steps.otelbot-token.outputs.token }}
         run: |
           message="Update version to ${STABLE_NEXT_VERSION}/${UNSTABLE_NEXT_VERSION}"
-          body="Update version to \`${STABLE_NEXT_VERSION}/${UNSTABLE_NEXT_VERSION}\`."
           branch="otelbot/update-version-to-${STABLE_NEXT_VERSION}-${UNSTABLE_NEXT_VERSION}"
 
           git commit -a -m "$message"
           gh auth setup-git
           git push origin HEAD:$branch
-          pr_url=$(GITHUB_TOKEN="${PR_TOKEN}" gh pr create --title "$message" \
+          echo "message=$message" >> $GITHUB_OUTPUT
+          echo "branch=$branch" >> $GITHUB_OUTPUT
+
+      - name: Create pull request against main
+        id: create_main_pr
+        env:
+          MESSAGE: ${{ steps.push_main_branch.outputs.message }}
+          BRANCH: ${{ steps.push_main_branch.outputs.branch }}
+          # not using secrets.GITHUB_TOKEN since pull requests from that token do not run workflows
+          GITHUB_TOKEN: ${{ steps.otelbot-token.outputs.token }}
+        run: |
+          body="Update version to \`${STABLE_NEXT_VERSION}/${UNSTABLE_NEXT_VERSION}\`."
+          pr_url=$(gh pr create --title "$MESSAGE" \
                        --body "$body" \
-                       --head $branch \
+                       --head "$BRANCH" \
                        --base main)
           echo "pr_url=$pr_url" >> $GITHUB_OUTPUT
 

@@ -75,12 +75,10 @@ jobs:
           private-key: ${{ secrets.OTELBOT_PRIVATE_KEY }}
           permission-pull-requests: write
 
-      - name: Create pull request
-        id: create_pr
+      - name: Push release preparation branch
+        id: push_branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # not using secrets.GITHUB_TOKEN for pr create since pull requests from that token do not run workflows
-          PR_TOKEN: ${{ steps.otelbot-token.outputs.token }}
         run: |
           message="Prepare release ${STABLE_VERSION}/${UNSTABLE_VERSION}"
           branch="otelbot/prepare-release-${STABLE_VERSION}-${UNSTABLE_VERSION}"
@@ -88,9 +86,20 @@ jobs:
           git commit -a -m "$message"
           gh auth setup-git
           git push origin HEAD:$branch
-          pr_url=$(GITHUB_TOKEN="${PR_TOKEN}" gh pr create --title "[$GITHUB_REF_NAME] $message" \
-                       --body "$message." \
-                       --head $branch \
+          echo "message=$message" >> $GITHUB_OUTPUT
+          echo "branch=$branch" >> $GITHUB_OUTPUT
+
+      - name: Create pull request
+        id: create_pr
+        env:
+          MESSAGE: ${{ steps.push_branch.outputs.message }}
+          BRANCH: ${{ steps.push_branch.outputs.branch }}
+          # not using secrets.GITHUB_TOKEN since pull requests from that token do not run workflows
+          GITHUB_TOKEN: ${{ steps.otelbot-token.outputs.token }}
+        run: |
+          pr_url=$(gh pr create --title "[$GITHUB_REF_NAME] $MESSAGE" \
+                       --body "$MESSAGE." \
+                       --head "$BRANCH" \
                        --base $GITHUB_REF_NAME)
 
           echo "pr_url=$pr_url" >> $GITHUB_OUTPUT
@@ -110,15 +119,13 @@ jobs:
       - name: Use CLA approved github bot
         run: .github/scripts/use-cla-approved-github-bot.sh
 
-      - name: Backport patch release changelog to main
-        id: backport_pr
+      - name: Push changelog backport branch
+        id: push_backport_branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_TOKEN: ${{ steps.otelbot-token.outputs.token }}
         run: |
           release_branch="otelbot/prepare-release-${STABLE_VERSION}-${UNSTABLE_VERSION}"
           message="Backport ${STABLE_VERSION}/${UNSTABLE_VERSION} changelog"
-          body="Backport \`${STABLE_VERSION}/${UNSTABLE_VERSION}\` changelog"
           branch="otelbot/backport-changelog-from-${STABLE_VERSION}-${UNSTABLE_VERSION}"
 
           git fetch origin $release_branch
@@ -129,9 +136,20 @@ jobs:
 
           gh auth setup-git
           git push origin HEAD:$branch
-          pr_url=$(GITHUB_TOKEN="${PR_TOKEN}" gh pr create --title "$message" \
+          echo "message=$message" >> $GITHUB_OUTPUT
+          echo "branch=$branch" >> $GITHUB_OUTPUT
+
+      - name: Backport patch release changelog to main
+        id: backport_pr
+        env:
+          MESSAGE: ${{ steps.push_backport_branch.outputs.message }}
+          BRANCH: ${{ steps.push_backport_branch.outputs.branch }}
+          GITHUB_TOKEN: ${{ steps.otelbot-token.outputs.token }}
+        run: |
+          body="Backport \`${STABLE_VERSION}/${UNSTABLE_VERSION}\` changelog"
+          pr_url=$(gh pr create --title "$MESSAGE" \
                                 --body "$body" \
-                                --head $branch \
+                                --head "$BRANCH" \
                                 --base main)
           echo "pr_url=$pr_url" >> $GITHUB_OUTPUT
 

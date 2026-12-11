@@ -80,5 +80,11 @@
         matchDepNames: ["open-telemetry/opentelemetry-python-contrib"],
         enabled: false,
       },
+      {
+        // Renovate has no per-release timestamps for lockfile maintenance and
+        // does not sync minimumReleaseAge to uv/pip-compile, so it would stay pending.
+        matchUpdateTypes: ["lockFileMaintenance"],
+        minimumReleaseAge: null,
+      },
     ],
 }

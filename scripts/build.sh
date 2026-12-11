@@ -12,9 +12,10 @@ DISTDIR=dist
   cd "$BASEDIR"
 
   # Ensure no untracked or modified files exist in the checkout before building
-  if [ -n "$(git status --porcelain)" ]; then
+  status=$(git status --porcelain --untracked-files=normal)
+  if [ -n "$status" ]; then
     echo "Error! Working tree is dirty before build:"
-    git status --porcelain
+    printf '%s\n' "$status"
     exit 1
   fi
 
