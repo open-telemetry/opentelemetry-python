@@ -119,7 +119,8 @@ class OTLPMetricExporter(
                 OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE,
             )
 
-        environ_timeout = _timeout_from_env(OTEL_EXPORTER_OTLP_METRICS_TIMEOUT)
+        if timeout is None:
+            timeout = _timeout_from_env(OTEL_EXPORTER_OTLP_METRICS_TIMEOUT)
 
         compression = (
             environ_to_compression(OTEL_EXPORTER_OTLP_METRICS_COMPRESSION) if compression is None else compression
@@ -135,7 +136,7 @@ class OTLPMetricExporter(
             insecure=insecure,
             credentials=credentials,
             headers=headers or environ.get(OTEL_EXPORTER_OTLP_METRICS_HEADERS),
-            timeout=timeout or environ_timeout,
+            timeout=timeout,
             compression=compression,
             channel_options=channel_options,
             retryable_error_codes=retryable_error_codes,

@@ -170,7 +170,7 @@ class OTLPMetricExporter(MetricExporter):
             client_key_file: Path to the client key file to use for any TLS
             client_certificate_file: Path to the client certificate file to use for any TLS
             headers: Headers to be sent with HTTP requests at export
-            timeout: Timeout in seconds for export
+            timeout: Timeout in seconds for export. Zero disables the deadline.
             compression: Compression to use; one of none, gzip, deflate
             session: Requests session to use at export
             preferred_temporality: Map of preferred temporality for each metric type.

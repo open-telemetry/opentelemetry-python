@@ -4,6 +4,7 @@
 # pylint: disable=protected-access,too-many-public-methods
 
 import gzip
+import math
 import os
 import threading
 import time
@@ -363,6 +364,18 @@ class TestOTLPSpanExporter(unittest.TestCase):
 
                 headers = Mocket.last_request().headers
                 self.assertEqual(headers["x-api-key"], "secret")
+
+    def test_zero_timeout_precedence(self):
+        for timeout, env, expected in (
+            (0, {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "5"}, math.inf),
+            (None, {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "0", OTEL_EXPORTER_OTLP_TIMEOUT: "5"}, math.inf),
+            (None, {OTEL_EXPORTER_OTLP_TIMEOUT: "0"}, math.inf),
+            (5, {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "0"}, 5),
+        ):
+            with self.subTest(timeout=timeout, env=env), patch.dict(os.environ, env, clear=True):
+                exporter = OTLPSpanExporter(timeout=timeout)
+                self.addCleanup(exporter.shutdown)
+                self.assertEqual(exporter._client._timeout, expected)
 
     def test_configuration_precedence(self):
         common_env = {
