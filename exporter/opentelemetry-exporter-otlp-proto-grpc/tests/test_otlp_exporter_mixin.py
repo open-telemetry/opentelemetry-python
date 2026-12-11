@@ -166,13 +166,19 @@ class TestOTLPExporterMixin(TestCase):
     def setUp(self):
         self.server = server(ThreadPoolExecutor(max_workers=10))
 
-        self.server.add_insecure_port("127.0.0.1:4317")
+        self.port = self.server.add_insecure_port("127.0.0.1:0")
+        self.assertNotEqual(self.port, 0)
+        self.endpoint = f"127.0.0.1:{self.port}"
 
         self.server.start()
 
         self.metric_reader = InMemoryMetricReader()
         self.meter_provider = MeterProvider(metric_readers=[self.metric_reader])
-        self.exporter = OTLPSpanExporterForTesting(insecure=True, meter_provider=self.meter_provider)
+        self.exporter = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint,
+            insecure=True,
+            meter_provider=self.meter_provider,
+        )
         self.span = _Span(
             "a",
             context=Mock(
@@ -364,7 +370,11 @@ class TestOTLPExporterMixin(TestCase):
             TraceServiceServicerWithExportParams(StatusCode.OK),
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, meter_provider=self.meter_provider)
+        exporter = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint,
+            insecure=True,
+            meter_provider=self.meter_provider,
+        )
         self.assertEqual(exporter.export([self.span]), SpanExportResult.SUCCESS)
         metrics_data = self.metric_reader.get_metrics_data()
         scope_metrics = metrics_data.resource_metrics[0].scope_metrics[0]
@@ -466,7 +476,12 @@ class TestOTLPExporterMixin(TestCase):
             mock_trace_service,
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=10, meter_provider=self.meter_provider)
+        exporter = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint,
+            insecure=True,
+            timeout=10,
+            meter_provider=self.meter_provider,
+        )
         before = time.time()
         self.assertEqual(
             exporter.export([self.span]),
@@ -520,7 +535,7 @@ class TestOTLPExporterMixin(TestCase):
             mock_trace_service,
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=4)
+        exporter = OTLPSpanExporterForTesting(endpoint=self.endpoint, insecure=True, timeout=4)
         before = time.time()
         self.assertEqual(
             exporter.export([self.span]),
@@ -543,7 +558,7 @@ class TestOTLPExporterMixin(TestCase):
             mock_trace_service,
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=1.4)
+        exporter = OTLPSpanExporterForTesting(endpoint=self.endpoint, insecure=True, timeout=1.4)
         # Should timeout after 1.4 seconds. First attempt takes .25 seconds
         # Then a 1 second sleep, then deadline exceeded after .15 seconds,
         # mid way through second call.
@@ -598,7 +613,11 @@ class TestOTLPExporterMixin(TestCase):
 
     @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
     def test_permanent_failure(self):
-        exporter = OTLPSpanExporterForTesting(insecure=True, meter_provider=self.meter_provider)
+        exporter = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint,
+            insecure=True,
+            meter_provider=self.meter_provider,
+        )
         with self.assertLogs(level=WARNING) as warning:
             add_TraceServiceServicer_to_server(
                 TraceServiceServicerWithExportParams(
@@ -610,7 +629,7 @@ class TestOTLPExporterMixin(TestCase):
             self.assertEqual(exporter.export([self.span]), SpanExportResult.FAILURE)
             self.assertEqual(
                 warning.records[-1].message,
-                "Failed to export traces to localhost:4317, error code: StatusCode.ALREADY_EXISTS, error details: This already exists.",
+                f"Failed to export traces to {self.endpoint}, error code: StatusCode.ALREADY_EXISTS, error details: This already exists.",
             )
 
         metrics_data = self.metric_reader.get_metrics_data()
@@ -707,7 +726,12 @@ class TestOTLPExporterMixin(TestCase):
             mock_trace_service,
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, retryable_error_codes=custom_codes, timeout=10)
+        exporter = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint,
+            insecure=True,
+            retryable_error_codes=custom_codes,
+            timeout=10,
+        )
 
         self.assertEqual(
             exporter.export([self.span]),
@@ -728,8 +752,26 @@ class TestOTLPExporterMixin(TestCase):
     def assert_standard_metric_attrs(self, attributes):
         self.assertEqual(attributes["otel.component.type"], "otlp_grpc_span_exporter")
         self.assertTrue(attributes["otel.component.name"].startswith("otlp_grpc_span_exporter/"))
-        self.assertEqual(attributes["server.address"], "localhost")
-        self.assertEqual(attributes["server.port"], 4317)
+        self.assertEqual(attributes["server.address"], "127.0.0.1")
+        self.assertEqual(attributes["server.port"], self.port)
+
+    def test_ipv6_listener_on_same_port_does_not_intercept_export(self):
+        add_TraceServiceServicer_to_server(
+            TraceServiceServicerWithExportParams(StatusCode.OK),
+            self.server,
+        )
+        dummy_ipv6 = server(ThreadPoolExecutor(max_workers=2))
+        try:
+            ipv6_port = dummy_ipv6.add_insecure_port(f"[::1]:{self.port}")
+        except RuntimeError:
+            ipv6_port = 0
+        if ipv6_port == 0:
+            dummy_ipv6.stop(None)
+            self.skipTest("IPv6 loopback unavailable")
+        dummy_ipv6.start()
+        self.addCleanup(dummy_ipv6.stop, None)
+
+        self.assertEqual(self.exporter.export([self.span]), SpanExportResult.SUCCESS)
 
     @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.logger.warning")
     @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.insecure_channel")
