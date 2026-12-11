@@ -701,13 +701,19 @@ class TestGrpcCredentialsFromTls(unittest.TestCase):
     def test_returns_none_without_files(self):
         mock_grpc = MagicMock()
         for tls in (None, GrpcTls(), GrpcTls(insecure=True)):
-            with self.subTest(tls=tls), patch.dict(sys.modules, {"grpc": mock_grpc}):
+            with (
+                self.subTest(tls=tls),
+                patch.dict(sys.modules, {"opentelemetry.exporter.otlp.proto.grpc.exporter": mock_grpc}),
+            ):
                 self.assertIsNone(_grpc_credentials_from_tls(tls))
         mock_grpc.ssl_channel_credentials.assert_not_called()
 
     def test_builds_credentials_from_files(self):
         mock_grpc = MagicMock()
-        with tempfile.TemporaryDirectory() as tmp_dir, patch.dict(sys.modules, {"grpc": mock_grpc}):
+        with (
+            tempfile.TemporaryDirectory() as tmp_dir,
+            patch.dict(sys.modules, {"opentelemetry.exporter.otlp.proto.grpc.exporter": mock_grpc}),
+        ):
             paths = {}
             for name in ("ca", "key", "cert"):
                 paths[name] = os.path.join(tmp_dir, f"{name}.pem")
@@ -725,13 +731,16 @@ class TestGrpcCredentialsFromTls(unittest.TestCase):
         self.assertIs(result, mock_grpc.ssl_channel_credentials.return_value)
 
     def test_partial_mtls_pair_raises(self):
-        with patch.dict(sys.modules, {"grpc": MagicMock()}), self.assertRaises(ConfigurationError):
+        with (
+            patch.dict(sys.modules, {"opentelemetry.exporter.otlp.proto.grpc.exporter": MagicMock()}),
+            self.assertRaises(ConfigurationError),
+        ):
             _grpc_credentials_from_tls(GrpcTls(cert_file="/certs/client.pem"))
 
     def test_missing_file_raises(self):
         with (
             tempfile.TemporaryDirectory() as tmp_dir,
-            patch.dict(sys.modules, {"grpc": MagicMock()}),
+            patch.dict(sys.modules, {"opentelemetry.exporter.otlp.proto.grpc.exporter": MagicMock()}),
             self.assertRaises(ConfigurationError),
         ):
             _grpc_credentials_from_tls(GrpcTls(ca_file=os.path.join(tmp_dir, "missing.pem")))

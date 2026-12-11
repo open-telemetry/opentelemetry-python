@@ -725,7 +725,7 @@ class TestCreateSpanExporterAndProcessor(unittest.TestCase):  # pylint: disable=
 
     def test_otlp_unsupported_size_limits_warn(self):
         modules = {
-            "grpc": MagicMock(),
+            "opentelemetry.exporter.otlp.proto.grpc.exporter": MagicMock(),
             "opentelemetry.exporter.otlp.proto.grpc.trace_exporter": MagicMock(),
             "opentelemetry.exporter.otlp.proto.http": MagicMock(),
             "opentelemetry.exporter.otlp.proto.http.trace_exporter": MagicMock(),
@@ -962,7 +962,7 @@ class TestCreateSpanExporterAndProcessor(unittest.TestCase):  # pylint: disable=
                 sys.modules,
                 {
                     "opentelemetry.exporter.otlp.proto.grpc.trace_exporter": None,
-                    "grpc": None,
+                    "opentelemetry.exporter.otlp.proto.grpc.exporter": None,
                 },
             ),
             self.assertRaises(ConfigurationError) as ctx,
@@ -1023,7 +1023,7 @@ class TestCreateSpanExporterTls(unittest.TestCase):
                 patch.dict(
                     sys.modules,
                     {
-                        "grpc": MagicMock(),
+                        "opentelemetry.exporter.otlp.proto.grpc.exporter": MagicMock(),
                         "opentelemetry.exporter.otlp.proto.grpc.trace_exporter": mock_module,
                     },
                 ),
@@ -1132,7 +1132,7 @@ class TestCreateSpanExporterTls(unittest.TestCase):
         with patch.dict(
             sys.modules,
             {
-                "grpc": mock_grpc,
+                "opentelemetry.exporter.otlp.proto.grpc.exporter": mock_grpc,
                 "opentelemetry.exporter.otlp.proto.grpc.trace_exporter": mock_module,
             },
         ):
@@ -1152,7 +1152,11 @@ class TestCreateSpanExporterTls(unittest.TestCase):
         mock_module.OTLPSpanExporter = mock_exporter_cls
 
         with patch.dict(
-            sys.modules, {"grpc": MagicMock(), "opentelemetry.exporter.otlp.proto.grpc.trace_exporter": mock_module}
+            sys.modules,
+            {
+                "opentelemetry.exporter.otlp.proto.grpc.exporter": MagicMock(),
+                "opentelemetry.exporter.otlp.proto.grpc.trace_exporter": mock_module,
+            },
         ):
             config = self._make_batch_config(
                 SpanExporterConfig(
@@ -1177,7 +1181,7 @@ class TestCreateSpanExporterTls(unittest.TestCase):
             patch.dict(
                 sys.modules,
                 {
-                    "grpc": mock_grpc,
+                    "opentelemetry.exporter.otlp.proto.grpc.exporter": mock_grpc,
                     "opentelemetry.exporter.otlp.proto.grpc.trace_exporter": mock_module,
                 },
             ),
@@ -1202,6 +1206,42 @@ class TestCreateSpanExporterTls(unittest.TestCase):
         _, kwargs = mock_exporter_cls.call_args
         self.assertIs(kwargs["credentials"], mock_grpc.ssl_channel_credentials.return_value)
         self.assertFalse(kwargs["insecure"])
+
+    def test_otlp_grpc_does_not_import_grpc(self):
+        # An OTLP gRPC exporter implementation that does not use grpcio must work.
+        mock_exporter_cls = MagicMock()
+        mock_exporter_module = MagicMock()
+        mock_module = MagicMock()
+        mock_module.OTLPSpanExporter = mock_exporter_cls
+
+        with (
+            tempfile.TemporaryDirectory() as tmp_dir,
+            patch.dict(
+                sys.modules,
+                {
+                    "grpc": None,
+                    "opentelemetry.exporter.otlp.proto.grpc.exporter": mock_exporter_module,
+                    "opentelemetry.exporter.otlp.proto.grpc.trace_exporter": mock_module,
+                },
+            ),
+        ):
+            ca_file = os.path.join(tmp_dir, "ca.pem")
+            with open(ca_file, "wb") as file:
+                file.write(b"ca-bytes")
+            config = self._make_batch_config(
+                SpanExporterConfig(
+                    otlp_grpc=OtlpGrpcExporterConfig(
+                        endpoint="https://collector:4317",
+                        compression="gzip",
+                        tls=GrpcTlsConfig(ca_file=ca_file),
+                    )
+                )
+            )
+            create_tracer_provider(config)
+
+        _, kwargs = mock_exporter_cls.call_args
+        self.assertIs(kwargs["compression"], mock_exporter_module.Compression.Gzip)
+        self.assertIs(kwargs["credentials"], mock_exporter_module.ssl_channel_credentials.return_value)
 
 
 class TestSpanExporterAndProcessorSchemaDefaults(unittest.TestCase):
@@ -1264,7 +1304,7 @@ class TestSpanExporterAndProcessorSchemaDefaults(unittest.TestCase):
         with patch.dict(
             sys.modules,
             {
-                "grpc": mock_grpc_module,
+                "opentelemetry.exporter.otlp.proto.grpc.exporter": mock_grpc_module,
                 "opentelemetry.exporter.otlp.proto.grpc.trace_exporter": mock_module,
             },
         ):
