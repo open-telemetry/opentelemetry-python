@@ -1098,3 +1098,117 @@ class TestExponentialBucketHistogramAggregation(TestCase):
         )
 
         self.assertEqual(result.scale, result_1.scale)
+
+    def test_merge_collect_cumulative_empty_previous_positive(self):
+        """
+        Tests that a cumulative collection merges values into a positive side
+        that stayed empty because an earlier collection only recorded zeros.
+        """
+        now = time_ns()
+        ctx = Context()
+
+        exponential_histogram_aggregation = _ExponentialBucketHistogramAggregation(
+            Mock(),
+            _default_reservoir_factory(_ExponentialBucketHistogramAggregation),
+            AggregationTemporality.DELTA,
+            Mock(),
+        )
+
+        exponential_histogram_aggregation.aggregate(Measurement(0, now, Mock(), ctx))
+        exponential_histogram_aggregation.collect(AggregationTemporality.CUMULATIVE, 0)
+
+        exponential_histogram_aggregation.aggregate(Measurement(1e50, now, Mock(), ctx))
+        result = exponential_histogram_aggregation.collect(AggregationTemporality.CUMULATIVE, 0)
+
+        self.assertEqual(result.count, 2)
+        self.assertEqual(result.sum, 1e50)
+        self.assertEqual(result.zero_count, 1)
+        self.assertEqual(
+            result.positive.offset,
+            _ExponentialBucketHistogramAggregation._new_mapping(result.scale).map_to_index(1e50),
+        )
+        self.assertEqual(result.positive.bucket_counts, [1])
+        self.assertEqual(result.negative.bucket_counts, [0])
+
+    def test_merge_collect_cumulative_empty_previous_negative(self):
+        """
+        Tests that a cumulative collection merges values into a negative side
+        that stayed empty because an earlier collection only recorded positive
+        values.
+        """
+        now = time_ns()
+        ctx = Context()
+
+        exponential_histogram_aggregation = _ExponentialBucketHistogramAggregation(
+            Mock(),
+            _default_reservoir_factory(_ExponentialBucketHistogramAggregation),
+            AggregationTemporality.DELTA,
+            Mock(),
+            max_size=4,
+            max_scale=5,
+        )
+
+        exponential_histogram_aggregation.aggregate(Measurement(1.0, now, Mock(), ctx))
+        exponential_histogram_aggregation.collect(AggregationTemporality.CUMULATIVE, 0)
+
+        exponential_histogram_aggregation.aggregate(Measurement(-2.0, now, Mock(), ctx))
+        result = exponential_histogram_aggregation.collect(AggregationTemporality.CUMULATIVE, 0)
+
+        self.assertEqual(result.count, 2)
+        self.assertEqual(result.sum, -1.0)
+        self.assertEqual(result.zero_count, 0)
+        self.assertEqual(result.scale, 5)
+        self.assertEqual(result.positive.offset, -1)
+        self.assertEqual(result.positive.bucket_counts, [1])
+        self.assertEqual(result.negative.offset, 31)
+        self.assertEqual(result.negative.bucket_counts, [1])
+
+    def test_merge_collect_cumulative_empty_previous_matches_single_collection(self):
+        """
+        Tests that collecting values across several cumulative collections,
+        where a bucket side is empty in the earlier ones, gives the same point
+        as collecting the same values in a single collection.
+        """
+        now = time_ns()
+        ctx = Context()
+
+        for collections in [
+            [[1.0], [-2.0]],
+            [[-1.0], [2.0]],
+            [[1.0, 2.0, 3.0], [-1e6, -2e6, -4e6, 5.0]],
+            [[1.0], [2.0], [-1e6, -3e6]],
+        ]:
+            with self.subTest(collections=collections):
+                multiple_collections = _ExponentialBucketHistogramAggregation(
+                    Mock(),
+                    _default_reservoir_factory(_ExponentialBucketHistogramAggregation),
+                    AggregationTemporality.DELTA,
+                    Mock(),
+                    max_size=4,
+                    max_scale=5,
+                )
+                single_collection = _ExponentialBucketHistogramAggregation(
+                    Mock(),
+                    _default_reservoir_factory(_ExponentialBucketHistogramAggregation),
+                    AggregationTemporality.DELTA,
+                    Mock(),
+                    max_size=4,
+                    max_scale=5,
+                )
+
+                for values in collections:
+                    for value in values:
+                        multiple_collections.aggregate(Measurement(value, now, Mock(), ctx))
+                        single_collection.aggregate(Measurement(value, now, Mock(), ctx))
+                    result = multiple_collections.collect(AggregationTemporality.CUMULATIVE, 0)
+
+                expected = single_collection.collect(AggregationTemporality.CUMULATIVE, 0)
+
+                self.assertEqual(result.count, expected.count)
+                self.assertEqual(result.sum, expected.sum)
+                self.assertEqual(result.zero_count, expected.zero_count)
+                self.assertEqual(result.scale, expected.scale)
+                self.assertEqual(result.positive, expected.positive)
+                self.assertEqual(result.negative, expected.negative)
+                self.assertEqual(result.min, expected.min)
+                self.assertEqual(result.max, expected.max)

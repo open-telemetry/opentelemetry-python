@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: fix exponential histogram crash merging into empty buckets
