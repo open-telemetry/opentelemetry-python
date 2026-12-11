@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 from collections.abc import Generator, Iterable, Sequence
 from logging import getLogger
+from threading import Lock
 from time import time_ns
 from typing import (
     TYPE_CHECKING,
@@ -140,12 +141,21 @@ class _Asynchronous(_Instrument, Asynchronous):
         super().__init__(name, callbacks, unit=unit, description=description)
 
         self._callbacks: list[CallbackT] = []
+        self._generators: list[Generator] = []
+        self._callbacks_lock = Lock()
+        self._add_callbacks(callbacks)
 
-        if callbacks is not None:
+    def _add_callbacks(self, callbacks: Sequence[CallbackT] | None) -> None:
+        if not callbacks:
+            return
+        with self._callbacks_lock:
             for callback in callbacks:
                 if isinstance(callback, Generator):
-                    # advance generator to it's first yield
+                    if any(existing is callback for existing in self._generators):
+                        continue
+                    # advance generator to its first yield
                     next(callback)
+                    self._generators.append(callback)
 
                     def inner(
                         options: CallbackOptions,
@@ -157,7 +167,7 @@ class _Asynchronous(_Instrument, Asynchronous):
                             return []
 
                     self._callbacks.append(inner)
-                else:
+                elif callback not in self._callbacks:
                     self._callbacks.append(callback)
 
     def _is_enabled(self) -> bool:
@@ -166,7 +176,9 @@ class _Asynchronous(_Instrument, Asynchronous):
     def callback(self, callback_options: CallbackOptions) -> Iterable[Measurement]:
         if not self._is_enabled():
             return
-        for callback in self._callbacks:
+        with self._callbacks_lock:
+            callbacks = list(self._callbacks)
+        for callback in callbacks:
             try:
                 for api_measurement in callback(callback_options):
                     if not math.isfinite(api_measurement.value):
