@@ -40,7 +40,15 @@ def _config(**kwargs) -> OpenTelemetryConfiguration:
     return OpenTelemetryConfiguration(**{**_MIN_CONFIG_KWARGS, **kwargs})
 
 
-class TestConfigureSdk(unittest.TestCase):
+class _RestoreOtelLoggerLevelTestCase(unittest.TestCase):
+    """Restores the ``opentelemetry`` logger level after each test."""
+
+    def setUp(self):
+        otel_logger = logging.getLogger("opentelemetry")
+        self.addCleanup(otel_logger.setLevel, otel_logger.level)
+
+
+class TestConfigureSdk(_RestoreOtelLoggerLevelTestCase):
     @patch("opentelemetry.configuration._sdk.configure_propagator")
     @patch("opentelemetry.configuration._sdk.configure_logger_provider")
     @patch("opentelemetry.configuration._sdk.configure_meter_provider")
@@ -124,16 +132,7 @@ class TestConfigureSdk(unittest.TestCase):
         self.assertEqual(mock_propagator.call_args.args[0], None)
 
 
-class TestConfigureSdkLogLevel(unittest.TestCase):
-    def setUp(self):
-        # Preserve whatever level was set before this test so we can
-        # restore it in tearDown, keeping tests isolated from each other
-        # and from the ambient logging configuration.
-        self._original_level = logging.getLogger("opentelemetry").level
-
-    def tearDown(self):
-        logging.getLogger("opentelemetry").setLevel(self._original_level)
-
+class TestConfigureSdkLogLevel(_RestoreOtelLoggerLevelTestCase):
     @patch("opentelemetry.configuration._sdk.configure_propagator")
     @patch("opentelemetry.configuration._sdk.configure_logger_provider")
     @patch("opentelemetry.configuration._sdk.configure_meter_provider")
@@ -148,10 +147,12 @@ class TestConfigureSdkLogLevel(unittest.TestCase):
     @patch("opentelemetry.configuration._sdk.configure_meter_provider")
     @patch("opentelemetry.configuration._sdk.configure_tracer_provider")
     @patch("opentelemetry.configuration._sdk.create_resource")
-    def test_absent_log_level_leaves_logger_unchanged(self, *_mocks):
-        logging.getLogger("opentelemetry").setLevel(logging.ERROR)
-        configure_sdk(_config())
-        self.assertEqual(logging.getLogger("opentelemetry").level, logging.ERROR)
+    def test_absent_log_level_defaults_to_info(self, *_mocks):
+        for initial_level in (logging.NOTSET, logging.DEBUG, logging.WARNING, logging.ERROR):
+            with self.subTest(initial_level=logging.getLevelName(initial_level)):
+                logging.getLogger("opentelemetry").setLevel(initial_level)
+                configure_sdk(_config())
+                self.assertEqual(logging.getLogger("opentelemetry").level, logging.INFO)
 
     @patch("opentelemetry.configuration._sdk.configure_propagator")
     @patch("opentelemetry.configuration._sdk.configure_logger_provider")
@@ -199,7 +200,7 @@ class TestConfigureSdkLogLevel(unittest.TestCase):
         self.assertEqual(logging.getLogger("opentelemetry").level, logging.WARNING)
 
 
-class TestConfigureSdkIntegration(unittest.TestCase):
+class TestConfigureSdkIntegration(_RestoreOtelLoggerLevelTestCase):
     """End-to-end: build a real OpenTelemetryConfiguration and apply it."""
 
     @patch("opentelemetry.configuration._tracer_provider.trace.set_tracer_provider")

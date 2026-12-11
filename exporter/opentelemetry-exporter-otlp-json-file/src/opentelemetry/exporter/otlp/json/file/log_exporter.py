@@ -67,7 +67,7 @@ class FileLogExporter(LogRecordExporter):
     def export(self, batch: Sequence[ReadableLogRecord]) -> LogRecordExportResult:
         return LogRecordExportResult.SUCCESS if self._exporter.export(batch) else LogRecordExportResult.FAILURE
 
-    def shutdown(self, **_kwargs: Never) -> None:
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         self._exporter.shutdown()
 
     # pylint: disable-next=no-self-use

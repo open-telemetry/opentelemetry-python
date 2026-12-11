@@ -1,1 +1,0 @@
-`opentelemetry-sdk`: deprecate `opentelemetry.sdk._logs` in favor of `opentelemetry.sdk.logs`
