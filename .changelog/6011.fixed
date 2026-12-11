@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: fix trace state serialization of ot when exceeding 256 chars in Composable / Composite sampler
