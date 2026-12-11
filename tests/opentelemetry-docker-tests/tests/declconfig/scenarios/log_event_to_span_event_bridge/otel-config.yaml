@@ -1,0 +1,13 @@
+file_format: "1.0"
+tracer_provider:
+  processors:
+    - simple:
+        exporter:
+          console:
+logger_provider:
+  processors:
+    - event_to_span_event_bridge/development:
+    - simple:
+        exporter:
+          otlp_http:
+            endpoint: http://${OTEL_COLLECTOR_ENDPOINT}:4318/v1/logs
