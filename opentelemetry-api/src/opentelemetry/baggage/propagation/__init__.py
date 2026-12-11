@@ -133,15 +133,12 @@ class W3CBaggagePropagator(textmap.TextMapPropagator):
         if not headers:
             return context
 
-        total_chars = -1
-        for header in headers:
-            total_chars += 1 + len(header)
-            if total_chars > self._MAX_RAW_HEADER_LENGTH:
-                _logger.warning(
-                    "Baggage header exceeded the maximum number of scanned characters (%d)",
-                    self._MAX_RAW_HEADER_LENGTH,
-                )
-                return context
+        if sum(map(len, headers)) + len(headers) - 1 > self._MAX_RAW_HEADER_LENGTH:
+            _logger.warning(
+                "Baggage header exceeded the maximum number of scanned characters (%d)",
+                self._MAX_RAW_HEADER_LENGTH,
+            )
+            return context
 
         warned: set[str] = set()
         for entry in _apply_baggage_limits(
