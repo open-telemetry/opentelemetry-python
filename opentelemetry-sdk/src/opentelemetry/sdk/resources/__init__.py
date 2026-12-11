@@ -164,11 +164,19 @@ TELEMETRY_SDK_LANGUAGE = ResourceAttributes.TELEMETRY_SDK_LANGUAGE
 
 
 class Resource:
-    """A Resource is an immutable representation of the entity producing telemetry as Attributes."""
+    """A Resource is an immutable representation of the entity producing telemetry as Attributes.
+
+    Note:
+        Attribute values are expected not to be mutated after ``Resource``
+        creation. ``Resource.__hash__`` lazily caches the computed hash, so
+        mutating nested mutable values (such as mappings) in place is
+        unsupported and can leave the cached hash stale.
+    """
 
     _attributes: BoundedAttributes
     _schema_url: str
     _schema_url_conflict: bool
+    _hash: int | None
 
     def __init__(self, attributes: Attributes, schema_url: str | None = None):
         # Immutable set to true so attributes cannot be added or removed after creation.
@@ -177,6 +185,7 @@ class Resource:
             schema_url = ""
         self._schema_url = schema_url
         self._schema_url_conflict = False
+        self._hash = None
 
     @staticmethod
     def create(
@@ -277,10 +286,16 @@ class Resource:
         )
 
     def __hash__(self) -> int:
-        return hash(
-            f"{dumps(self._attributes.copy(), sort_keys=True, default=_json_default)}"
-            f"|{self._schema_url}|{self._schema_url_conflict}"
-        )
+        # The hash is lazily cached under the Resource immutability contract.
+        # BoundedAttributes(immutable=True) blocks top-level changes, but nested
+        # mutable values (such as mappings) are not deep-frozen; mutating them
+        # in place after creation is unsupported and leaves _hash stale.
+        if self._hash is None:
+            self._hash = hash(
+                f"{dumps(self._attributes.copy(), sort_keys=True, default=_json_default)}"
+                f"|{self._schema_url}|{self._schema_url_conflict}"
+            )
+        return self._hash
 
     def to_json(self, indent: int | None = 4) -> str:
         return dumps(
