@@ -87,7 +87,7 @@ class _Synchronous(_Instrument, Synchronous):
         unit = result["unit"]
         description = cast(str, result["description"])
 
-        self.name = name.lower()
+        self.name = name
         self.unit = unit
         self.description = description
         self._creation_time_unix_nano = time_ns()
@@ -129,7 +129,7 @@ class _Asynchronous(_Instrument, Asynchronous):
         unit = result["unit"]
         description = cast(str, result["description"])
 
-        self.name = name.lower()
+        self.name = name
         self.unit = unit
         self.description = description
         self._creation_time_unix_nano = time_ns()
