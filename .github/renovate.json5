@@ -5,6 +5,9 @@
       "helpers:pinGitHubActionDigestsToSemver",
       ":semanticCommits"
     ],
+    // Wait 3 days before proposing updates to allow PyPI / upstream registries
+    // to quarantine compromised releases (e.g. LiteLLM v1.107.0).
+    "minimumReleaseAge": "3 days",
     constraints: {
       python: "==3.10"
     },
@@ -76,6 +79,12 @@
         matchManagers: ["github-actions"],
         matchDepNames: ["open-telemetry/opentelemetry-python-contrib"],
         enabled: false,
+      },
+      {
+        // Renovate has no per-release timestamps for lockfile maintenance and
+        // does not sync minimumReleaseAge to uv/pip-compile, so it would stay pending.
+        matchUpdateTypes: ["lockFileMaintenance"],
+        minimumReleaseAge: null,
       },
     ],
 }
