@@ -17,7 +17,7 @@ from opentelemetry.configuration._common import (
     _resolve_otlp_grpc_endpoint,
     _resolve_otlp_http_endpoint,
     _scope_name_matches_glob,
-    _validate_mtls_pair,
+    _validate_http_tls,
     _warn_unsupported_attribute_value_depth_limit,
     _warn_unsupported_otlp_size_limits,
     load_entry_point,
@@ -92,8 +92,8 @@ from opentelemetry.sdk.trace._sampling_experimental import (
     composable_always_off,
     composable_always_on,
     composable_parent_threshold,
+    composable_probability,
     composable_rule_based,
-    composable_traceid_ratio_based,
     composite_sampler,
 )
 from opentelemetry.sdk.trace._sampling_experimental._rule_based import (
@@ -137,9 +137,8 @@ def _create_otlp_http_span_exporter(
     config: OtlpHttpExporterConfig,
 ) -> SpanExporter:
     """Create an OTLP HTTP span exporter from config."""
+    _validate_http_tls(config.tls, "otlp_http")
     tls = config.tls
-    if tls is not None:
-        _validate_mtls_pair(tls.key_file, tls.cert_file, "otlp_http")
     headers = _parse_headers(config.headers, config.headers_list)
     timeout = _resolve_export_timeout(config.timeout)
 
@@ -331,7 +330,7 @@ def _create_experimental_composable_sampler(
         return composable_parent_threshold(_create_experimental_composable_sampler(config.parent_threshold.root))
     if config.probability is not None:
         ratio = config.probability.ratio
-        return composable_traceid_ratio_based(ratio if ratio is not None else 1.0)
+        return composable_probability(ratio if ratio is not None else 1.0)
     if config.rule_based is not None:
         return composable_rule_based(_create_rule_based_sampler_rules(config.rule_based))
     raise ConfigurationError(

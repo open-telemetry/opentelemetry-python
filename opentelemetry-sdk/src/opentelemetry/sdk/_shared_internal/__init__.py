@@ -211,7 +211,7 @@ class BatchProcessor(Generic[Telemetry]):
         ) and not self._worker_awaken.is_set():
             self._worker_awaken.set()
 
-    def shutdown(self, timeout_millis: int = 30000):
+    def shutdown(self, timeout_millis: float = 30_000):
         if self._shutdown:
             return
         shutdown_should_end = time.time() + (timeout_millis / 1000)

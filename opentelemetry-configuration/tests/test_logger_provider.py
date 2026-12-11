@@ -12,7 +12,6 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from opentelemetry._logs import get_logger_provider
 from opentelemetry.configuration._logger_provider import (
     _DEFAULT_EXPORT_TIMEOUT_MILLIS,
     _DEFAULT_MAX_EXPORT_BATCH_SIZE,
@@ -74,8 +73,9 @@ from opentelemetry.configuration.models import (
 from opentelemetry.configuration.models import (
     SimpleLogRecordProcessor as SimpleLogRecordProcessorConfig,
 )
-from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs._internal.export import (
+from opentelemetry.logs import get_logger_provider
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import (
     BatchLogRecordProcessor,
     ConsoleLogRecordExporter,
     SimpleLogRecordProcessor,
@@ -250,7 +250,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
                 sys.modules,
                 {
                     "opentelemetry.exporter.otlp.proto.http": None,
-                    "opentelemetry.exporter.otlp.proto.http._log_exporter": None,
+                    "opentelemetry.exporter.otlp.proto.http.log_exporter": None,
                 },
             ),
             self.assertRaises(ConfigurationError),
@@ -264,7 +264,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
                 sys.modules,
                 {
                     "opentelemetry.exporter.otlp.common.http": None,
-                    "opentelemetry.exporter.otlp.json.http._log_exporter": None,
+                    "opentelemetry.exporter.otlp.json.http.log_exporter": None,
                 },
             ),
             self.assertRaises(ConfigurationError) as ctx,
@@ -279,7 +279,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
                 sys.modules,
                 {
                     "grpc": None,
-                    "opentelemetry.exporter.otlp.proto.grpc._log_exporter": None,
+                    "opentelemetry.exporter.otlp.proto.grpc.log_exporter": None,
                 },
             ),
             self.assertRaises(ConfigurationError),
@@ -292,7 +292,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
             patch.dict(
                 sys.modules,
                 {
-                    "opentelemetry.exporter.otlp.json.file._log_exporter": None,
+                    "opentelemetry.exporter.otlp.json.file.log_exporter": None,
                 },
             ),
             self.assertRaises(ConfigurationError) as ctx,
@@ -308,7 +308,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
         with patch.dict(
             sys.modules,
             {
-                "opentelemetry.exporter.otlp.json.file._log_exporter": mock_module,
+                "opentelemetry.exporter.otlp.json.file.log_exporter": mock_module,
             },
         ):
             config = LogRecordExporterConfig(otlp_file_development=ExperimentalOtlpFileExporterConfig())
@@ -326,7 +326,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
         with patch.dict(
             sys.modules,
             {
-                "opentelemetry.exporter.otlp.json.file._log_exporter": mock_module,
+                "opentelemetry.exporter.otlp.json.file.log_exporter": mock_module,
             },
         ):
             config = LogRecordExporterConfig(
@@ -345,7 +345,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
         with patch.dict(
             sys.modules,
             {
-                "opentelemetry.exporter.otlp.json.file._log_exporter": mock_module,
+                "opentelemetry.exporter.otlp.json.file.log_exporter": mock_module,
             },
         ):
             config = LogRecordExporterConfig(
@@ -370,7 +370,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
             sys.modules,
             {
                 "opentelemetry.exporter.otlp.proto.http": mock_module,
-                "opentelemetry.exporter.otlp.proto.http._log_exporter": mock_log_module,
+                "opentelemetry.exporter.otlp.proto.http.log_exporter": mock_log_module,
             },
         ):
             config = LogRecordExporterConfig(
@@ -400,7 +400,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
             sys.modules,
             {
                 "opentelemetry.exporter.otlp.common.http": mock_common_module,
-                "opentelemetry.exporter.otlp.json.http._log_exporter": mock_exporter_module,
+                "opentelemetry.exporter.otlp.json.http.log_exporter": mock_exporter_module,
             },
         ):
             config = LogRecordExporterConfig(
@@ -436,7 +436,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
             sys.modules,
             {
                 "opentelemetry.exporter.otlp.proto.http": mock_module,
-                "opentelemetry.exporter.otlp.proto.http._log_exporter": mock_log_module,
+                "opentelemetry.exporter.otlp.proto.http.log_exporter": mock_log_module,
             },
         ):
             config = LogRecordExporterConfig(
@@ -460,7 +460,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
             sys.modules,
             {
                 "opentelemetry.exporter.otlp.proto.http": mock_module,
-                "opentelemetry.exporter.otlp.proto.http._log_exporter": mock_log_module,
+                "opentelemetry.exporter.otlp.proto.http.log_exporter": mock_log_module,
             },
         ):
             config = LogRecordExporterConfig(otlp_http=OtlpHttpExporterConfig(compression="deflate"))
@@ -480,7 +480,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
             sys.modules,
             {
                 "grpc": mock_grpc,
-                "opentelemetry.exporter.otlp.proto.grpc._log_exporter": mock_grpc_log_module,
+                "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_grpc_log_module,
             },
         ):
             config = LogRecordExporterConfig(
@@ -504,30 +504,59 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
                 mock_log_module = MagicMock()
                 mock_log_module.OTLPLogExporter = mock_exporter_cls
 
-                with patch.dict(
-                    sys.modules,
-                    {
-                        "opentelemetry.exporter.otlp.proto.http": MagicMock(),
-                        "opentelemetry.exporter.otlp.common.http": MagicMock(),
-                        f"opentelemetry.exporter.otlp.{protocol}.http._log_exporter": mock_log_module,
-                    },
+                with (
+                    tempfile.TemporaryDirectory() as tmp_dir,
+                    patch.dict(
+                        sys.modules,
+                        {
+                            "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+                            "opentelemetry.exporter.otlp.common.http": MagicMock(),
+                            f"opentelemetry.exporter.otlp.{protocol}.http.log_exporter": mock_log_module,
+                        },
+                    ),
                 ):
+                    paths = {}
+                    for name in ("ca", "client", "client_key"):
+                        paths[name] = os.path.join(tmp_dir, f"{name}.pem")
+                        with open(paths[name], "wb") as file:
+                            file.write(b"data")
+
                     config = LogRecordExporterConfig(
                         otlp_http=OtlpHttpExporterConfig(
                             encoding=encoding,
                             tls=HttpTlsConfig(
-                                ca_file="/certs/ca.pem",
-                                key_file="/certs/client.key",
-                                cert_file="/certs/client.pem",
+                                ca_file=paths["ca"],
+                                key_file=paths["client_key"],
+                                cert_file=paths["client"],
                             ),
                         )
                     )
                     _create_log_record_exporter(config)
 
                 call_kwargs = mock_exporter_cls.call_args.kwargs
-                self.assertEqual(call_kwargs["certificate_file"], "/certs/ca.pem")
-                self.assertEqual(call_kwargs["client_key_file"], "/certs/client.key")
-                self.assertEqual(call_kwargs["client_certificate_file"], "/certs/client.pem")
+                self.assertEqual(call_kwargs["certificate_file"], paths["ca"])
+                self.assertEqual(call_kwargs["client_key_file"], paths["client_key"])
+                self.assertEqual(call_kwargs["client_certificate_file"], paths["client"])
+
+    def test_otlp_http_tls_missing_file_raises(self):
+        mock_log_module = MagicMock()
+        with (
+            tempfile.TemporaryDirectory() as tmp_dir,
+            patch.dict(
+                sys.modules,
+                {
+                    "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+                    "opentelemetry.exporter.otlp.proto.http.log_exporter": mock_log_module,
+                },
+            ),
+            self.assertRaises(ConfigurationError) as ctx,
+        ):
+            config = LogRecordExporterConfig(
+                otlp_http=OtlpHttpExporterConfig(tls=HttpTlsConfig(ca_file=os.path.join(tmp_dir, "missing.pem")))
+            )
+            _create_log_record_exporter(config)
+        self.assertIn("tls.ca_file", str(ctx.exception))
+        mock_log_module.OTLPLogExporter.assert_not_called()
 
     def test_otlp_grpc_http_endpoint_overrides_tls_insecure(self):
         mock_exporter_cls = MagicMock()
@@ -536,7 +565,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
 
         with patch.dict(
             sys.modules,
-            {"grpc": MagicMock(), "opentelemetry.exporter.otlp.proto.grpc._log_exporter": mock_grpc_log_module},
+            {"grpc": MagicMock(), "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_grpc_log_module},
         ):
             config = LogRecordExporterConfig(
                 otlp_grpc=OtlpGrpcExporterConfig(endpoint="http://collector:4317", tls=GrpcTlsConfig(insecure=False))
@@ -555,7 +584,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
                     sys.modules,
                     {
                         "grpc": MagicMock(),
-                        "opentelemetry.exporter.otlp.proto.grpc._log_exporter": mock_module,
+                        "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_module,
                     },
                 ),
             ):
@@ -579,7 +608,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
                 sys.modules,
                 {
                     "grpc": mock_grpc,
-                    "opentelemetry.exporter.otlp.proto.grpc._log_exporter": mock_grpc_log_module,
+                    "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_grpc_log_module,
                 },
             ),
         ):
@@ -611,14 +640,14 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
                 LogRecordExporterConfig(otlp_http=OtlpHttpExporterConfig(timeout=0)),
                 {
                     "opentelemetry.exporter.otlp.proto.http": MagicMock(),
-                    "opentelemetry.exporter.otlp.proto.http._log_exporter": mock_exporter_module,
+                    "opentelemetry.exporter.otlp.proto.http.log_exporter": mock_exporter_module,
                 },
             ),
             (
                 LogRecordExporterConfig(otlp_grpc=OtlpGrpcExporterConfig(timeout=0)),
                 {
                     "grpc": MagicMock(),
-                    "opentelemetry.exporter.otlp.proto.grpc._log_exporter": mock_exporter_module,
+                    "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_exporter_module,
                 },
             ),
         )
@@ -636,7 +665,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
             sys.modules,
             {
                 "opentelemetry.exporter.otlp.proto.http": MagicMock(),
-                "opentelemetry.exporter.otlp.proto.http._log_exporter": mock_exporter_module,
+                "opentelemetry.exporter.otlp.proto.http.log_exporter": mock_exporter_module,
             },
         ):
             _create_log_record_exporter(
@@ -647,11 +676,11 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
     def test_otlp_unsupported_size_limits_warn(self):
         modules = {
             "grpc": MagicMock(),
-            "opentelemetry.exporter.otlp.proto.grpc._log_exporter": MagicMock(),
+            "opentelemetry.exporter.otlp.proto.grpc.log_exporter": MagicMock(),
             "opentelemetry.exporter.otlp.proto.http": MagicMock(),
-            "opentelemetry.exporter.otlp.proto.http._log_exporter": MagicMock(),
+            "opentelemetry.exporter.otlp.proto.http.log_exporter": MagicMock(),
             "opentelemetry.exporter.otlp.common.http": MagicMock(),
-            "opentelemetry.exporter.otlp.json.http._log_exporter": MagicMock(),
+            "opentelemetry.exporter.otlp.json.http.log_exporter": MagicMock(),
         }
         cases = [
             (
