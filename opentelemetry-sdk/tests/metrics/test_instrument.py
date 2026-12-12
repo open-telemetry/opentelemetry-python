@@ -9,7 +9,7 @@ from logging import WARNING
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from opentelemetry.context import Context
+from opentelemetry.context import Context, attach, detach
 from opentelemetry.metrics import Observation
 from opentelemetry.metrics._internal.instrument import CallbackOptions
 from opentelemetry.sdk.metrics import (
@@ -44,6 +44,19 @@ class TestCounter(TestCase):
         counter.add(1.0)
         mc.consume_measurement.assert_called_once()
 
+    def test_add_preserves_explicit_empty_context(self):
+        mc = Mock()
+        counter = _Counter("name", Mock(), mc)
+        context = Context()
+        token = attach(Context({"ambient": True}))
+        try:
+            counter.add(1.0, context=context)
+        finally:
+            detach(token)
+
+        measurement = mc.consume_measurement.call_args.args[0]
+        self.assertIs(measurement.context, context)
+
     def test_add_non_monotonic(self):
         mc = Mock()
         counter = _Counter("name", Mock(), mc)
@@ -77,6 +90,19 @@ class TestUpDownCounter(TestCase):
         counter = _UpDownCounter("name", Mock(), mc)
         counter.add(1.0)
         mc.consume_measurement.assert_called_once()
+
+    def test_add_preserves_explicit_empty_context(self):
+        mc = Mock()
+        counter = _UpDownCounter("name", Mock(), mc)
+        context = Context()
+        token = attach(Context({"ambient": True}))
+        try:
+            counter.add(1.0, context=context)
+        finally:
+            detach(token)
+
+        measurement = mc.consume_measurement.call_args.args[0]
+        self.assertIs(measurement.context, context)
 
     def test_add_non_monotonic(self):
         mc = Mock()
@@ -184,6 +210,22 @@ class TestObservableGauge(TestCase):
                 ),
             ]
         )
+
+    def test_callable_callback_preserves_explicit_empty_context(self):
+        context = Context()
+        observable_gauge = _ObservableGauge(
+            "name",
+            Mock(),
+            Mock(),
+            [lambda options: [Observation(1, context=context)]],
+        )
+        token = attach(Context({"ambient": True}))
+        try:
+            measurements = list(observable_gauge.callback(CallbackOptions()))
+        finally:
+            detach(token)
+
+        self.assertIs(measurements[0].context, context)
 
     def test_callable_multiple_callable_callback(self):
         observable_gauge = _ObservableGauge("name", Mock(), Mock(), [callable_callback_0, callable_callback_1])
@@ -436,6 +478,19 @@ class TestGauge(TestCase):
         gauge.set(1.0)
         mc.consume_measurement.assert_called_once()
 
+    def test_set_preserves_explicit_empty_context(self):
+        mc = Mock()
+        gauge = _Gauge("name", Mock(), mc)
+        context = Context()
+        token = attach(Context({"ambient": True}))
+        try:
+            gauge.set(1.0, context=context)
+        finally:
+            detach(token)
+
+        measurement = mc.consume_measurement.call_args.args[0]
+        self.assertIs(measurement.context, context)
+
     def test_set_nan(self):
         mc = Mock()
         gauge = _Gauge("name", Mock(), mc)
@@ -533,6 +588,19 @@ class TestHistogram(TestCase):
         hist = _Histogram("name", Mock(), mc)
         hist.record(1.0)
         mc.consume_measurement.assert_called_once()
+
+    def test_record_preserves_explicit_empty_context(self):
+        mc = Mock()
+        histogram = _Histogram("name", Mock(), mc)
+        context = Context()
+        token = attach(Context({"ambient": True}))
+        try:
+            histogram.record(1.0, context=context)
+        finally:
+            detach(token)
+
+        measurement = mc.consume_measurement.call_args.args[0]
+        self.assertIs(measurement.context, context)
 
     def test_record_non_monotonic(self):
         mc = Mock()
