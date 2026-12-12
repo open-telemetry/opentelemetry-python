@@ -19,7 +19,7 @@ from opentelemetry.codegen.json.runtime.json_codec import (
     encode_hex,
     encode_int64,
     encode_repeated,
-    validate_int_type,
+    _validate_int_type,
     validate_type,
 )
 
@@ -213,21 +213,21 @@ def test_validate_type() -> None:
 
 
 def test_validate_int_type() -> None:
-    assert validate_int_type(0, "field") == 0
-    assert validate_int_type(1, "field") == 1
-    assert validate_int_type(_Color.GREEN, "field") == _Color.GREEN
+    assert _validate_int_type(0, "field") == 0
+    assert _validate_int_type(1, "field") == 1
+    assert _validate_int_type(_Color.GREEN, "field") == _Color.GREEN
 
     with pytest.raises(TypeError, match="Field 'field' expected <class 'int'>, got bool"):
-        validate_int_type(True, "field")
+        _validate_int_type(True, "field")
 
     with pytest.raises(TypeError, match="Field 'field' expected <class 'int'>, got bool"):
-        validate_int_type(False, "field")
+        _validate_int_type(False, "field")
 
     with pytest.raises(TypeError, match="Field 'field' expected <class 'int'>, got str"):
-        validate_int_type("1", "field")
+        _validate_int_type("1", "field")
 
     with pytest.raises(TypeError, match="Field 'field' expected <class 'int'>, got float"):
-        validate_int_type(1.0, "field")
+        _validate_int_type(1.0, "field")
 
 
 @pytest.mark.parametrize(

@@ -243,7 +243,7 @@ def validate_type(
         raise TypeError(f"Field '{field_name}' expected {expected_types}, got {type(value).__name__}")
 
 
-def validate_int_type(
+def _validate_int_type(
     value: typing.Any,
     field_name: str,
 ) -> int:
