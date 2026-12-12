@@ -1,0 +1,1 @@
+`opentelemetry-exporter-otlp-proto-http`: parse HTTP error response bodies by Content-Type
