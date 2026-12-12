@@ -18,9 +18,12 @@ from opentelemetry.sdk.metrics._internal._view_instrument_match import (
 from opentelemetry.sdk.metrics._internal.aggregation import (
     Aggregation,
     AggregationTemporality,
+    DefaultAggregation,
+    DropAggregation,
     ExplicitBucketHistogramAggregation,
     ExponentialBucketHistogramAggregation,
-    _DropAggregation,
+    LastValueAggregation,
+    SumAggregation,
     _ExplicitBucketHistogramAggregation,
     _ExponentialBucketHistogramAggregation,
     _LastValueAggregation,
@@ -192,24 +195,18 @@ class MetricReaderStorage:
                     elif isinstance(
                         # pylint: disable=protected-access
                         view_instrument_match._aggregation,
-                        _DropAggregation,
-                    ):
-                        continue
-
-                    elif isinstance(
-                        # pylint: disable=protected-access
-                        view_instrument_match._aggregation,
                         _ExponentialBucketHistogramAggregation,
                     ):
                         data = ExponentialHistogram(
                             data_points=data_points,
                             aggregation_temporality=aggregation_temporality,
                         )
+                    else:
+                        continue
 
                     metrics.append(
                         Metric(
                             # pylint: disable=protected-access
-                            # pylint: disable=possibly-used-before-assignment
                             name=view_instrument_match._name,
                             description=view_instrument_match._description,
                             unit=view_instrument_match._instrument.unit,
@@ -277,25 +274,40 @@ class MetricReaderStorage:
         object should be created, `false` otherwise.
         """
 
-        result = True
-
         # pylint: disable=protected-access
-        if (
-            not _is_view_stream_disabled(view, instrument)
-            and isinstance(instrument, Asynchronous)
-            and isinstance(
-                view._aggregation,
-                (
-                    ExplicitBucketHistogramAggregation,
-                    ExponentialBucketHistogramAggregation,
-                ),
+        if _is_view_stream_disabled(view, instrument):
+            return True
+
+        if isinstance(view._aggregation, Aggregation) and not isinstance(
+            view._aggregation,
+            (
+                DefaultAggregation,
+                DropAggregation,
+                ExplicitBucketHistogramAggregation,
+                ExponentialBucketHistogramAggregation,
+                LastValueAggregation,
+                SumAggregation,
+            ),
+        ):
+            _logger.warning(
+                "Unsupported aggregation %s for instrument %s",
+                type(view._aggregation).__name__,
+                instrument.name,
             )
+            return False
+
+        if isinstance(instrument, Asynchronous) and isinstance(
+            view._aggregation,
+            (
+                ExplicitBucketHistogramAggregation,
+                ExponentialBucketHistogramAggregation,
+            ),
         ):
             _logger.warning(
                 "View %s and instrument %s will produce semantic errors when matched, the view has not been applied.",
                 view,
                 instrument,
             )
-            result = False
+            return False
 
-        return result
+        return True
