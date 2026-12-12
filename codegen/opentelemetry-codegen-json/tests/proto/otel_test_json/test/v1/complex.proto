@@ -31,6 +31,11 @@ message NumericTest {
   fixed64 f64_val = 10;
   sfixed32 sf32_val = 11;
   sfixed64 sf64_val = 12;
+  repeated int32 rep_i32_val = 13;
+  repeated uint32 rep_u32_val = 14;
+  repeated sint32 rep_si32_val = 15;
+  repeated fixed32 rep_f32_val = 16;
+  repeated sfixed32 rep_sf32_val = 17;
 }
 
 message OneofSuite {
