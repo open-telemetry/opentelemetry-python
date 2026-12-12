@@ -381,9 +381,35 @@ class ConcurrentMultiSpanProcessor(SpanProcessor):
         return all_flushed
 
 
+def _coerce_name(name: str, kind: str) -> str:
+    """Return ``name`` as a string, warning if it is not one already.
+
+    A non-string span or event name otherwise survives until export, where
+    encoders reject it with an opaque error and the whole batch is lost.
+    Converting here keeps the span exportable and points at the call site
+    through the warning. The value itself is not logged: it may be large
+    or sensitive, and its ``__str__``/``__repr__`` may raise.
+    """
+    if isinstance(name, str):
+        return name
+    logger.warning(
+        "Invalid %s name type %s, expected str. Converting to string.",
+        kind,
+        type(name).__name__,
+    )
+    if isinstance(name, bytes):
+        return name.decode("utf-8", errors="replace")
+    try:
+        converted = str(name)
+    except Exception:  # pylint: disable=broad-exception-caught
+        return f"<invalid {kind} name>"
+    # A broken __str__ can return a non-string despite the type contract.
+    return converted if isinstance(converted, str) else f"<invalid {kind} name>"
+
+
 class EventBase(abc.ABC):
     def __init__(self, name: str, timestamp: int | None = None) -> None:
-        self._name = name
+        self._name = _coerce_name(name, "event")
         if timestamp is None:
             self._timestamp = time_ns()
         else:
@@ -480,7 +506,7 @@ class ReadableSpan:
         *,
         _type: str | None = None,
     ) -> None:
-        self._name = name
+        self._name = _coerce_name(name, "span")
         self._context = context
         self._kind = kind
         self._type_value = _type
@@ -1057,7 +1083,7 @@ class Span(trace_api.Span, ReadableSpan):
 
     @_check_span_ended
     def update_name(self, name: str) -> None:
-        self._name = name
+        self._name = _coerce_name(name, "span")
 
     def _is_mutable(self) -> bool:
         return self._end_time is None or self._ending_thread == threading.get_ident()
