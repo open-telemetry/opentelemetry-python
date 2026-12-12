@@ -8,6 +8,7 @@ from typing import Any
 import pytest  # type: ignore
 
 from opentelemetry.codegen.json.runtime.json_codec import (
+    _validate_int_type,
     decode_base64,
     decode_enum,
     decode_float,
@@ -19,7 +20,6 @@ from opentelemetry.codegen.json.runtime.json_codec import (
     encode_hex,
     encode_int64,
     encode_repeated,
-    _validate_int_type,
     validate_type,
 )
 
