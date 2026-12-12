@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: convert non-string span and event names to strings with a warning
