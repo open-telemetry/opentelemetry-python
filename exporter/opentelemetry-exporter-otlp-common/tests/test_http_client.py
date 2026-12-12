@@ -1,7 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
-# pylint: disable=unexpected-keyword-arg
+# pylint: disable=unexpected-keyword-arg,too-many-public-methods
 
 import gzip
 import math
@@ -571,3 +571,78 @@ class TestOTLPHTTPClient(unittest.TestCase):
 
         with self.subTest(value="absent"):
             self.assertIsNone(_extract_retry_after(_TestHTTPResult()))
+
+    def test_parse_error_response_hook_used_on_non_retryable_failure(self):
+        transport = _TestHTTPTransport(_TestHTTPResult(status_code=400, reason="Bad Request"))
+        client = _OTLPHTTPClient(
+            transport=transport,
+            endpoint="http://example.test/v1/traces",
+            kind="spans",
+            jitter=0.0,
+            parse_error_response=lambda _res: "detailed server error",
+        )
+
+        with self.assertLogs("opentelemetry.exporter.otlp.common.http", level="ERROR") as logs:
+            result = client.export(b"payload")
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.status_code, 400)
+        self.assertEqual(result.reason, "Bad Request")
+        self.assertIn("reason: detailed server error", logs.output[0])
+
+    def test_parse_error_response_hook_used_on_transient_failure(self):
+        shutdown_event = Mock(spec=threading.Event)
+        shutdown_event.is_set.return_value = False
+        shutdown_event.wait.return_value = False
+        transport = _TestHTTPTransport(
+            _TestHTTPResult(status_code=503, reason="Service Unavailable"),
+            _TestHTTPResult(status_code=200, reason="OK"),
+        )
+        client = _OTLPHTTPClient(
+            transport=transport,
+            endpoint="http://example.test/v1/traces",
+            kind="spans",
+            jitter=0.0,
+            parse_error_response=lambda _res: "collector overloaded",
+        )
+        # pylint: disable-next=protected-access
+        client._shutdown_event = shutdown_event
+
+        with self.assertLogs("opentelemetry.exporter.otlp.common.http", level="WARNING") as logs:
+            result = client.export(b"payload")
+
+        self.assertTrue(result.success)
+        self.assertIn("Transient error collector overloaded encountered", logs.output[0])
+
+    def test_parse_error_response_fallbacks(self):
+        cases = (
+            ("returns_none", lambda _res: None),
+            ("raises_exception", Mock(side_effect=RuntimeError("boom"))),
+        )
+        for label, parser in cases:
+            with self.subTest(label):
+                transport = _TestHTTPTransport(_TestHTTPResult(status_code=400, reason="Bad Request"))
+                client = _OTLPHTTPClient(
+                    transport=transport,
+                    endpoint="http://example.test/v1/traces",
+                    kind="spans",
+                    jitter=0.0,
+                    parse_error_response=parser,
+                )
+
+                with self.assertLogs("opentelemetry.exporter.otlp.common.http", level="ERROR") as logs:
+                    result = client.export(b"payload")
+
+                self.assertFalse(result.success)
+                self.assertEqual(result.reason, "Bad Request")
+                self.assertIn("reason: Bad Request", logs.output[0])
+
+    def test_default_error_logging_without_parser(self):
+        transport = _TestHTTPTransport(_TestHTTPResult(status_code=400, reason="Bad Request"))
+        client = self._client(transport)
+
+        with self.assertLogs("opentelemetry.exporter.otlp.common.http", level="ERROR") as logs:
+            result = client.export(b"payload")
+
+        self.assertFalse(result.success)
+        self.assertIn("reason: Bad Request", logs.output[0])

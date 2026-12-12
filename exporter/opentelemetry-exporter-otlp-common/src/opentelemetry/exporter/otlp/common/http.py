@@ -11,7 +11,7 @@ import random
 import threading
 import time
 import zlib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timezone
 from email.utils import parsedate_to_datetime
@@ -128,6 +128,7 @@ class _OTLPHTTPClient:
         headers: Mapping[str, str] | None = None,
         jitter: float = _DEFAULT_JITTER,
         logger: logging.Logger | None = None,
+        parse_error_response: Callable[[BaseHTTPResult], str | None] | None = None,
     ) -> None:
         self._transport = transport
         self._endpoint = endpoint
@@ -141,6 +142,7 @@ class _OTLPHTTPClient:
         self._kind = kind
         self._jitter = min(max(jitter, 0.0), 1.0)
         self._logger = logger if logger is not None else _logger
+        self._parse_error_response = parse_error_response
         self._shutdown = False
         self._shutdown_event = threading.Event()
 
@@ -183,6 +185,15 @@ class _OTLPHTTPClient:
             )
         return result
 
+    def _extract_error_reason(self, result: BaseHTTPResult) -> str | None:
+        if self._parse_error_response is None:
+            return result.reason
+        try:
+            return self._parse_error_response(result) or result.reason
+        # pylint: disable-next=broad-exception-caught
+        except Exception:
+            return result.reason
+
     def export(self, data: bytes) -> _ExportResult:
         """Export a serialized payload, retrying on transient failures.
 
@@ -196,6 +207,7 @@ class _OTLPHTTPClient:
             backoff = self._compute_backoff(retry)
             status_code: int | None = None
             reason: str | None = None
+            error_reason: str | None = None
             export_error: Exception | None
             retryable: bool
 
@@ -211,6 +223,7 @@ class _OTLPHTTPClient:
                 if status_code is not None and 200 <= status_code < 400:
                     return _ExportResult(True, status_code, reason, None)
                 export_error = result.error
+                error_reason = self._extract_error_reason(result) if result.error is None else reason
                 retryable = (
                     _is_retryable(status_code) if status_code else self._transport.is_connection_error(result.error)
                 )
@@ -222,7 +235,7 @@ class _OTLPHTTPClient:
                     "Failed to export %s batch code: %s, reason: %s",
                     self._kind,
                     status_code,
-                    reason or export_error or "unknown",
+                    error_reason or export_error or "unknown",
                 )
                 return _ExportResult(False, status_code, reason, export_error)
 
@@ -235,7 +248,7 @@ class _OTLPHTTPClient:
 
             self._logger.warning(
                 "Transient error %s encountered while exporting %s batch, retrying in %.2fs.",
-                reason or export_error,
+                error_reason or export_error,
                 self._kind,
                 backoff,
             )

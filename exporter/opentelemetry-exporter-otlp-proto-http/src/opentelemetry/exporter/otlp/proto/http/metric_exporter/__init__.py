@@ -36,6 +36,7 @@ from opentelemetry.exporter.otlp.proto.http._common import (
     _is_request_too_large,
     _load_session_from_envvar,
     _normalize_compression,
+    _parse_error_response,
     _resolve_compression,
     _resolve_endpoint,
     _resolve_headers,
@@ -217,6 +218,7 @@ class OTLPMetricExporter(MetricExporter):
             compression=self._compression,
             headers=_resolve_headers(headers, OTEL_EXPORTER_OTLP_METRICS_HEADERS),
             logger=_logger,
+            parse_error_response=_parse_error_response,
         )
         self._max_export_batch_size: int | None = max_export_batch_size
         self._max_request_size = _DEFAULT_MAX_REQUEST_SIZE if max_request_size is None else max_request_size

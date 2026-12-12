@@ -7,10 +7,12 @@ import os
 import sys
 import unittest
 from logging import WARNING
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import requests
+from google.rpc.status_pb2 import Status
 
+from opentelemetry.exporter.http.transport._base import BaseHTTPResult
 from opentelemetry.exporter.http.transport._requests import (
     RequestsHTTPTransport,
 )
@@ -21,6 +23,7 @@ from opentelemetry.exporter.otlp.proto.http._common import (
     _build_transport,
     _load_session_from_envvar,
     _normalize_compression,
+    _parse_error_response,
     _resolve_compression,
     _resolve_endpoint,
     _resolve_headers,
@@ -514,3 +517,59 @@ class TestLoadSessionFromEnvvar(unittest.TestCase):
         with self.assertRaises(ImportError) as cm:
             _load_session_from_envvar(_OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER)
         self.assertIn("pip install requests", str(cm.exception))
+
+
+class TestParseErrorResponse(unittest.TestCase):
+    @staticmethod
+    def _make_result(
+        *,
+        status_code: int = 400,
+        reason: str = "Bad Request",
+        body: bytes = b"",
+        headers: dict[str, str] | None = None,
+    ) -> BaseHTTPResult:
+        mock_result = Mock(spec=BaseHTTPResult)
+        mock_result.status_code = status_code
+        mock_result.reason = reason
+        mock_result.error = None
+        mock_result.content.return_value = body
+        mock_result.text.side_effect = lambda: body.decode("utf-8")
+        mock_result.headers.return_value = headers or {}
+        return mock_result
+
+    def test_protobuf_status_message(self):
+        pb_body = Status(code=3, message="invalid resource attribute").SerializeToString()
+        cases = (
+            ("exact_header", {"content-type": "application/x-protobuf"}),
+            ("mixed_case_and_charset", {"Content-Type": "Application/X-Protobuf; charset=utf-8"}),
+        )
+        for label, headers in cases:
+            with self.subTest(label):
+                result = self._make_result(body=pb_body, headers=headers)
+                self.assertEqual(_parse_error_response(result), "invalid resource attribute")
+
+    def test_protobuf_fallbacks_to_reason(self):
+        cases = (
+            ("empty_message", Status(code=3, message="").SerializeToString()),
+            ("empty_body", b""),
+            ("malformed_bytes", b"\xff\xfe\xfd\x80\x81invalid-protobuf"),
+        )
+        for label, body in cases:
+            with self.subTest(label):
+                result = self._make_result(body=body, headers={"Content-Type": "application/x-protobuf"})
+                self.assertEqual(_parse_error_response(result), "Bad Request")
+
+    def test_non_protobuf_responses(self):
+        cases = (
+            ("plain_text", b"  missing auth token\n", {"Content-Type": "text/plain"}, "missing auth token"),
+            ("whitespace_only", b"   \n\t ", {"Content-Type": "text/plain"}, "Bad Request"),
+            ("empty_body", b"", {"Content-Type": "text/plain"}, "Bad Request"),
+            ("missing_content_type", b"gateway rejected payload", {}, "gateway rejected payload"),
+            ("missing_content_type_empty", b"", {}, "Bad Request"),
+            ("invalid_utf8_bytes", b"\xff\xfe\xfd", {"Content-Type": "text/plain"}, "Bad Request"),
+            ("malformed_content_type_header", b"plain detail", {"Content-Type": "invalid\nheader"}, "plain detail"),
+        )
+        for label, body, headers, expected in cases:
+            with self.subTest(label):
+                result = self._make_result(body=body, headers=headers)
+                self.assertEqual(_parse_error_response(result), expected)
