@@ -1346,6 +1346,32 @@ class TestSpan(unittest.TestCase):
             root.update_name("toor")
             self.assertEqual(root.name, "toor")
 
+    def test_non_string_span_name_is_converted_with_warning(self):
+        with self.assertLogs(level=WARNING) as logs:
+            span = self.tracer.start_span(123)  # type: ignore[arg-type]
+        self.assertEqual(span.name, "123")
+        self.assertIn("Invalid span name type int", logs.output[0])
+        span.end()
+
+    def test_non_string_update_and_event_names_are_converted(self):
+        with self.tracer.start_as_current_span("root") as root:
+            with self.assertLogs(level=WARNING):
+                root.update_name(456)  # type: ignore[arg-type]
+            self.assertEqual(root.name, "456")
+            with self.assertLogs(level=WARNING):
+                root.add_event(789)  # type: ignore[arg-type]
+            self.assertEqual(root.events[0].name, "789")
+
+    def test_unstringifiable_span_name_does_not_raise(self):
+        class BadName:
+            def __str__(self):
+                raise RuntimeError("cannot stringify")
+
+        with self.assertLogs(level=WARNING):
+            span = self.tracer.start_span(BadName())  # type: ignore[arg-type]
+        self.assertEqual(span.name, "<invalid span name>")
+        span.end()
+
     def test_start_span(self):
         """Start twice, end a not started"""
         span = trace._Span("name", mock.Mock(spec=trace_api.SpanContext))
