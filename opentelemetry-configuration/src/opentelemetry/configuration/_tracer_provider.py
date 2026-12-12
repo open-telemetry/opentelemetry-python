@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import ExitStack
 
 from opentelemetry import trace
 from opentelemetry.configuration._common import (
@@ -16,6 +17,7 @@ from opentelemetry.configuration._common import (
     _resolve_export_timeout,
     _resolve_otlp_grpc_endpoint,
     _resolve_otlp_http_endpoint,
+    _run_cleanup_callback,
     _scope_name_matches_glob,
     _validate_http_tls,
     _warn_unsupported_attribute_value_depth_limit,
@@ -83,6 +85,7 @@ from opentelemetry.sdk.trace import (
     _DEFAULT_OTEL_SPAN_EVENT_COUNT_LIMIT,
     _DEFAULT_OTEL_SPAN_LINK_COUNT_LIMIT,
     SpanLimits,
+    SpanProcessor,
     TracerProvider,
     _RuleBasedTracerConfigurator,
     _TracerConfig,
@@ -293,7 +296,7 @@ def _create_span_exporter(config: SpanExporterConfig) -> SpanExporter:
 
 def _create_span_processor(
     config: SpanProcessorConfig,
-) -> BatchSpanProcessor | SimpleSpanProcessor:
+) -> SpanProcessor:
     """Create a span processor from config, applying schema defaults to absent fields."""
     if config.batch is not None:
         batch = config.batch
@@ -315,6 +318,16 @@ def _create_span_processor(
         )
     if config.simple is not None:
         return SimpleSpanProcessor(_create_span_exporter(config.simple.exporter))
+    if config.additional_properties:
+        name, plugin_config = next(iter(config.additional_properties.items()))
+        processor = load_entry_point("opentelemetry_traces_processor", name, require_unique=True)(
+            **(plugin_config or {})
+        )
+        if not isinstance(processor, SpanProcessor):
+            raise ConfigurationError(
+                f"Span processor plugin '{name}' returned {type(processor).__name__}, which is not a SpanProcessor."
+            )
+        return processor
     raise ConfigurationError("No processor type specified in span processor config. Supported types: batch, simple.")
 
 
@@ -579,9 +592,20 @@ def create_tracer_provider(
         _tracer_configurator=tracer_configurator,
     )
 
-    if config is not None:
+    if config is None:
+        return provider
+
+    processors = []
+    with ExitStack() as cleanup:
+        cleanup.callback(_run_cleanup_callback, provider.shutdown)
         for proc_config in config.processors:
-            provider.add_span_processor(_create_span_processor(proc_config))
+            processor = _create_span_processor(proc_config)
+            cleanup.callback(_run_cleanup_callback, processor.shutdown)
+            processors.append(processor)
+        cleanup.pop_all()
+
+    for processor in processors:
+        provider.add_span_processor(processor)
 
     return provider
 
