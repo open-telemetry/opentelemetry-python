@@ -23,6 +23,7 @@ from opentelemetry.exporter.otlp.proto.http._common import (
     _is_request_too_large,
     _load_session_from_envvar,
     _normalize_compression,
+    _parse_error_response,
     _resolve_compression,
     _resolve_endpoint,
     _resolve_headers,
@@ -158,6 +159,7 @@ class OTLPSpanExporter(SpanExporter):
             compression=self._compression,
             headers=_resolve_headers(headers, OTEL_EXPORTER_OTLP_TRACES_HEADERS),
             logger=_logger,
+            parse_error_response=_parse_error_response,
         )
         self._shutdown = False
 

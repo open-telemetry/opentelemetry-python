@@ -11,6 +11,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 import requests
+from google.rpc.status_pb2 import Status
 from mocket import Mocket, Mocketizer, mocketize
 from mocket.mocks.mockhttp import Entry, Response
 
@@ -1277,6 +1278,24 @@ class TestOTLPMetricExporter(TestCase):
             "Tried to split and export an unsupported metric type",
             log.output[0],
         )
+
+    @mocketize
+    def test_export_logs_protobuf_error_status_message(self):
+        pb_body = Status(code=3, message="invalid metric payload").SerializeToString()
+        Entry.single_register(
+            Entry.POST,
+            _TEST_ENDPOINT,
+            status=400,
+            body=pb_body,
+            headers={"Content-Type": "application/x-protobuf"},
+        )
+        exporter = OTLPMetricExporter(endpoint=_TEST_ENDPOINT)
+
+        with self.assertLogs("opentelemetry.exporter.otlp.proto.http.metric_exporter", level="ERROR") as logs:
+            result = exporter.export(self.metrics["sum_int"])
+
+        self.assertEqual(result, MetricExportResult.FAILURE)
+        self.assertIn("reason: invalid metric payload", logs.output[0])
 
 
 def _resource_metrics(index: int, scope_metrics: list[pb2.ScopeMetrics]) -> pb2.ResourceMetrics:

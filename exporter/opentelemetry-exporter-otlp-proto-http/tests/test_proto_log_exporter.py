@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 
 import requests
 import urllib3.exceptions
+from google.rpc.status_pb2 import Status
 from mocket import Mocket, Mocketizer, mocketize
 from mocket.mocks.mockhttp import Entry, Response
 
@@ -623,3 +624,21 @@ class TestOTLPHTTPLogExporter(unittest.TestCase):
 
         self.assertEqual(result, LogRecordExportResult.FAILURE)
         self.assertIsNone(Mocket.last_request())
+
+    @mocketize
+    def test_export_logs_protobuf_error_status_message(self):
+        pb_body = Status(code=3, message="invalid log record payload").SerializeToString()
+        Entry.single_register(
+            Entry.POST,
+            _TEST_ENDPOINT,
+            status=400,
+            body=pb_body,
+            headers={"Content-Type": "application/x-protobuf"},
+        )
+        exporter = OTLPLogExporter(endpoint=_TEST_ENDPOINT)
+
+        with self.assertLogs(_LOGGER_NAME, level="ERROR") as logs:
+            result = exporter.export([_make_log_record()])
+
+        self.assertEqual(result, LogRecordExportResult.FAILURE)
+        self.assertIn("reason: invalid log record payload", logs.output[0])

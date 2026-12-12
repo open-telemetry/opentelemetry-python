@@ -15,6 +15,7 @@ from unittest.mock import Mock, patch
 
 import requests
 import urllib3.exceptions
+from google.rpc.status_pb2 import Status
 from mocket import Mocket, Mocketizer, mocketize
 from mocket.mocks.mockhttp import Entry, Response
 
@@ -773,3 +774,21 @@ class TestOTLPSpanExporter(unittest.TestCase):
 
         self.assertEqual(result, SpanExportResult.FAILURE)
         self.assertIsNone(Mocket.last_request())
+
+    @mocketize
+    def test_export_logs_protobuf_error_status_message(self):
+        pb_body = Status(code=3, message="invalid span payload").SerializeToString()
+        Entry.single_register(
+            Entry.POST,
+            _TEST_ENDPOINT,
+            status=400,
+            body=pb_body,
+            headers={"Content-Type": "application/x-protobuf"},
+        )
+        exporter = OTLPSpanExporter(endpoint=_TEST_ENDPOINT)
+
+        with self.assertLogs(_LOGGER_NAME, level="ERROR") as logs:
+            result = exporter.export(self._make_span())
+
+        self.assertEqual(result, SpanExportResult.FAILURE)
+        self.assertIn("reason: invalid span payload", logs.output[0])

@@ -6,8 +6,12 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Mapping
+from email.message import EmailMessage
 from os import environ
 from typing import TYPE_CHECKING, Literal
+
+from google.protobuf.message import DecodeError
+from google.rpc.status_pb2 import Status
 
 from opentelemetry.exporter.http.transport._requests import (
     RequestsHTTPTransport,
@@ -33,7 +37,10 @@ from opentelemetry.util.re import parse_env_headers
 if TYPE_CHECKING:
     import requests
 
-    from opentelemetry.exporter.http.transport._base import BaseHTTPTransport
+    from opentelemetry.exporter.http.transport._base import (
+        BaseHTTPResult,
+        BaseHTTPTransport,
+    )
 
     _CredentialEnvVar = Literal[
         "OTEL_PYTHON_EXPORTER_OTLP_HTTP_LOGS_CREDENTIAL_PROVIDER",
@@ -209,3 +216,37 @@ def _build_transport(
     )
 
     return RequestsHTTPTransport(verify=verify, cert=cert, session=session)
+
+
+def _get_content_type(headers: Mapping[str, str]) -> str:
+    """Return the normalized MIME media type from response headers, or empty string."""
+    raw = next((value for key, value in headers.items() if key.lower() == "content-type"), "")
+    if not raw.strip():
+        return ""
+    msg = EmailMessage()
+    try:
+        msg["Content-Type"] = raw
+    except ValueError:
+        return ""
+    return msg.get_content_type()
+
+
+def _parse_error_response(result: BaseHTTPResult) -> str | None:
+    """Extract a human-readable error message from an OTLP Protobuf/HTTP error response."""
+    content_type = _get_content_type(result.headers())
+    if content_type == "application/x-protobuf":
+        content = result.content()
+        if not content:
+            return result.reason
+        status = Status()
+        try:
+            status.ParseFromString(content)
+        except DecodeError:
+            return result.reason
+        return status.message or result.reason
+
+    try:
+        text = result.text().strip()
+    except UnicodeDecodeError:
+        return result.reason
+    return text or result.reason
