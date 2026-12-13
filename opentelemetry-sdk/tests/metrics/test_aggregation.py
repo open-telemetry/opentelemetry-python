@@ -554,6 +554,7 @@ class TestExplicitBucketHistogramAggregation(TestCase):
             [10, 50, float("inf")],
             [float("-inf"), 50, 100],
             [True, 10, 20],
+            [10, 10**400],
             "invalid_string_boundaries",
             b"invalid_bytes_boundaries",
             123,
@@ -574,7 +575,14 @@ class TestExplicitBucketHistogramAggregation(TestCase):
         for valid_boundaries in valid_boundaries_list:
             with self.subTest(boundaries=valid_boundaries):
                 aggregation = ExplicitBucketHistogramAggregation(boundaries=valid_boundaries)
-                self.assertEqual(aggregation._boundaries, valid_boundaries)
+                expected = tuple(valid_boundaries) if valid_boundaries is not None else None
+                self.assertEqual(aggregation._boundaries, expected)
+
+        # Mutating the input list after construction must not affect stored boundaries
+        mutable_boundaries = [1.0, 2.0, 3.0]
+        aggregation = ExplicitBucketHistogramAggregation(boundaries=mutable_boundaries)
+        mutable_boundaries.append(4.0)
+        self.assertEqual(aggregation._boundaries, (1.0, 2.0, 3.0))
 
 
 class TestAggregationFactory(TestCase):
