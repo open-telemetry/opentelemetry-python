@@ -44,6 +44,6 @@ References
 ----------
 
 * `OpenTelemetry <https://opentelemetry.io/>`_
-* `OpenTelemetry Protocol Specification <https://github.com/open-telemetry/oteps/blob/main/text/0035-opentelemetry-protocol.md>`_
+* `OpenTelemetry Protocol Specification <https://github.com/open-telemetry/opentelemetry-proto/blob/main/docs/specification.md>`_
 * `requests <https://requests.readthedocs.io>`_
 * `urllib3 <https://urllib3.readthedocs.io>`_
