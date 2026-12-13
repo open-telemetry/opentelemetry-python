@@ -1,0 +1,1 @@
+`opentelemetry-exporter-otlp-proto-common`, `opentelemetry-exporter-otlp-json-common`: encode `trace_state` on `Span.Link` in OTLP trace encoders

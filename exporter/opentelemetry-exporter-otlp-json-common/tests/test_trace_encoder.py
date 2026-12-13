@@ -111,6 +111,31 @@ class TestOTLPTraceEncoder(unittest.TestCase):
             int(JSONSpanFlags.SPAN_FLAGS_CONTEXT_HAS_IS_REMOTE_MASK),
         )
 
+    def test_encode_span_link_trace_state(self):
+        linked_with_state = SpanContext(
+            TRACE_ID,
+            0x2222222222222222,
+            is_remote=True,
+            trace_state=TraceState([("vendor", "v1"), ("congo", "t61rcWkgMzE")]),
+        )
+        linked_empty_state = SpanContext(TRACE_ID, 0x3333333333333333, is_remote=False)
+        span = make_span(
+            links=(
+                Link(context=linked_with_state),
+                Link(context=linked_empty_state),
+            )
+        )
+        result = encode_spans([span])
+        encoded = _get_span(result)
+
+        self.assertEqual(len(encoded.links), 2)
+        self.assertEqual(encoded.links[0].trace_state, "vendor=v1,congo=t61rcWkgMzE")
+        self.assertEqual(encoded.links[1].trace_state, "")
+
+        json_links = result.to_dict()["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["links"]
+        self.assertEqual(json_links[0]["traceState"], "vendor=v1,congo=t61rcWkgMzE")
+        self.assertNotIn("traceState", json_links[1])
+
     def test_encode_span_status(self):
         cases = [
             ("unset", StatusCode.UNSET, None, 0),
