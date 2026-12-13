@@ -26,6 +26,7 @@ from time import time_ns
 from types import MappingProxyType, TracebackType
 from typing import (
     Any,
+    Literal,
 )
 from warnings import filterwarnings
 
@@ -381,7 +382,7 @@ class ConcurrentMultiSpanProcessor(SpanProcessor):
         return all_flushed
 
 
-def _coerce_name(name: str, kind: str) -> str:
+def _coerce_name(name: str, kind: Literal["span", "event"]) -> str:
     """Return ``name`` as a string, warning if it is not one already.
 
     A non-string span or event name otherwise survives until export, where
@@ -398,7 +399,9 @@ def _coerce_name(name: str, kind: str) -> str:
         type(name).__name__,
     )
     if isinstance(name, bytes):
-        return name.decode("utf-8", errors="replace")
+        # Call bytes.decode directly so a bytes subclass that overrides
+        # decode cannot make this raise.
+        return bytes.decode(name, "utf-8", errors="replace")
     try:
         converted = str(name)
     except Exception:  # pylint: disable=broad-exception-caught
@@ -1310,6 +1313,10 @@ class Tracer(trace_api.Tracer):
             trace_id = self.id_generator.generate_trace_id()
         else:
             trace_id = parent_span_context.trace_id
+
+        # Normalize the name before sampling so samplers only ever see a
+        # string, the same value the span will carry.
+        name = _coerce_name(name, "span")
 
         # The sampler decides whether to create a real or no-op span at the
         # time of span creation. No-op spans do not record events, and are not
