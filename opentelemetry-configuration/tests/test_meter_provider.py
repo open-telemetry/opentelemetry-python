@@ -167,11 +167,16 @@ class TestCreateMeterProviderBasic(unittest.TestCase):
         self.assertIsInstance(reader, PeriodicExportingMetricReader)
         self.assertEqual(reader._export_interval_millis, 60000.0)
 
-    def test_view_matching_mode_warns(self):
-        config = MeterProviderConfig(readers=[], view_matching_mode_development=ExperimentalViewMatchingMode.composable)
-        with self.assertLogs("opentelemetry.configuration._meter_provider", level="WARNING") as logs:
-            create_meter_provider(config)
-        self.assertIn("view_matching_mode/development is not yet supported", logs.output[0])
+    def test_view_matching_mode(self):
+        for mode, expected in (
+            (None, "independent"),
+            (ExperimentalViewMatchingMode.independent, "independent"),
+            (ExperimentalViewMatchingMode.composable, "composable"),
+        ):
+            with self.subTest(mode=mode):
+                config = MeterProviderConfig(readers=[], view_matching_mode_development=mode)
+                provider = create_meter_provider(config)
+                self.assertEqual(provider._sdk_config.view_matching_mode, expected)
 
     def test_configure_none_does_not_set_global(self):
         original = __import__("opentelemetry.metrics", fromlist=["get_meter_provider"]).get_meter_provider()

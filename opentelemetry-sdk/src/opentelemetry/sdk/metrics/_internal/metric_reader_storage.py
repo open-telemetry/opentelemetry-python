@@ -1,9 +1,11 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+from collections.abc import Iterable
 from logging import getLogger
 from threading import RLock
 from time import time_ns
+from typing import TypeVar
 
 from opentelemetry.metrics import (
     Asynchronous,
@@ -12,6 +14,7 @@ from opentelemetry.metrics import (
 )
 from opentelemetry.sdk.metrics._internal._view_instrument_match import (
     _DEFAULT_CARDINALITY_LIMIT,
+    _is_stream_disabled,
     _is_view_stream_disabled,
     _ViewInstrumentMatch,
 )
@@ -50,6 +53,12 @@ from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 _logger = getLogger(__name__)
 
 _DEFAULT_VIEW = View(instrument_name="")
+
+_T = TypeVar("_T")
+
+
+def _last_specified(values: Iterable[_T | None]) -> _T | None:
+    return next((value for value in reversed(list(values)) if value is not None), None)
 
 
 class MetricReaderStorage:
@@ -247,14 +256,17 @@ class MetricReaderStorage:
         instrument: _Instrument,
         view_instrument_matches: list["_ViewInstrumentMatch"],
     ) -> None:
-        for view in self._sdk_config.views:
-            # pylint: disable=protected-access
-            if not view._match(instrument):
-                continue
+        # pylint: disable=protected-access
+        matching_views = [view for view in self._sdk_config.views if view._match(instrument)]
 
-            if not self._check_view_instrument_compatibility(view, instrument):
-                continue
+        if self._sdk_config.view_matching_mode == "composable":
+            stream_views = self._compose_views(matching_views, instrument)
+        else:
+            stream_views = [
+                view for view in matching_views if self._check_view_instrument_compatibility(view, instrument)
+            ]
 
+        for view in stream_views:
             new_view_instrument_match = self._new_view_instrument_match(view, instrument)
 
             for existing_view_instrument_matches in self._instrument_view_instrument_matches.values():
@@ -268,8 +280,70 @@ class MetricReaderStorage:
 
             view_instrument_matches.append(new_view_instrument_match)
 
+    @classmethod
+    def _compose_views(cls, views: list[View], instrument: _Instrument) -> list[View]:
+        """Merges the matching views into one view per stream, grouped by the
+        configured stream name."""
+        # pylint: disable=protected-access
+        names: list[str | None] = list(dict.fromkeys(view._name for view in views if view._name is not None))
+        if not names:
+            names = [None]
+        return [
+            cls._merge_view_group([view for view in views if view._name in (name, None)], name, instrument)
+            for name in names
+        ]
+
+    @classmethod
+    def _merge_view_group(cls, views: list[View], name: str | None, instrument: _Instrument) -> View:
+        # pylint: disable=protected-access
+        enabled = _last_specified(view._enabled for view in views)
+
+        allow_lists = [view._attribute_keys for view in views if view._attribute_keys is not None]
+        attribute_keys = set.intersection(*(set(keys) for keys in allow_lists)) if allow_lists else None
+
+        aggregation = None
+        stream_disabled = _is_stream_disabled(enabled, instrument)
+        for view in reversed(views):
+            if not view._aggregation_specified:
+                continue
+            if not stream_disabled and cls._aggregation_has_semantic_error(view._aggregation, instrument):
+                _logger.warning(
+                    "Aggregation %s of view %s and instrument %s will produce semantic errors when matched, "
+                    "falling back to the aggregation of a preceding view.",
+                    view._aggregation,
+                    view,
+                    instrument,
+                )
+                continue
+            aggregation = view._aggregation
+            break
+
+        return View(
+            instrument_name=instrument.name,
+            name=name,
+            description=_last_specified(view._description for view in views),
+            attribute_keys=attribute_keys,
+            aggregation=aggregation,
+            exemplar_reservoir_factory=_last_specified(
+                view._exemplar_reservoir_factory if view._exemplar_reservoir_factory_specified else None
+                for view in views
+            ),
+            aggregation_cardinality_limit=_last_specified(view._aggregation_cardinality_limit for view in views),
+            _enabled=enabled,
+        )
+
     @staticmethod
-    def _check_view_instrument_compatibility(view: View, instrument: _Instrument) -> bool:
+    def _aggregation_has_semantic_error(aggregation: Aggregation, instrument: _Instrument) -> bool:
+        return isinstance(instrument, Asynchronous) and isinstance(
+            aggregation,
+            (
+                ExplicitBucketHistogramAggregation,
+                ExponentialBucketHistogramAggregation,
+            ),
+        )
+
+    @classmethod
+    def _check_view_instrument_compatibility(cls, view: View, instrument: _Instrument) -> bool:
         """
         Checks if a view and an instrument are compatible.
 
@@ -277,25 +351,15 @@ class MetricReaderStorage:
         object should be created, `false` otherwise.
         """
 
-        result = True
-
         # pylint: disable=protected-access
-        if (
-            not _is_view_stream_disabled(view, instrument)
-            and isinstance(instrument, Asynchronous)
-            and isinstance(
-                view._aggregation,
-                (
-                    ExplicitBucketHistogramAggregation,
-                    ExponentialBucketHistogramAggregation,
-                ),
-            )
+        if not _is_view_stream_disabled(view, instrument) and cls._aggregation_has_semantic_error(
+            view._aggregation, instrument
         ):
             _logger.warning(
                 "View %s and instrument %s will produce semantic errors when matched, the view has not been applied.",
                 view,
                 instrument,
             )
-            result = False
+            return False
 
-        return result
+        return True
