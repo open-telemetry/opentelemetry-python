@@ -1,0 +1,1 @@
+`opentelemetry-exporter-otlp-proto-grpc`: accept `none` and an empty value for `OTEL_EXPORTER_OTLP_COMPRESSION` and the per-signal variants instead of raising `InvalidCompressionValueException`

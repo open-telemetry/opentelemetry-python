@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: read `OTEL_METRICS_EXEMPLAR_FILTER` case-insensitively and ignore surrounding whitespace; an empty value uses the default, and an unknown value logs a warning and falls back to `trace_based` instead of raising.

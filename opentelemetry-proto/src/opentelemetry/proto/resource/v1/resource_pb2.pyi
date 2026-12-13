@@ -57,6 +57,8 @@ class Resource(google.protobuf.message.Message):
         Note: keys in the references MUST exist in attributes of this message.
 
         Status: [Development]
+
+        [Since v1.6.0]
         """
     def __init__(
         self,
