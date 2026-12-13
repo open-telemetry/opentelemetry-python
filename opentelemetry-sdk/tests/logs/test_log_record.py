@@ -5,10 +5,10 @@ import json
 import unittest
 import warnings
 
-from opentelemetry._logs import LogRecord, SeverityNumber
 from opentelemetry.attributes import BoundedAttributes
 from opentelemetry.context import get_current
-from opentelemetry.sdk._logs import (
+from opentelemetry.logs import LogRecord, SeverityNumber
+from opentelemetry.sdk.logs import (
     LogRecordDroppedAttributesWarning,
     LogRecordLimits,
     ReadableLogRecord,

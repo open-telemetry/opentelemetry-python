@@ -50,11 +50,11 @@ class _ComposableParentThreshold(ComposableSampler):
             if parent_span_ctx.trace_flags.sampled == (randomness >= ot_trace_state.threshold):
                 return SamplingIntent(
                     threshold=ot_trace_state.threshold,
-                    threshold_reliable=True,
+                    adjusted_count_reliable=True,
                 )
 
         threshold = MIN_THRESHOLD if parent_span_ctx.trace_flags.sampled else INVALID_THRESHOLD
-        return SamplingIntent(threshold=threshold, threshold_reliable=False)
+        return SamplingIntent(threshold=threshold, adjusted_count_reliable=False)
 
     def get_description(self) -> str:
         return self._description
@@ -70,7 +70,7 @@ def composable_parent_threshold(
     - For spans with a parent context, returns a SamplingIntent that propagates the parent's sampling decision
     - Returns the parent's threshold if available and consistent with the sampled flag; otherwise, if the sampled flag is set,
     returns threshold=0; otherwise, if the parent's sampled flag is not set, no threshold is returned.
-    - Sets threshold_reliable to true only if the parent had a consistent threshold.
+    - Sets adjusted_count_reliable to true only if the parent had a consistent threshold.
     - Does not add any attributes
 
     Args:

@@ -364,8 +364,11 @@ class OTELResourceDetector(ResourceDetector):
                         exc,
                     )
                     continue
+                # The spec requires "," and "=" to be percent encoded in keys
+                # as well as values, so both are decoded.
+                key_url_decoded = parse.unquote(key.strip())
                 value_url_decoded = parse.unquote(value.strip())
-                env_resource_map[key.strip()] = value_url_decoded
+                env_resource_map[key_url_decoded] = value_url_decoded
 
         service_name = environ.get(OTEL_SERVICE_NAME)
         if service_name:

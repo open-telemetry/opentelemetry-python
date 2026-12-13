@@ -707,6 +707,14 @@ class TestOTELResourceDetector(unittest.TestCase):
             ),
         )
 
+    def test_url_decode_keys(self):
+        detector = OTELResourceDetector()
+        environ[OTEL_RESOURCE_ATTRIBUTES] = "my%2Ckey=v1, k%3Dv=v2, plain%20key=v3"
+        self.assertEqual(
+            detector.detect(),
+            Resource({"my,key": "v1", "k=v": "v2", "plain key": "v3"}),
+        )
+
     @patch.dict(
         environ,
         {OTEL_SERVICE_NAME: "test-srv-name"},

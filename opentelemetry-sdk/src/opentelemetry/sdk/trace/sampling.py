@@ -223,11 +223,9 @@ class StaticSampler(Sampler):
         links: Sequence[Link] | None = None,
         trace_state: TraceState | None = None,
     ) -> SamplingResult:
-        if self._decision is Decision.DROP:
-            attributes = None
         return SamplingResult(
             self._decision,
-            attributes,
+            None,
             _get_parent_trace_state(parent_context),
         )
 
@@ -287,11 +285,9 @@ class TraceIdRatioBased(Sampler):
         decision = Decision.DROP
         if trace_id & self.TRACE_ID_LIMIT < self.bound:
             decision = Decision.RECORD_AND_SAMPLE
-        if decision is Decision.DROP:
-            attributes = None
         return SamplingResult(
             decision,
-            attributes,
+            None,
             _get_parent_trace_state(parent_context),
         )
 

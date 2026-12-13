@@ -12,7 +12,8 @@ from logging import getLogger
 from os import environ
 from threading import Lock
 from time import time_ns
-from typing import TYPE_CHECKING
+
+from typing_extensions import Never
 
 # This kind of import is needed to avoid Sphinx errors.
 import opentelemetry.sdk.metrics
@@ -72,11 +73,6 @@ from opentelemetry.util.types import (
     Attributes,
 )
 
-if TYPE_CHECKING:
-    from typing_extensions import Unpack
-
-    from opentelemetry.util.types import _NoExtraKwargs
-
 _logger = getLogger(__name__)
 
 
@@ -135,9 +131,10 @@ class Meter(APIMeter):
         description="",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> APICounter:
-        advisory = _instrument_advisory(_attributes_advisory)
+        advisory = _instrument_advisory(_attributes_advisory, _opt_in_advisory)
 
         with self._instrument_registration_lock:
             status = self._register_instrument(name, _Counter, unit, description, advisory)
@@ -173,9 +170,10 @@ class Meter(APIMeter):
         description="",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> APIUpDownCounter:
-        advisory = _instrument_advisory(_attributes_advisory)
+        advisory = _instrument_advisory(_attributes_advisory, _opt_in_advisory)
 
         with self._instrument_registration_lock:
             status = self._register_instrument(name, _UpDownCounter, unit, description, advisory)
@@ -212,9 +210,10 @@ class Meter(APIMeter):
         description="",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> APIObservableCounter:
-        advisory = _instrument_advisory(_attributes_advisory)
+        advisory = _instrument_advisory(_attributes_advisory, _opt_in_advisory)
 
         with self._instrument_registration_lock:
             status = self._register_instrument(name, _ObservableCounter, unit, description, advisory)
@@ -255,9 +254,10 @@ class Meter(APIMeter):
         *,
         explicit_bucket_boundaries_advisory: Sequence[float] | None = None,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> APIHistogram:
-        advisory = _histogram_advisory(_attributes_advisory, explicit_bucket_boundaries_advisory)
+        advisory = _histogram_advisory(_attributes_advisory, explicit_bucket_boundaries_advisory, _opt_in_advisory)
 
         with self._instrument_registration_lock:
             status = self._register_instrument(
@@ -299,9 +299,10 @@ class Meter(APIMeter):
         description="",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> APIGauge:
-        advisory = _instrument_advisory(_attributes_advisory)
+        advisory = _instrument_advisory(_attributes_advisory, _opt_in_advisory)
 
         with self._instrument_registration_lock:
             status = self._register_instrument(name, _Gauge, unit, description, advisory)
@@ -338,9 +339,10 @@ class Meter(APIMeter):
         description="",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> APIObservableGauge:
-        advisory = _instrument_advisory(_attributes_advisory)
+        advisory = _instrument_advisory(_attributes_advisory, _opt_in_advisory)
 
         with self._instrument_registration_lock:
             status = self._register_instrument(name, _ObservableGauge, unit, description, advisory)
@@ -381,9 +383,10 @@ class Meter(APIMeter):
         description="",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> APIObservableUpDownCounter:
-        advisory = _instrument_advisory(_attributes_advisory)
+        advisory = _instrument_advisory(_attributes_advisory, _opt_in_advisory)
 
         with self._instrument_registration_lock:
             status = self._register_instrument(name, _ObservableUpDownCounter, unit, description, advisory)
@@ -418,14 +421,17 @@ class Meter(APIMeter):
 
 
 def _get_exemplar_filter(exemplar_filter: str) -> ExemplarFilter:
-    if exemplar_filter == "trace_based":
-        return TraceBasedExemplarFilter()
-    if exemplar_filter == "always_on":
+    value = exemplar_filter.strip().lower()
+    if value == "always_on":
         return AlwaysOnExemplarFilter()
-    if exemplar_filter == "always_off":
+    if value == "always_off":
         return AlwaysOffExemplarFilter()
-    msg = f"Unknown exemplar filter '{exemplar_filter}'."
-    raise ValueError(msg)
+    if value not in ("", "trace_based"):
+        _logger.warning(
+            "Unknown exemplar filter %r, using 'trace_based'.",
+            exemplar_filter,
+        )
+    return TraceBasedExemplarFilter()
 
 
 _MeterConfiguratorT = Callable[[InstrumentationScope], _MeterConfig]
@@ -668,6 +674,7 @@ class MeterProvider(APIMeterProvider):
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
+        **_kwargs: Never,
     ) -> APIMeter:
         if self._disabled:
             return NoOpMeter(name, version=version, schema_url=schema_url)
