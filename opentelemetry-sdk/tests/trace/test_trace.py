@@ -1372,6 +1372,34 @@ class TestSpan(unittest.TestCase):
         self.assertEqual(span.name, "<invalid span name>")
         span.end()
 
+    def test_sampler_receives_converted_span_name(self):
+        seen_names = []
+
+        class RecordingSampler(Sampler):
+            def should_sample(self, parent_context, trace_id, name, kind=None, attributes=None, links=None, trace_state=None):
+                seen_names.append(name)
+                return SamplingResult(Decision.RECORD_AND_SAMPLE)
+
+            def get_description(self):
+                return "RecordingSampler"
+
+        tracer = trace.TracerProvider(sampler=RecordingSampler()).get_tracer(__name__)
+        with self.assertLogs(level=WARNING):
+            span = tracer.start_span(123)  # type: ignore[arg-type]
+        self.assertEqual(seen_names, ["123"])
+        self.assertEqual(span.name, "123")
+        span.end()
+
+    def test_bytes_subclass_name_with_broken_decode_does_not_raise(self):
+        class BadBytes(bytes):
+            def decode(self, *args, **kwargs):
+                raise RuntimeError("cannot decode")
+
+        with self.assertLogs(level=WARNING):
+            span = self.tracer.start_span(BadBytes(b"span-name"))  # type: ignore[arg-type]
+        self.assertEqual(span.name, "span-name")
+        span.end()
+
     def test_start_span(self):
         """Start twice, end a not started"""
         span = trace._Span("name", mock.Mock(spec=trace_api.SpanContext))
