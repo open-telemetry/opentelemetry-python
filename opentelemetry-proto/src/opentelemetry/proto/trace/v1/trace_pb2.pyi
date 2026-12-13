@@ -49,8 +49,11 @@ class _SpanFlagsEnumTypeWrapper(google.protobuf.internal.enum_type_wrapper._Enum
     """Bits 8 and 9 are used to indicate that the parent span or link span is remote.
     Bit 8 (`HAS_IS_REMOTE`) indicates whether the value is known.
     Bit 9 (`IS_REMOTE`) indicates whether the span or link is remote.
+
+    [Since v1.2.0]
     """
     SPAN_FLAGS_CONTEXT_IS_REMOTE_MASK: _SpanFlags.ValueType  # 512
+    """[Since v1.2.0]"""
 
 class SpanFlags(_SpanFlags, metaclass=_SpanFlagsEnumTypeWrapper):
     """SpanFlags represents constants used to interpret the
@@ -67,6 +70,8 @@ class SpanFlags(_SpanFlags, metaclass=_SpanFlagsEnumTypeWrapper):
     OpenTelemetry protocol.  Older Span producers do not set this
     field, consequently consumers should not rely on the absence of a
     particular flag bit to indicate the presence of a particular feature.
+
+    [Since v1.1.0]
     """
 
 SPAN_FLAGS_DO_NOT_USE: SpanFlags.ValueType  # 0
@@ -79,8 +84,11 @@ SPAN_FLAGS_CONTEXT_HAS_IS_REMOTE_MASK: SpanFlags.ValueType  # 256
 """Bits 8 and 9 are used to indicate that the parent span or link span is remote.
 Bit 8 (`HAS_IS_REMOTE`) indicates whether the value is known.
 Bit 9 (`IS_REMOTE`) indicates whether the span or link is remote.
+
+[Since v1.2.0]
 """
 SPAN_FLAGS_CONTEXT_IS_REMOTE_MASK: SpanFlags.ValueType  # 512
+"""[Since v1.2.0]"""
 global___SpanFlags = SpanFlags
 
 @typing_extensions.final
@@ -196,7 +204,7 @@ global___ScopeSpans = ScopeSpans
 class Span(google.protobuf.message.Message):
     """A Span represents a single operation performed by a single component of the system.
 
-    The next available field id is 17.
+    The next available field id is 18.
     """
 
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
@@ -356,6 +364,8 @@ class Span(google.protobuf.message.Message):
         When creating new spans, bits 10-31 (most-significant 22-bits) MUST be zero.
 
         [Optional].
+
+        [Since v1.1.0]
         """
         def __init__(
             self,
@@ -385,6 +395,7 @@ class Span(google.protobuf.message.Message):
     LINKS_FIELD_NUMBER: builtins.int
     DROPPED_LINKS_COUNT_FIELD_NUMBER: builtins.int
     STATUS_FIELD_NUMBER: builtins.int
+    TYPE_FIELD_NUMBER: builtins.int
     trace_id: builtins.bytes
     """A unique identifier for a trace. All spans from the same trace share
     the same `trace_id`. The ID is a 16-byte array. An ID with all zeroes OR
@@ -432,6 +443,8 @@ class Span(google.protobuf.message.Message):
     Readers MUST NOT assume that bits 10-31 (22 most significant bits) will be zero.
 
     [Optional].
+
+    [Since v1.1.0]
     """
     name: builtins.str
     """A description of the span's operation.
@@ -470,12 +483,12 @@ class Span(google.protobuf.message.Message):
     @property
     def attributes(self) -> google.protobuf.internal.containers.RepeatedCompositeFieldContainer[opentelemetry.proto.common.v1.common_pb2.KeyValue]:
         """A collection of key/value pairs. Note, global attributes
-        like server name can be set using the resource API. Examples of attributes:
+        like service name can be set using the resource API. Examples of attributes:
 
-            "/http/user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/71.0.3578.98 Safari/537.36"
-            "/http/server_latency": 300
-            "example.com/myattribute": true
-            "example.com/score": 10.239
+            "user_agent.original": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_14_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/71.0.3578.98 Safari/537.36"
+            "http.response.status_code": 200
+            "com.example.myattribute": true
+            "com.example.score": 10.239
 
         Attribute keys MUST be unique (it is not allowed to have more than one
         attribute with the same key).
@@ -507,6 +520,19 @@ class Span(google.protobuf.message.Message):
         """An optional final status for this span. Semantically when Status isn't set, it means
         span's status code is unset, i.e. assume STATUS_CODE_UNSET (code = 0).
         """
+    type: builtins.str
+    """type identifies the semantic convention definition this span follows,
+    for example "http.client.request" or "gen_ai.client.inference".
+    Unlike name, type is low-cardinality and stable across instances.
+    An empty value means the span does not follow a known definition or
+    the instrumentation does not yet populate it.
+
+    [Optional].
+
+    Status: [Development]
+
+    [Since v1.12.0]
+    """
     def __init__(
         self,
         *,
@@ -526,9 +552,10 @@ class Span(google.protobuf.message.Message):
         links: collections.abc.Iterable[global___Span.Link] | None = ...,
         dropped_links_count: builtins.int = ...,
         status: global___Status | None = ...,
+        type: builtins.str = ...,
     ) -> None: ...
     def HasField(self, field_name: typing_extensions.Literal["status", b"status"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing_extensions.Literal["attributes", b"attributes", "dropped_attributes_count", b"dropped_attributes_count", "dropped_events_count", b"dropped_events_count", "dropped_links_count", b"dropped_links_count", "end_time_unix_nano", b"end_time_unix_nano", "events", b"events", "flags", b"flags", "kind", b"kind", "links", b"links", "name", b"name", "parent_span_id", b"parent_span_id", "span_id", b"span_id", "start_time_unix_nano", b"start_time_unix_nano", "status", b"status", "trace_id", b"trace_id", "trace_state", b"trace_state"]) -> None: ...
+    def ClearField(self, field_name: typing_extensions.Literal["attributes", b"attributes", "dropped_attributes_count", b"dropped_attributes_count", "dropped_events_count", b"dropped_events_count", "dropped_links_count", b"dropped_links_count", "end_time_unix_nano", b"end_time_unix_nano", "events", b"events", "flags", b"flags", "kind", b"kind", "links", b"links", "name", b"name", "parent_span_id", b"parent_span_id", "span_id", b"span_id", "start_time_unix_nano", b"start_time_unix_nano", "status", b"status", "trace_id", b"trace_id", "trace_state", b"trace_state", "type", b"type"]) -> None: ...
 
 global___Span = Span
 

@@ -37,7 +37,7 @@ class CompositePropagator(textmap.TextMapPropagator):
         """
         for propagator in self._propagators:
             context = propagator.extract(carrier, context, getter=getter)
-        return context  # type: ignore
+        return Context() if context is None else context
 
     def inject(
         self,
