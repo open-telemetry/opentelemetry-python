@@ -24,6 +24,7 @@ The following code shows how to obtain a logger using the global :class:`.Logger
 
 from __future__ import annotations
 
+import warnings
 from abc import abstractmethod
 from enum import IntEnum
 from logging import getLogger
@@ -495,11 +496,14 @@ def set_logger_provider(logger_provider: LoggerProvider) -> None:
 
 
 def get_logger(
-    name: str,
+    name: str | None = None,
     version: str | None = None,
     logger_provider: LoggerProvider | None = None,
     schema_url: str | None = None,
     attributes: Attributes = None,
+    *,
+    instrumenting_module_name: str | None = None,
+    instrumenting_library_version: str | None = None,
 ) -> Logger:
     """Returns a `Logger` for use within a python process.
 
@@ -508,6 +512,32 @@ def get_logger(
 
     If logger_provider param is omitted the current configured one is used.
     """
+    if instrumenting_module_name is not None:
+        if name is not None:
+            raise TypeError(
+                "get_logger() got multiple values for argument 'name' "
+                "(both 'name' and deprecated 'instrumenting_module_name')"
+            )
+        warnings.warn(
+            "The 'instrumenting_module_name' argument is deprecated since version 1.46.0; use 'name' instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        name = instrumenting_module_name
+    if instrumenting_library_version is not None:
+        if version is not None:
+            raise TypeError(
+                "get_logger() got multiple values for argument 'version' "
+                "(both 'version' and deprecated 'instrumenting_library_version')"
+            )
+        warnings.warn(
+            "The 'instrumenting_library_version' argument is deprecated since version 1.46.0; use 'version' instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        version = instrumenting_library_version
+    if name is None:
+        raise TypeError("get_logger() missing 1 required positional argument: 'name'")
     if logger_provider is None:
         logger_provider = get_logger_provider()
     return logger_provider.get_logger(

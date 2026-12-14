@@ -58,6 +58,28 @@ class TestGlobals(unittest.TestCase):
             attributes={"key": "val"},
         )
 
+    def test_get_logger_legacy_kwargs(self):
+        lp_mock = Mock()
+        with self.assertWarns(DeprecationWarning):
+            logger = get_logger(
+                instrumenting_module_name="my.module",
+                instrumenting_library_version="1.0.0",
+                logger_provider=lp_mock,
+            )
+        self.assertIs(logger, lp_mock.get_logger.return_value)
+        lp_mock.get_logger.assert_called_once_with(
+            "my.module",
+            version="1.0.0",
+            schema_url=None,
+            attributes=None,
+        )
+        with self.assertRaises(TypeError):
+            get_logger(logger_provider=lp_mock)
+        with self.assertRaises(TypeError):
+            get_logger("a", instrumenting_module_name="b", logger_provider=lp_mock)
+        with self.assertRaises(TypeError):
+            get_logger("a", "1.0", instrumenting_library_version="2.0", logger_provider=lp_mock)
+
     def test_get_logger_provider(self):
         # pylint: disable=protected-access
         self.assertIsNone(logs_internal._LOGGER_PROVIDER)
