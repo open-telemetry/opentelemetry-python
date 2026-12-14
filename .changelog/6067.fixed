@@ -1,0 +1,1 @@
+`opentelemetry-api`: accept deprecated `instrumenting_module_name` and `instrumenting_library_version` keyword arguments in `get_logger` (#6067)
