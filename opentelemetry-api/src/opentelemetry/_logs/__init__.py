@@ -8,7 +8,10 @@ Deprecated alias of :mod:`opentelemetry.logs`.
     :mod:`opentelemetry.logs` instead.
 """
 
+from __future__ import annotations
+
 import warnings
+from typing import TYPE_CHECKING
 
 # pylint: disable-next=useless-import-alias
 from opentelemetry._logs import severity as severity
@@ -23,7 +26,9 @@ from opentelemetry.logs import (
     set_logger_provider,
 )
 from opentelemetry.logs import get_logger as _get_logger
-from opentelemetry.util.types import Attributes
+
+if TYPE_CHECKING:
+    from opentelemetry.util.types import Attributes
 
 warnings.warn(
     "The opentelemetry._logs module is deprecated since version 1.46.0 "
