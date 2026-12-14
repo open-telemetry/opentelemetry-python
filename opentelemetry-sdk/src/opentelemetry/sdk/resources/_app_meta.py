@@ -100,6 +100,8 @@ def _search_start() -> str:
 
 
 def _is_within(path: str, directory: str) -> bool:
+    # On Windows, normcase lowercases and turns "/" into "\", as commonpath's result does.
+    path, directory = os.path.normcase(path), os.path.normcase(directory)
     try:
         return os.path.commonpath((path, directory)) == directory
     except ValueError:

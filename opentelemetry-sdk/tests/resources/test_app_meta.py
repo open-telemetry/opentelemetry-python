@@ -173,6 +173,20 @@ class TestSearchStart(_ProjectTestCase):
             ):
                 self.assertEqual(_app_meta._search_start(), self.root)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows paths are case-insensitive")
+    def test_install_directory_case_is_ignored_on_windows(self):
+        launcher_path = self.write("venv/Scripts/gunicorn.exe", "")
+        with (
+            patch.object(sys, "argv", [launcher_path.lower()]),
+            patch.object(
+                _app_meta,
+                "_install_directories",
+                return_value={os.path.join(self.root, "venv", "Scripts").upper()},
+            ),
+            patch("os.getcwd", return_value=self.root),
+        ):
+            self.assertEqual(_app_meta._search_start(), self.root)
+
     def test_real_install_directories(self):
         # Without mocks: a module of the running interpreter's stdlib.
         with (
