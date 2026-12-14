@@ -66,7 +66,8 @@ def find_project_metadata(start: str) -> _Metadata:
             found = True
             try:
                 metadata = parse(_read(path))
-            except (OSError, UnicodeError, ValueError, configparser.Error) as error:
+            # tomllib raises RecursionError on deeply nested arrays or tables.
+            except (OSError, UnicodeError, ValueError, RecursionError, configparser.Error) as error:
                 logger.debug("Could not read project metadata from %s: %s", path, error)
                 return "", ""
             if metadata is not None:

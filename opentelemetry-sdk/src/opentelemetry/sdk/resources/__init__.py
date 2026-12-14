@@ -74,7 +74,6 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_RESOURCE_ATTRIBUTES,
     OTEL_SERVICE_NAME,
 )
-from opentelemetry.sdk.resources._app_meta import detect_app_metadata
 from opentelemetry.sdk.version import (
     __version__ as _OPENTELEMETRY_SDK_VERSION,
 )
@@ -691,12 +690,21 @@ class _AppMetaResourceDetector(ResourceDetector):  # type: ignore[reportUnusedCl
     :envvar:`OTEL_RESOURCE_ATTRIBUTES` is set, so a configured name is never
     paired with a detected version. A name set in code, in declarative
     configuration or by another detector still wins the merge, but this
-    detector cannot see it, and its ``service.version`` is kept.
+    detector cannot see it, and its ``service.version`` is kept. Declarative
+    configuration does not read :envvar:`OTEL_RESOURCE_ATTRIBUTES`, but this
+    detector still does, so setting ``service.name`` there turns it off and
+    the default name applies.
     """
 
     def detect(self) -> "Resource":
         if _service_name_from_environment():
             return _EMPTY_RESOURCE
+        # Imported here so that the SDK does not load the parsers unless this detector runs.
+        # pylint: disable=import-outside-toplevel
+        from opentelemetry.sdk.resources._app_meta import (  # noqa: PLC0415
+            detect_app_metadata,
+        )
+
         name, version = detect_app_metadata()
         if not name:
             return _EMPTY_RESOURCE

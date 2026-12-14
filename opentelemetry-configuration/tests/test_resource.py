@@ -699,12 +699,13 @@ class TestPluginResourceDetector(unittest.TestCase):
 @unittest.skipIf(sys.version_info < (3, 11), "requires tomllib")
 class TestAppMetaDetector(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         self.addCleanup(tmp.cleanup)
         with open(os.path.join(tmp.name, "pyproject.toml"), "w", encoding="utf-8") as file:
             file.write('[project]\nname = "billing-api"\nversion = "3.1.0"\n')
         script = os.path.join(tmp.name, "app.py")
-        open(script, "w", encoding="utf-8").close()
+        with open(script, "w", encoding="utf-8"):
+            pass
         argv = patch.object(sys, "argv", [script])
         argv.start()
         self.addCleanup(argv.stop)
@@ -713,9 +714,9 @@ class TestAppMetaDetector(unittest.TestCase):
     def _config(*attributes: AttributeNameValue) -> ResourceConfig:
         return ResourceConfig(
             attributes=list(attributes) or None,
-            detection_development=ExperimentalResourceDetection(
-                # pylint: disable=unexpected-keyword-arg
-                detectors=[ExperimentalResourceDetector(app_meta={})]
+            detection_development=_dict_to_dataclass(
+                {"detectors": [{"app_meta": {}}]},
+                ExperimentalResourceDetection,
             ),
         )
 
@@ -732,3 +733,12 @@ class TestAppMetaDetector(unittest.TestCase):
         # Known limit: the detector cannot see config attributes, so the
         # version is still paired with the configured name.
         self.assertEqual(resource.attributes[SERVICE_VERSION], "3.1.0")
+
+    def test_resource_attributes_env_turns_detector_off(self):
+        # Known limit: declarative config ignores OTEL_RESOURCE_ATTRIBUTES, but
+        # the detector still reads it, so neither name is used.
+        env = {"OTEL_RESOURCE_ATTRIBUTES": "service.name=fromenv"}
+        with patch.dict(os.environ, env, clear=True):
+            resource = create_resource(self._config())
+        self.assertTrue(resource.attributes[SERVICE_NAME].startswith("unknown_service"))
+        self.assertNotIn(SERVICE_VERSION, resource.attributes)

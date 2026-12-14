@@ -1,7 +1,10 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+# pylint: disable=protected-access
+
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,7 +25,7 @@ _requires_tomllib = unittest.skipIf(sys.version_info < (3, 11), "requires tomlli
 
 class _ProjectTestCase(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
+        self._tmp = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         self.addCleanup(self._tmp.cleanup)
         self.root = os.path.realpath(self._tmp.name)
 
@@ -97,6 +100,7 @@ class TestFindProjectMetadata(_ProjectTestCase):
     def test_unreadable_files_report_nothing(self):
         cases = {
             "malformed toml": ("pyproject.toml", "[project\nname = "),
+            "deeply nested toml": ("pyproject.toml", "a = " + "[" * 100_000 + "]" * 100_000),
             "malformed cfg": ("setup.cfg", "name = no-section\n"),
             "not utf-8": ("setup.cfg", None),
             "too large": ("setup.cfg", "[metadata]\nname = big\n" + "#" * _app_meta._MAX_FILE_BYTES),
@@ -243,3 +247,5 @@ class TestAppMetaResourceDetector(_ProjectTestCase):
             ):
                 built = _build_resource_detectors()
                 self.assertEqual(any(isinstance(d, _AppMetaResourceDetector) for d in built), enabled)
+
+
