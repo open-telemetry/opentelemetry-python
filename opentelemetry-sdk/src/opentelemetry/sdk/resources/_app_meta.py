@@ -13,6 +13,7 @@ import configparser
 import logging
 import os
 import re
+import site
 import sys
 import sysconfig
 import unicodedata
@@ -79,18 +80,17 @@ def find_project_metadata(start: str) -> _Metadata:
 def _search_start() -> str:
     """Return the script's directory, or the working directory.
 
-    At startup ``sys.argv[0]`` is the script path for ``python app.py``, but
-    only ``-m`` or ``-c`` for those launch modes. Console scripts such as
-    ``gunicorn`` live in the interpreter's scripts directory, not the
-    application's. Those cases use the working directory.
+    ``sys.argv[0]`` is the script path for ``python app.py`` and the module's
+    file for ``python -m``, but ``-c`` for ``python -c``. Console scripts such
+    as ``gunicorn`` and modules run with ``-m`` from an installed package, such
+    as ``python -m uvicorn``, live in the interpreter's install directories,
+    not the application's. Those cases use the working directory.
     """
     script = sys.argv[0] if sys.argv else ""
     if script and os.path.isfile(script):
-        directory = os.path.dirname(os.path.abspath(script))
-        real_directory = os.path.dirname(os.path.realpath(script))
-        scripts = _scripts_directories()
-        if directory not in scripts and real_directory not in scripts:
-            return real_directory
+        paths = {os.path.abspath(script), os.path.realpath(script)}
+        if not any(_is_within(path, installed) for path in paths for installed in _install_directories()):
+            return os.path.dirname(os.path.realpath(script))
     try:
         return os.getcwd()
     except OSError as error:
@@ -98,13 +98,29 @@ def _search_start() -> str:
         return ""
 
 
-def _scripts_directories() -> set[str]:
-    directories: set[str] = set()
+def _is_within(path: str, directory: str) -> bool:
+    try:
+        return os.path.commonpath((path, directory)) == directory
+    except ValueError:
+        # Paths on different drives on Windows.
+        return False
+
+
+def _install_directories() -> set[str]:
+    """Return the directories that hold the interpreter's scripts and packages."""
+    paths: set[str] = set()
     for scheme in (sysconfig.get_default_scheme(), sysconfig.get_preferred_scheme("user")):
-        try:
-            path = sysconfig.get_path("scripts", scheme)
-        except KeyError:
-            continue
+        for name in ("scripts", "purelib", "platlib", "stdlib", "platstdlib"):
+            try:
+                paths.add(sysconfig.get_path(name, scheme))
+            except KeyError:
+                continue
+    # Distribution-patched layouts, such as Debian's dist-packages, are only listed by site.
+    paths.update(getattr(site, "getsitepackages", list)())
+    if site.ENABLE_USER_SITE and site.USER_SITE:
+        paths.add(site.USER_SITE)
+    directories: set[str] = set()
+    for path in paths:
         directories.add(os.path.abspath(path))
         directories.add(os.path.realpath(path))
     return directories

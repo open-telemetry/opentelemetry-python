@@ -13,6 +13,7 @@ from opentelemetry.sdk.resources import (
     Resource,
     _app_meta,
     _AppMetaResourceDetector,
+    _build_resource_detectors,
 )
 from opentelemetry.sdk.resources._app_meta import find_project_metadata
 
@@ -125,6 +126,12 @@ class TestSearchStart(_ProjectTestCase):
         with patch.object(sys, "argv", [script]):
             self.assertEqual(_app_meta._search_start(), os.path.dirname(script))
 
+    def test_module_in_the_project(self):
+        # python -m app sets argv[0] to the module's file once it runs.
+        main = self.write("svc/app/__main__.py", "")
+        with patch.object(sys, "argv", [main]):
+            self.assertEqual(_app_meta._search_start(), os.path.dirname(main))
+
     def test_working_directory_when_not_a_script(self):
         for argv0 in ("-m", "-c", ""):
             with (
@@ -134,11 +141,32 @@ class TestSearchStart(_ProjectTestCase):
             ):
                 self.assertEqual(_app_meta._search_start(), self.root)
 
-    def test_working_directory_for_console_scripts(self):
-        launcher = self.write("venv/bin/gunicorn", "")
+    def test_working_directory_for_installed_launchers(self):
+        cases = {
+            "console script": ("venv/bin", "venv/bin/gunicorn"),
+            "installed module run with -m": (
+                "venv/lib/site-packages",
+                "venv/lib/site-packages/uvicorn/__main__.py",
+            ),
+        }
+        for case, (installed, launcher) in cases.items():
+            launcher_path = self.write(launcher, "")
+            with (
+                self.subTest(case=case),
+                patch.object(sys, "argv", [launcher_path]),
+                patch.object(
+                    _app_meta,
+                    "_install_directories",
+                    return_value={os.path.join(self.root, installed)},
+                ),
+                patch("os.getcwd", return_value=self.root),
+            ):
+                self.assertEqual(_app_meta._search_start(), self.root)
+
+    def test_real_install_directories(self):
+        # Without mocks: a module of the running interpreter's stdlib.
         with (
-            patch.object(sys, "argv", [launcher]),
-            patch.object(_app_meta, "_scripts_directories", return_value={os.path.dirname(launcher)}),
+            patch.object(sys, "argv", [os.__file__]),
             patch("os.getcwd", return_value=self.root),
         ):
             self.assertEqual(_app_meta._search_start(), self.root)
@@ -206,3 +234,12 @@ class TestAppMetaResourceDetector(_ProjectTestCase):
         ):
             resource = Resource.create()
         self.assertTrue(resource.attributes[SERVICE_NAME].startswith("unknown_service"))
+
+    def test_not_enabled_by_wildcard(self):
+        for detectors, enabled in (("*", False), ("*,app_meta", True), ("app_meta,*", True)):
+            with (
+                self.subTest(detectors=detectors),
+                patch.dict(os.environ, {"OTEL_EXPERIMENTAL_RESOURCE_DETECTORS": detectors}, clear=True),
+            ):
+                built = _build_resource_detectors()
+                self.assertEqual(any(isinstance(d, _AppMetaResourceDetector) for d in built), enabled)

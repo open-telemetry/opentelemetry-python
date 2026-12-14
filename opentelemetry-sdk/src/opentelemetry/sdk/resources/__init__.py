@@ -684,6 +684,9 @@ class _AppMetaResourceDetector(ResourceDetector):  # type: ignore[reportUnusedCl
     On Python 3.10 ``pyproject.toml`` is not read, because ``tomllib`` was
     added in 3.11; only ``setup.cfg`` is used there.
 
+    It runs only when named: ``*`` in
+    :envvar:`OTEL_EXPERIMENTAL_RESOURCE_DETECTORS` does not enable it.
+
     Nothing is reported when :envvar:`OTEL_SERVICE_NAME` or ``service.name`` in
     :envvar:`OTEL_RESOURCE_ATTRIBUTES` is set, so a configured name is never
     paired with a detected version. A name set in code, in declarative
@@ -745,6 +748,11 @@ class ServiceInstanceIdResourceDetector(ResourceDetector):
         return Resource({SERVICE_INSTANCE_ID: instance_id})
 
 
+# "otel" is always appended last. "app_meta" is a fallback for an unnamed
+# service, so it runs only when named.
+_NOT_IN_WILDCARD = frozenset({"otel", "app_meta"})
+
+
 def _build_resource_detectors() -> list["ResourceDetector"]:
     """Returns the ordered list of resource detectors to use for Resource.create.
 
@@ -776,7 +784,7 @@ def _build_resource_detectors() -> list["ResourceDetector"]:
         registered = set(
             name
             for name in entry_points(group="opentelemetry_resource_detector").names  # type: ignore[reportUnknownArgumentType]
-            if name != "otel"
+            if name not in _NOT_IN_WILDCARD
         )
         expansion = sorted(registered - set(detector_names))
         idx = detector_names.index("*")
