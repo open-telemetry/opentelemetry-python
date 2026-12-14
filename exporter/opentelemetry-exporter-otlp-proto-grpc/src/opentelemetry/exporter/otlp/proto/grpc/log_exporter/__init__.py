@@ -6,6 +6,8 @@ from collections.abc import Sequence as TypingSequence
 from os import environ
 from typing import Literal
 
+from typing_extensions import Never
+
 from grpc import ChannelCredentials, Compression, StatusCode
 from opentelemetry.exporter.otlp.proto.common.log_encoder import encode_logs
 from opentelemetry.exporter.otlp.proto.grpc import _timeout_from_env
@@ -112,7 +114,7 @@ class OTLPLogExporter(
     ) -> Literal[LogRecordExportResult.SUCCESS, LogRecordExportResult.FAILURE]:
         return OTLPExporterMixin._export(self, batch)
 
-    def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         OTLPExporterMixin.shutdown(self, timeout_millis=timeout_millis)
 
     def force_flush(self, timeout_millis: int = 10_000) -> bool:

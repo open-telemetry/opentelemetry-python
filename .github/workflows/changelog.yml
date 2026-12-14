@@ -14,6 +14,9 @@ on:
 permissions:
   contents: read
 
+env:
+  UV_LOCKED: "1"
+
 jobs:
   changelog:
     runs-on: ubuntu-latest
@@ -46,14 +49,14 @@ jobs:
             false
           fi
 
-      - name: Install towncrier
-        run: pip install towncrier==25.8.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Check for changelog fragment
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          if ! towncrier check --compare-with "origin/$BASE_REF"; then
+          if ! uv run --only-group towncrier towncrier check --compare-with "origin/$BASE_REF"; then
             echo ""
             echo "No changelog fragment found for this PR."
             echo "Add a file named .changelog/$PR_NUMBER.<type>"
@@ -90,4 +93,4 @@ jobs:
           fi
 
       - name: Preview changelog
-        run: towncrier build --draft --version Unreleased
+        run: uv run --only-group towncrier towncrier build --draft --version Unreleased

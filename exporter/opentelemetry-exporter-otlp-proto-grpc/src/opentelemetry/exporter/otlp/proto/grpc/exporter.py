@@ -148,6 +148,9 @@ ExportStubT = TypeVar("ExportStubT", TraceServiceStub, MetricsServiceStub, LogsS
 
 _ENVIRON_TO_COMPRESSION = {
     None: None,
+    # An empty value is treated as unset, as the spec asks for every env var.
+    "": None,
+    "none": Compression.NoCompression,
     "gzip": Compression.Gzip,
 }
 

@@ -5,6 +5,7 @@ resource:
       value: ${DECLCONFIG_SERVICE_NAME}
     - name: env.standalone
       value: ${DECLCONFIG_INT}
+      type: int
     - name: env.quoted
       value: "${DECLCONFIG_INT}"
     - name: env.embedded
@@ -17,16 +18,20 @@ resource:
       value: $${DECLCONFIG_INT}
     - name: env.prefixed
       value: ${env:DECLCONFIG_INT}
+      type: int
     - name: env.prefixed_quoted
       value: "${env:DECLCONFIG_INT}"
     - name: env.prefixed_default
       value: ${env:DECLCONFIG_UNSET:-fallback}
     - name: env.bool
       value: ${DECLCONFIG_BOOL}
+      type: bool
     - name: env.float
       value: ${DECLCONFIG_FLOAT}
+      type: double
     - name: env.hex
       value: ${DECLCONFIG_HEX}
+      type: int
     - name: env.multiple
       value: foo ${DECLCONFIG_INT} ${DECLCONFIG_FLOAT}
     - name: env.no_injection

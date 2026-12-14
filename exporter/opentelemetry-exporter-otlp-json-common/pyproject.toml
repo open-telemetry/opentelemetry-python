@@ -27,8 +27,8 @@ classifiers = [
   "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
-  "opentelemetry-proto-json == 0.67b0.dev",
-  "opentelemetry-sdk ~= 1.46.0.dev",
+  "opentelemetry-proto-json == 0.68b0.dev",
+  "opentelemetry-sdk ~= 1.47.0.dev",
 ]
 
 [project.urls]
