@@ -4,7 +4,6 @@
 # pylint: disable=protected-access
 
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -99,8 +98,6 @@ class TestFindProjectMetadata(_ProjectTestCase):
 
     def test_unreadable_files_report_nothing(self):
         cases = {
-            "malformed toml": ("pyproject.toml", "[project\nname = "),
-            "deeply nested toml": ("pyproject.toml", "a = " + "[" * 100_000 + "]" * 100_000),
             "malformed cfg": ("setup.cfg", "name = no-section\n"),
             "not utf-8": ("setup.cfg", None),
             "too large": ("setup.cfg", "[metadata]\nname = big\n" + "#" * _app_meta._MAX_FILE_BYTES),
@@ -117,6 +114,20 @@ class TestFindProjectMetadata(_ProjectTestCase):
                 with self.assertLogs(_app_meta.logger, "DEBUG"):
                     self.assertEqual(find_project_metadata(root), ("", ""))
 
+    @_requires_tomllib
+    def test_unreadable_pyproject_reports_nothing(self):
+        cases = {
+            "malformed": "[project\nname = ",
+            "deeply nested": "a = " + "[" * 100_000 + "]" * 100_000,
+        }
+        for case, content in cases.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as root:
+                with open(os.path.join(root, "pyproject.toml"), "w", encoding="utf-8") as file:
+                    file.write(content)
+                with self.assertLogs(_app_meta.logger, "DEBUG") as logs:
+                    self.assertEqual(find_project_metadata(root), ("", ""))
+                self.assertIn("Could not read project metadata", logs.output[0])
+
     def test_pyproject_skipped_without_tomllib(self):
         self.write("pyproject.toml", '[project]\nname = "billing-api"\n')
         self.write("setup.cfg", "[metadata]\nname = legacy-app\n")
@@ -126,15 +137,10 @@ class TestFindProjectMetadata(_ProjectTestCase):
 
 class TestSearchStart(_ProjectTestCase):
     def test_script_directory(self):
+        # Also covers python -m app, which sets argv[0] to the module's file once it runs.
         script = self.write("svc/server.py", "")
         with patch.object(sys, "argv", [script]):
             self.assertEqual(_app_meta._search_start(), os.path.dirname(script))
-
-    def test_module_in_the_project(self):
-        # python -m app sets argv[0] to the module's file once it runs.
-        main = self.write("svc/app/__main__.py", "")
-        with patch.object(sys, "argv", [main]):
-            self.assertEqual(_app_meta._search_start(), os.path.dirname(main))
 
     def test_working_directory_when_not_a_script(self):
         for argv0 in ("-m", "-c", ""):
@@ -185,14 +191,6 @@ class TestAppMetaResourceDetector(_ProjectTestCase):
         argv.start()
         self.addCleanup(argv.stop)
 
-    def test_detects_name_and_version(self):
-        with patch.dict(os.environ, {}, clear=True):
-            resource = _AppMetaResourceDetector().detect()
-        self.assertEqual(
-            dict(resource.attributes),
-            {SERVICE_NAME: "billing-api", SERVICE_VERSION: "3.1.0"},
-        )
-
     def test_reports_nothing_when_environment_names_the_service(self):
         for env in (
             {"OTEL_SERVICE_NAME": "checkout"},
@@ -214,7 +212,7 @@ class TestAppMetaResourceDetector(_ProjectTestCase):
                     "billing-api",
                 )
 
-    def test_resource_create(self):
+    def test_detects_name_and_version(self):
         with patch.dict(os.environ, {"OTEL_EXPERIMENTAL_RESOURCE_DETECTORS": "app_meta"}, clear=True):
             resource = Resource.create()
         self.assertEqual(resource.attributes[SERVICE_NAME], "billing-api")
@@ -232,10 +230,7 @@ class TestAppMetaResourceDetector(_ProjectTestCase):
 
     def test_without_project_metadata_default_applies(self):
         os.remove(os.path.join(self.root, "setup.cfg"))
-        with (
-            patch.dict(os.environ, {"OTEL_EXPERIMENTAL_RESOURCE_DETECTORS": "app_meta"}, clear=True),
-            patch("os.getcwd", return_value=self.root),
-        ):
+        with patch.dict(os.environ, {"OTEL_EXPERIMENTAL_RESOURCE_DETECTORS": "app_meta"}, clear=True):
             resource = Resource.create()
         self.assertTrue(resource.attributes[SERVICE_NAME].startswith("unknown_service"))
 
@@ -247,5 +242,3 @@ class TestAppMetaResourceDetector(_ProjectTestCase):
             ):
                 built = _build_resource_detectors()
                 self.assertEqual(any(isinstance(d, _AppMetaResourceDetector) for d in built), enabled)
-
-

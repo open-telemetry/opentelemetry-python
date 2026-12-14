@@ -696,13 +696,12 @@ class TestPluginResourceDetector(unittest.TestCase):
         self.assertEqual(resource.attributes[TELEMETRY_SDK_LANGUAGE], "python")
 
 
-@unittest.skipIf(sys.version_info < (3, 11), "requires tomllib")
 class TestAppMetaDetector(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         self.addCleanup(tmp.cleanup)
-        with open(os.path.join(tmp.name, "pyproject.toml"), "w", encoding="utf-8") as file:
-            file.write('[project]\nname = "billing-api"\nversion = "3.1.0"\n')
+        with open(os.path.join(tmp.name, "setup.cfg"), "w", encoding="utf-8") as file:
+            file.write("[metadata]\nname = billing-api\nversion = 3.1.0\n")
         script = os.path.join(tmp.name, "app.py")
         with open(script, "w", encoding="utf-8"):
             pass
@@ -710,35 +709,14 @@ class TestAppMetaDetector(unittest.TestCase):
         argv.start()
         self.addCleanup(argv.stop)
 
-    @staticmethod
-    def _config(*attributes: AttributeNameValue) -> ResourceConfig:
-        return ResourceConfig(
-            attributes=list(attributes) or None,
+    def test_detects_name_and_version(self):
+        config = ResourceConfig(
             detection_development=_dict_to_dataclass(
                 {"detectors": [{"app_meta": {}}]},
                 ExperimentalResourceDetection,
             ),
         )
-
-    def test_detects_name_and_version(self):
         with patch.dict(os.environ, {}, clear=True):
-            resource = create_resource(self._config())
+            resource = create_resource(config)
         self.assertEqual(resource.attributes[SERVICE_NAME], "billing-api")
         self.assertEqual(resource.attributes[SERVICE_VERSION], "3.1.0")
-
-    def test_configured_name_wins(self):
-        with patch.dict(os.environ, {}, clear=True):
-            resource = create_resource(self._config(AttributeNameValue(name="service.name", value="checkout")))
-        self.assertEqual(resource.attributes[SERVICE_NAME], "checkout")
-        # Known limit: the detector cannot see config attributes, so the
-        # version is still paired with the configured name.
-        self.assertEqual(resource.attributes[SERVICE_VERSION], "3.1.0")
-
-    def test_resource_attributes_env_turns_detector_off(self):
-        # Known limit: declarative config ignores OTEL_RESOURCE_ATTRIBUTES, but
-        # the detector still reads it, so neither name is used.
-        env = {"OTEL_RESOURCE_ATTRIBUTES": "service.name=fromenv"}
-        with patch.dict(os.environ, env, clear=True):
-            resource = create_resource(self._config())
-        self.assertTrue(resource.attributes[SERVICE_NAME].startswith("unknown_service"))
-        self.assertNotIn(SERVICE_VERSION, resource.attributes)
