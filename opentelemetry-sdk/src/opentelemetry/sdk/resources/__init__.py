@@ -74,6 +74,7 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_RESOURCE_ATTRIBUTES,
     OTEL_SERVICE_NAME,
 )
+from opentelemetry.sdk.resources._app_meta import detect_app_metadata
 from opentelemetry.sdk.version import (
     __version__ as _OPENTELEMETRY_SDK_VERSION,
 )
@@ -668,6 +669,48 @@ class _HostResourceDetector(ResourceDetector):  # type: ignore[reportUnusedClass
                 raise
 
         return Resource(resource_info)
+
+
+class _AppMetaResourceDetector(ResourceDetector):  # type: ignore[reportUnusedClass]
+    """
+    Experimental. Detects ``service.name`` and ``service.version`` from the
+    application's project metadata: ``[project]`` or ``[tool.poetry]`` in
+    ``pyproject.toml``, or ``[metadata]`` in ``setup.cfg``.
+
+    The nearest project file at or above the script's directory is used, or
+    above the working directory for ``-m``, ``-c`` and console scripts. A
+    version that is dynamic or resolved at build time is not reported.
+
+    On Python 3.10 ``pyproject.toml`` is not read, because ``tomllib`` was
+    added in 3.11; only ``setup.cfg`` is used there.
+
+    Nothing is reported when :envvar:`OTEL_SERVICE_NAME` or ``service.name`` in
+    :envvar:`OTEL_RESOURCE_ATTRIBUTES` is set, so a configured name is never
+    paired with a detected version. A name set in code, in declarative
+    configuration or by another detector still wins the merge, but this
+    detector cannot see it, and its ``service.version`` is kept.
+    """
+
+    def detect(self) -> "Resource":
+        if _service_name_from_environment():
+            return _EMPTY_RESOURCE
+        name, version = detect_app_metadata()
+        if not name:
+            return _EMPTY_RESOURCE
+        attributes: dict[str, AnyValue] = {SERVICE_NAME: name}
+        if version:
+            attributes[SERVICE_VERSION] = version
+        return Resource(attributes)
+
+
+def _service_name_from_environment() -> bool:
+    if environ.get(OTEL_SERVICE_NAME):
+        return True
+    for item in environ.get(OTEL_RESOURCE_ATTRIBUTES, "").split(","):
+        key, separator, value = item.partition("=")
+        if separator and parse.unquote(key.strip()) == SERVICE_NAME and value.strip():
+            return True
+    return False
 
 
 class ServiceInstanceIdResourceDetector(ResourceDetector):

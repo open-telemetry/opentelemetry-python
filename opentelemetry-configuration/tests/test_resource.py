@@ -4,6 +4,7 @@
 import os
 import socket
 import sys
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -28,6 +29,7 @@ from opentelemetry.sdk.resources import (
     PROCESS_RUNTIME_NAME,
     SERVICE_INSTANCE_ID,
     SERVICE_NAME,
+    SERVICE_VERSION,
     TELEMETRY_SDK_LANGUAGE,
     TELEMETRY_SDK_NAME,
     TELEMETRY_SDK_VERSION,
@@ -692,3 +694,41 @@ class TestPluginResourceDetector(unittest.TestCase):
 
         self.assertIn("no_such_detector", logs.output[0])
         self.assertEqual(resource.attributes[TELEMETRY_SDK_LANGUAGE], "python")
+
+
+@unittest.skipIf(sys.version_info < (3, 11), "requires tomllib")
+class TestAppMetaDetector(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with open(os.path.join(tmp.name, "pyproject.toml"), "w", encoding="utf-8") as file:
+            file.write('[project]\nname = "billing-api"\nversion = "3.1.0"\n')
+        script = os.path.join(tmp.name, "app.py")
+        open(script, "w", encoding="utf-8").close()
+        argv = patch.object(sys, "argv", [script])
+        argv.start()
+        self.addCleanup(argv.stop)
+
+    @staticmethod
+    def _config(*attributes: AttributeNameValue) -> ResourceConfig:
+        return ResourceConfig(
+            attributes=list(attributes) or None,
+            detection_development=ExperimentalResourceDetection(
+                # pylint: disable=unexpected-keyword-arg
+                detectors=[ExperimentalResourceDetector(app_meta={})]
+            ),
+        )
+
+    def test_detects_name_and_version(self):
+        with patch.dict(os.environ, {}, clear=True):
+            resource = create_resource(self._config())
+        self.assertEqual(resource.attributes[SERVICE_NAME], "billing-api")
+        self.assertEqual(resource.attributes[SERVICE_VERSION], "3.1.0")
+
+    def test_configured_name_wins(self):
+        with patch.dict(os.environ, {}, clear=True):
+            resource = create_resource(self._config(AttributeNameValue(name="service.name", value="checkout")))
+        self.assertEqual(resource.attributes[SERVICE_NAME], "checkout")
+        # Known limit: the detector cannot see config attributes, so the
+        # version is still paired with the configured name.
+        self.assertEqual(resource.attributes[SERVICE_VERSION], "3.1.0")
