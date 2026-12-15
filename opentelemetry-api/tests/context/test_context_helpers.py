@@ -371,3 +371,101 @@ class TestContextHelpers(unittest.TestCase):
 
         self.assertEqual(asyncio.run(drain_agen()), [("ag", "inst-ctx")])
         self.assertIsNone(context.get_value(key))
+
+    def test_wrap_generator_preserves_inner_context_mutations_across_yields(self) -> None:
+        outer_key = context.create_key("outer")
+        inner_key = context.create_key("inner")
+        outer_ctx = context.set_value(outer_key, "outer-val")
+        cleanup_seen: list[tuple[object, object]] = []
+
+        def gen():
+            yield (context.get_value(outer_key), context.get_value(inner_key))
+            with use_context(context.set_value(inner_key, "inner-val")):
+                try:
+                    yield (context.get_value(outer_key), context.get_value(inner_key))
+                    yield (context.get_value(outer_key), context.get_value(inner_key))
+                finally:
+                    cleanup_seen.append((context.get_value(outer_key), context.get_value(inner_key)))
+            yield (context.get_value(outer_key), context.get_value(inner_key))
+
+        # Full run: inner mutation persists across yields and rolls back on exit
+        seen: list[tuple[object, object]] = []
+        for item in wrap_generator(gen(), outer_ctx):
+            self.assertIsNone(context.get_value(outer_key))
+            self.assertIsNone(context.get_value(inner_key))
+            seen.append(item)
+
+        self.assertEqual(
+            seen,
+            [
+                ("outer-val", None),
+                ("outer-val", "inner-val"),
+                ("outer-val", "inner-val"),
+                ("outer-val", None),
+            ],
+        )
+        self.assertEqual(cleanup_seen, [("outer-val", "inner-val")])
+
+        # Early close while inner scope is active: close() sees the rolled context
+        cleanup_seen.clear()
+        wrapped = wrap_generator(gen(), outer_ctx)
+        self.assertEqual(next(wrapped), ("outer-val", None))
+        self.assertEqual(next(wrapped), ("outer-val", "inner-val"))
+        self.assertIsNone(context.get_value(inner_key))
+        wrapped.close()
+        self.assertEqual(cleanup_seen, [("outer-val", "inner-val")])
+        self.assertIsNone(context.get_value(outer_key))
+        self.assertIsNone(context.get_value(inner_key))
+
+    def test_wrap_async_generator_preserves_inner_context_mutations_across_yields(self) -> None:
+        outer_key = context.create_key("outer")
+        inner_key = context.create_key("inner")
+        outer_ctx = context.set_value(outer_key, "outer-val")
+        cleanup_seen: list[tuple[object, object]] = []
+
+        async def agen():
+            yield (context.get_value(outer_key), context.get_value(inner_key))
+            with use_context(context.set_value(inner_key, "inner-val")):
+                try:
+                    yield (context.get_value(outer_key), context.get_value(inner_key))
+                    yield (context.get_value(outer_key), context.get_value(inner_key))
+                finally:
+                    cleanup_seen.append((context.get_value(outer_key), context.get_value(inner_key)))
+            yield (context.get_value(outer_key), context.get_value(inner_key))
+
+        async def run():
+            # Full run: inner mutation persists across yields and rolls back on exit
+            seen: list[tuple[object, object]] = []
+            async for item in wrap_async_generator(agen(), outer_ctx):
+                self.assertIsNone(context.get_value(outer_key))
+                self.assertIsNone(context.get_value(inner_key))
+                seen.append(item)
+
+            # Early aclose while inner scope is active: aclose() sees rolled context
+            early_cleanup_before = list(cleanup_seen)
+            cleanup_seen.clear()
+            wrapped = wrap_async_generator(agen(), outer_ctx)
+            first = await anext(wrapped)
+            second = await anext(wrapped)
+            self.assertIsNone(context.get_value(inner_key))
+            await wrapped.aclose()
+            return seen, early_cleanup_before, first, second, list(cleanup_seen)
+
+        with self.assertNoLogs("opentelemetry.context", level="ERROR"):
+            seen, full_cleanup, first, second, early_cleanup = asyncio.run(run())
+
+        self.assertEqual(
+            seen,
+            [
+                ("outer-val", None),
+                ("outer-val", "inner-val"),
+                ("outer-val", "inner-val"),
+                ("outer-val", None),
+            ],
+        )
+        self.assertEqual(full_cleanup, [("outer-val", "inner-val")])
+        self.assertEqual(first, ("outer-val", None))
+        self.assertEqual(second, ("outer-val", "inner-val"))
+        self.assertEqual(early_cleanup, [("outer-val", "inner-val")])
+        self.assertIsNone(context.get_value(outer_key))
+        self.assertIsNone(context.get_value(inner_key))

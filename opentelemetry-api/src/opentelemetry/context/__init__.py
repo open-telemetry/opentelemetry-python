@@ -218,8 +218,11 @@ def wrap_generator(gen: Iterable[_T], context: Context) -> Iterator[_T]:
     the first step) and detaches it before yielding each item back to the
     caller, preventing context leaks into the consumer's loop and avoiding
     out-of-order ``detach`` errors when generators are interleaved or closed
-    early. Forwards ``send()``, ``throw()``, ``close()``, and the generator's
-    return value when ``gen`` is a full generator.
+    early. Any context changes left current by ``gen`` when it yields are
+    carried into its next step (and ``close()``) rather than being reset to
+    the initial ``context``, while remaining isolated from the consumer.
+    Forwards ``send()``, ``throw()``, ``close()``, and the generator's return
+    value when ``gen`` is a full generator.
 
     Args:
         gen: The generator, iterator, or iterable to wrap.
@@ -250,11 +253,12 @@ def _step_generator(
 
 
 def _drive_generator(gen: Iterable[_T], context: Context) -> Generator[_T, Any, Any]:
+    active_ctx = context
     send_value: Any = None
     pending_exc: BaseException | None = None
     iterator: Iterator[_T] | None = None
     while True:
-        token = attach(context)
+        token = attach(active_ctx)
         try:
             if iterator is None:
                 iterator = iter(gen)
@@ -263,6 +267,7 @@ def _drive_generator(gen: Iterable[_T], context: Context) -> Generator[_T, Any, 
         except StopIteration as stop:
             return stop.value
         finally:
+            active_ctx = get_current()
             detach(token)
 
         try:
@@ -270,7 +275,7 @@ def _drive_generator(gen: Iterable[_T], context: Context) -> Generator[_T, Any, 
         except GeneratorExit:
             close_fn = getattr(iterator, "close", None)
             if close_fn is not None:
-                token = attach(context)
+                token = attach(active_ctx)
                 try:
                     close_fn()
                 finally:
@@ -294,7 +299,10 @@ def wrap_async_generator(agen: AsyncIterable[_T], context: Context) -> AsyncIter
     Attaches ``context`` before each ``__aiter__`` / ``__anext__`` / ``asend`` /
     ``athrow`` / ``aclose`` step and detaches it before yielding each item back
     to the caller, preventing cross-task ``Failed to detach context`` errors and
-    avoiding context leaks into the consumer's ``async for`` body.
+    avoiding context leaks into the consumer's ``async for`` body. Any context
+    changes left current by ``agen`` when it yields are carried into its next
+    step (and ``aclose()``) rather than being reset to the initial ``context``,
+    while remaining isolated from the consumer.
 
     Args:
         agen: The async generator, async iterator, or async iterable to wrap.
@@ -325,11 +333,12 @@ async def _astep_async_generator(
 
 
 async def _drive_async_generator(agen: AsyncIterable[_T], context: Context) -> AsyncGenerator[_T, Any]:
+    active_ctx = context
     send_value: Any = None
     pending_exc: BaseException | None = None
     aiterator: AsyncIterator[_T] | None = None
     while True:
-        token = attach(context)
+        token = attach(active_ctx)
         try:
             if aiterator is None:
                 aiterator = aiter(agen)
@@ -338,6 +347,7 @@ async def _drive_async_generator(agen: AsyncIterable[_T], context: Context) -> A
         except StopAsyncIteration:
             return
         finally:
+            active_ctx = get_current()
             detach(token)
 
         try:
@@ -345,7 +355,7 @@ async def _drive_async_generator(agen: AsyncIterable[_T], context: Context) -> A
         except GeneratorExit:
             aclose_fn = getattr(aiterator, "aclose", None)
             if aclose_fn is not None:
-                token = attach(context)
+                token = attach(active_ctx)
                 try:
                     await aclose_fn()
                 finally:
