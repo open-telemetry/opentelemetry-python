@@ -4,8 +4,10 @@
 # Tests access private members of SDK classes to assert correct configuration.
 # pylint: disable=protected-access,too-many-lines
 
+import math
 import os
 import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -44,9 +46,7 @@ from opentelemetry.configuration.models import (
     ExperimentalPrometheusMetricExporter as PrometheusMetricExporterConfig,
 )
 from opentelemetry.configuration.models import (
-    ExplicitBucketHistogramAggregation as ExplicitBucketConfig,
-)
-from opentelemetry.configuration.models import (
+    ExperimentalViewMatchingMode,
     ExporterDefaultHistogramAggregation,
     ExporterTemporalityPreference,
     IncludeExclude,
@@ -56,7 +56,19 @@ from opentelemetry.configuration.models import (
     ViewStream,
 )
 from opentelemetry.configuration.models import (
+    ExplicitBucketHistogramAggregation as ExplicitBucketConfig,
+)
+from opentelemetry.configuration.models import (
+    GrpcTls as GrpcTlsConfig,
+)
+from opentelemetry.configuration.models import (
+    HttpTls as HttpTlsConfig,
+)
+from opentelemetry.configuration.models import (
     MeterProvider as MeterProviderConfig,
+)
+from opentelemetry.configuration.models import (
+    MetricProducer as MetricProducerConfig,
 )
 from opentelemetry.configuration.models import (
     MetricReader as MetricReaderConfig,
@@ -104,7 +116,14 @@ from opentelemetry.sdk.metrics._internal.instrument import (
 from opentelemetry.sdk.metrics.export import (
     AggregationTemporality,
     ConsoleMetricExporter,
+    Metric,
+    MetricExporter,
+    MetricExportResult,
+    MetricProducer,
+    NumberDataPoint,
     PeriodicExportingMetricReader,
+    ScopeMetrics,
+    Sum,
 )
 from opentelemetry.sdk.metrics.view import (
     DefaultAggregation,
@@ -158,6 +177,12 @@ class TestCreateMeterProviderBasic(unittest.TestCase):
         self.assertIsInstance(reader, PeriodicExportingMetricReader)
         self.assertEqual(reader._export_interval_millis, 60000.0)
 
+    def test_view_matching_mode_warns(self):
+        config = MeterProviderConfig(readers=[], view_matching_mode_development=ExperimentalViewMatchingMode.composable)
+        with self.assertLogs("opentelemetry.configuration._meter_provider", level="WARNING") as logs:
+            create_meter_provider(config)
+        self.assertIn("view_matching_mode/development is not yet supported", logs.output[0])
+
     def test_configure_none_does_not_set_global(self):
         original = __import__("opentelemetry.metrics", fromlist=["get_meter_provider"]).get_meter_provider()
         configure_meter_provider(None)
@@ -173,7 +198,7 @@ class TestCreateMeterProviderBasic(unittest.TestCase):
             self.assertIsInstance(arg, MeterProvider)
 
 
-class TestCreateMetricReaders(unittest.TestCase):
+class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-public-methods
     @staticmethod
     def _make_periodic_config(exporter_config, interval=None, timeout=None):
         return MeterProviderConfig(
@@ -273,6 +298,15 @@ class TestCreateMetricReaders(unittest.TestCase):
         reader = provider._metric_readers[0]
         self.assertEqual(reader._export_timeout_millis, 10000.0)
 
+    def test_periodic_reader_zero_timeout_is_unlimited(self):
+        config = self._make_periodic_config(
+            PushMetricExporterConfig(console=ConsoleMetricExporterConfig()),
+            timeout=0,
+        )
+        provider = create_meter_provider(config)
+        reader = provider._metric_readers[0]
+        self.assertEqual(reader._export_timeout_millis, math.inf)
+
     def test_otlp_http_missing_package_raises(self):
         config = self._make_periodic_config(PushMetricExporterConfig(otlp_http=OtlpHttpMetricExporterConfig()))
         with (
@@ -316,8 +350,28 @@ class TestCreateMetricReaders(unittest.TestCase):
         _, kwargs = mock_exporter_cls.call_args
         self.assertEqual(kwargs["endpoint"], "http://localhost:4318")
         self.assertIsNone(kwargs["headers"])
-        self.assertIsNone(kwargs["timeout"])
-        self.assertIsNone(kwargs["compression"])
+        self.assertEqual(kwargs["timeout"], 10.0)
+        self.assertEqual(kwargs["compression"], mock_compression_cls.NoCompression)
+
+    def test_otlp_http_zero_timeout_is_unlimited(self):
+        mock_exporter_cls = MagicMock()
+        mock_http_module = MagicMock()
+        mock_module = MagicMock()
+        mock_module.OTLPMetricExporter = mock_exporter_cls
+
+        with patch.dict(
+            sys.modules,
+            {
+                "opentelemetry.exporter.otlp.proto.http.metric_exporter": mock_module,
+                "opentelemetry.exporter.otlp.proto.http": mock_http_module,
+            },
+        ):
+            config = self._make_periodic_config(
+                PushMetricExporterConfig(otlp_http=OtlpHttpMetricExporterConfig(timeout=0))
+            )
+            create_meter_provider(config)
+
+        self.assertEqual(mock_exporter_cls.call_args.kwargs["timeout"], math.inf)
 
     def test_otlp_http_json_missing_package_raises(self):
         config = self._make_periodic_config(
@@ -412,6 +466,155 @@ class TestCreateMetricReaders(unittest.TestCase):
         ):
             create_meter_provider(config)
         self.assertIn("otlp-proto-grpc", str(ctx.exception))
+
+    def test_otlp_http_tls_files_passed(self):
+        for encoding in (None, OtlpHttpEncoding.protobuf, OtlpHttpEncoding.json):
+            with self.subTest(encoding=encoding):
+                protocol = "json" if encoding == OtlpHttpEncoding.json else "proto"
+                mock_exporter_cls = MagicMock()
+                mock_module = MagicMock()
+                mock_module.OTLPMetricExporter = mock_exporter_cls
+
+                with (
+                    tempfile.TemporaryDirectory() as tmp_dir,
+                    patch.dict(
+                        sys.modules,
+                        {
+                            f"opentelemetry.exporter.otlp.{protocol}.http.metric_exporter": mock_module,
+                            "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+                            "opentelemetry.exporter.otlp.common.http": MagicMock(),
+                        },
+                    ),
+                ):
+                    paths = {}
+                    for name in ("ca", "client", "client_key"):
+                        paths[name] = os.path.join(tmp_dir, f"{name}.pem")
+                        with open(paths[name], "wb") as file:
+                            file.write(b"data")
+
+                    config = self._make_periodic_config(
+                        PushMetricExporterConfig(
+                            otlp_http=OtlpHttpMetricExporterConfig(
+                                encoding=encoding,
+                                tls=HttpTlsConfig(
+                                    ca_file=paths["ca"],
+                                    key_file=paths["client_key"],
+                                    cert_file=paths["client"],
+                                ),
+                            )
+                        )
+                    )
+                    create_meter_provider(config)
+
+                _, kwargs = mock_exporter_cls.call_args
+                self.assertEqual(kwargs["certificate_file"], paths["ca"])
+                self.assertEqual(kwargs["client_key_file"], paths["client_key"])
+                self.assertEqual(kwargs["client_certificate_file"], paths["client"])
+
+    def test_otlp_http_tls_missing_file_raises(self):
+        mock_module = MagicMock()
+        with (
+            tempfile.TemporaryDirectory() as tmp_dir,
+            patch.dict(
+                sys.modules,
+                {
+                    "opentelemetry.exporter.otlp.proto.http.metric_exporter": mock_module,
+                    "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+                },
+            ),
+            self.assertRaises(ConfigurationError) as ctx,
+        ):
+            config = self._make_periodic_config(
+                PushMetricExporterConfig(
+                    otlp_http=OtlpHttpMetricExporterConfig(
+                        tls=HttpTlsConfig(ca_file=os.path.join(tmp_dir, "missing.pem"))
+                    )
+                )
+            )
+            create_meter_provider(config)
+        self.assertIn("tls.ca_file", str(ctx.exception))
+        mock_module.OTLPMetricExporter.assert_not_called()
+
+    def test_otlp_grpc_http_endpoint_overrides_tls_insecure(self):
+        mock_exporter_cls = MagicMock()
+        mock_module = MagicMock()
+        mock_module.OTLPMetricExporter = mock_exporter_cls
+
+        with patch.dict(
+            sys.modules, {"grpc": MagicMock(), "opentelemetry.exporter.otlp.proto.grpc.metric_exporter": mock_module}
+        ):
+            config = self._make_periodic_config(
+                PushMetricExporterConfig(
+                    otlp_grpc=OtlpGrpcMetricExporterConfig(
+                        endpoint="http://collector:4317", tls=GrpcTlsConfig(insecure=False)
+                    )
+                )
+            )
+            create_meter_provider(config)
+
+        _, kwargs = mock_exporter_cls.call_args
+        self.assertTrue(kwargs["insecure"])
+
+    @patch.dict(os.environ, {"OTEL_EXPORTER_OTLP_INSECURE": "true", "OTEL_EXPORTER_OTLP_METRICS_INSECURE": "true"})
+    def test_otlp_grpc_secure_default_ignores_insecure_env(self):
+        for tls in (None, GrpcTlsConfig()):
+            mock_module = MagicMock()
+            with (
+                self.subTest(tls=tls),
+                patch.dict(
+                    sys.modules,
+                    {
+                        "grpc": MagicMock(),
+                        "opentelemetry.exporter.otlp.proto.grpc.metric_exporter": mock_module,
+                    },
+                ),
+            ):
+                mock_exporter_cls = mock_module.OTLPMetricExporter
+                config = self._make_periodic_config(
+                    PushMetricExporterConfig(otlp_grpc=OtlpGrpcMetricExporterConfig(endpoint="collector:4317", tls=tls))
+                )
+                provider = create_meter_provider(config)
+                try:
+                    self.assertIs(mock_exporter_cls.call_args.kwargs["insecure"], False)
+                finally:
+                    provider.shutdown()
+
+    def test_otlp_grpc_tls_files_build_credentials(self):
+        mock_exporter_cls = MagicMock()
+        mock_grpc = MagicMock()
+        mock_module = MagicMock()
+        mock_module.OTLPMetricExporter = mock_exporter_cls
+
+        with (
+            tempfile.TemporaryDirectory() as tmp_dir,
+            patch.dict(
+                sys.modules,
+                {
+                    "grpc": mock_grpc,
+                    "opentelemetry.exporter.otlp.proto.grpc.metric_exporter": mock_module,
+                },
+            ),
+        ):
+            ca_file = os.path.join(tmp_dir, "ca.pem")
+            with open(ca_file, "wb") as file:
+                file.write(b"ca-bytes")
+            config = self._make_periodic_config(
+                PushMetricExporterConfig(
+                    otlp_grpc=OtlpGrpcMetricExporterConfig(
+                        endpoint="https://collector:4317", tls=GrpcTlsConfig(ca_file=ca_file, insecure=False)
+                    )
+                )
+            )
+            create_meter_provider(config)
+
+        mock_grpc.ssl_channel_credentials.assert_called_once_with(
+            root_certificates=b"ca-bytes",
+            private_key=None,
+            certificate_chain=None,
+        )
+        _, kwargs = mock_exporter_cls.call_args
+        self.assertIs(kwargs["credentials"], mock_grpc.ssl_channel_credentials.return_value)
+        self.assertFalse(kwargs["insecure"])
 
     def test_otlp_file_development_missing_package_raises(self):
         config = self._make_periodic_config(
@@ -509,6 +712,66 @@ class TestCreateMetricReaders(unittest.TestCase):
         self.assertIn("output_stream", str(ctx.exception))
         mock_exporter_cls.assert_not_called()
 
+    def test_otlp_http_max_request_size_passed_through(self):
+        mock_exporter_cls = MagicMock()
+        mock_module = MagicMock()
+        mock_module.OTLPMetricExporter = mock_exporter_cls
+        with patch.dict(
+            sys.modules,
+            {
+                "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+                "opentelemetry.exporter.otlp.proto.http.metric_exporter": mock_module,
+            },
+        ):
+            create_meter_provider(
+                self._make_periodic_config(
+                    PushMetricExporterConfig(otlp_http=OtlpHttpMetricExporterConfig(max_request_size=1024))
+                )
+            )
+        self.assertEqual(mock_exporter_cls.call_args.kwargs["max_request_size"], 1024)
+
+    def test_otlp_unsupported_size_limits_warn(self):
+        modules = {
+            "grpc": MagicMock(),
+            "opentelemetry.exporter.otlp.proto.grpc.metric_exporter": MagicMock(),
+            "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+            "opentelemetry.exporter.otlp.proto.http.metric_exporter": MagicMock(),
+            "opentelemetry.exporter.otlp.common.http": MagicMock(),
+            "opentelemetry.exporter.otlp.json.http.metric_exporter": MagicMock(),
+        }
+        cases = [
+            (
+                "grpc max_request_size",
+                PushMetricExporterConfig(otlp_grpc=OtlpGrpcMetricExporterConfig(max_request_size=1024)),
+                "max_request_size is not yet supported for otlp_grpc exporter for metrics",
+            ),
+            (
+                "grpc max_response_size",
+                PushMetricExporterConfig(otlp_grpc=OtlpGrpcMetricExporterConfig(max_response_size=1024)),
+                "max_response_size is not yet supported for otlp_grpc exporter for metrics",
+            ),
+            (
+                "http max_response_size",
+                PushMetricExporterConfig(otlp_http=OtlpHttpMetricExporterConfig(max_response_size=1024)),
+                "max_response_size is not yet supported for otlp_http exporter for metrics",
+            ),
+            (
+                "http json max_request_size",
+                PushMetricExporterConfig(
+                    otlp_http=OtlpHttpMetricExporterConfig(max_request_size=1024, encoding=OtlpHttpEncoding.json)
+                ),
+                "max_request_size is not yet supported for otlp_http JSON exporter for metrics",
+            ),
+        ]
+        for name, exporter_config, expected in cases:
+            with (
+                self.subTest(name),
+                patch.dict(sys.modules, modules),
+                self.assertLogs("opentelemetry.configuration._common", level="WARNING") as logs,
+            ):
+                create_meter_provider(self._make_periodic_config(exporter_config))
+                self.assertTrue(any(expected in message for message in logs.output), logs.output)
+
 
 class TestCreatePullMetricReaders(unittest.TestCase):
     def test_pull_prometheus_creates_reader(self):
@@ -539,7 +802,12 @@ class TestCreatePullMetricReaders(unittest.TestCase):
             )
             provider = create_meter_provider(config)
 
-        mock_reader_cls.assert_called_once_with(disable_target_info=True, cardinality_limits=None)
+        mock_reader_cls.assert_called_once_with(
+            disable_target_info=True,
+            scope_info_enabled=True,
+            resource_attribute_filter=None,
+            cardinality_limits=None,
+        )
         mock_start_server.assert_called_once_with(port=9090, addr="0.0.0.0")
         self.assertEqual(len(provider._metric_readers), 1)
 
@@ -565,9 +833,70 @@ class TestCreatePullMetricReaders(unittest.TestCase):
             )
             provider = create_meter_provider(config)
 
-        mock_reader_cls.assert_called_once_with(disable_target_info=False, cardinality_limits=None)
+        mock_reader_cls.assert_called_once_with(
+            disable_target_info=False,
+            scope_info_enabled=True,
+            resource_attribute_filter=None,
+            cardinality_limits=None,
+        )
         mock_start_server.assert_called_once_with(port=9464, addr="localhost")
         self.assertEqual(len(provider._metric_readers), 1)
+
+    @staticmethod
+    def _create_prometheus_reader_kwargs(exporter_config):
+        mock_module = MagicMock()
+        with patch.dict(
+            sys.modules,
+            {"opentelemetry.exporter.prometheus": mock_module},
+        ):
+            create_meter_provider(
+                MeterProviderConfig(
+                    readers=[
+                        MetricReaderConfig(
+                            pull=PullMetricReaderConfig(
+                                exporter=PullMetricExporterConfig(prometheus_development=exporter_config)
+                            )
+                        )
+                    ]
+                )
+            )
+        mock_module.PrometheusMetricReader.assert_called_once()
+        return mock_module.PrometheusMetricReader.call_args.kwargs
+
+    def test_pull_prometheus_scope_info_enabled(self):
+        for configured, expected in ((None, True), (True, True), (False, False)):
+            with self.subTest(configured=configured):
+                with self.assertNoLogs("opentelemetry.configuration._meter_provider", level="WARNING"):
+                    kwargs = self._create_prometheus_reader_kwargs(
+                        PrometheusMetricExporterConfig(scope_info_enabled=configured)
+                    )
+                self.assertIs(kwargs["scope_info_enabled"], expected)
+
+    def test_pull_prometheus_resource_constant_labels(self):
+        with self.assertNoLogs("opentelemetry.configuration._meter_provider", level="WARNING"):
+            kwargs = self._create_prometheus_reader_kwargs(
+                PrometheusMetricExporterConfig(
+                    resource_constant_labels=IncludeExclude(
+                        included=["service.*"],
+                        excluded=["service.namespace"],
+                    )
+                )
+            )
+        resource_attribute_filter = kwargs["resource_attribute_filter"]
+        for key, expected in (
+            ("service.name", True),
+            ("service.version", True),
+            ("service.namespace", False),
+            ("host.name", False),
+        ):
+            with self.subTest(key=key):
+                self.assertIs(resource_attribute_filter(key), expected)
+
+    def test_pull_prometheus_resource_constant_labels_empty_includes_all(self):
+        kwargs = self._create_prometheus_reader_kwargs(
+            PrometheusMetricExporterConfig(resource_constant_labels=IncludeExclude())
+        )
+        self.assertTrue(kwargs["resource_attribute_filter"]("host.name"))
 
     def test_pull_prometheus_missing_package_raises(self):
         with patch.dict(
@@ -787,6 +1116,294 @@ class TestCreateMetricReadersGeneral(unittest.TestCase):
         )
         provider = create_meter_provider(config)
         self.assertEqual(len(provider._metric_readers), 2)
+
+
+_PRODUCER_SCOPE = InstrumentationScope("my.producer")
+
+
+class _StaticMetricProducer(MetricProducer):
+    """Producer that returns one fixed counter under ``_PRODUCER_SCOPE``."""
+
+    def produce(self, timeout_millis: float = 10_000):
+        return [
+            ScopeMetrics(
+                scope=_PRODUCER_SCOPE,
+                metrics=[
+                    Metric(
+                        name="produced",
+                        description="",
+                        unit="1",
+                        data=Sum(
+                            data_points=[
+                                NumberDataPoint(attributes={}, start_time_unix_nano=0, time_unix_nano=1, value=7)
+                            ],
+                            aggregation_temporality=AggregationTemporality.CUMULATIVE,
+                            is_monotonic=True,
+                        ),
+                    )
+                ],
+                schema_url="",
+            )
+        ]
+
+
+class _FailingMetricProducer(MetricProducer):
+    def produce(self, timeout_millis: float = 10_000):
+        raise RuntimeError("boom")
+
+
+class _CapturingMetricExporter(MetricExporter):
+    def __init__(self):
+        super().__init__()
+        self.exported = []
+
+    def export(self, metrics_data, timeout_millis: float = 10_000, **kwargs):
+        self.exported.append(metrics_data)
+        return MetricExportResult.SUCCESS
+
+    def force_flush(self, timeout_millis: float = 10_000) -> bool:
+        return True
+
+    def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
+        pass
+
+
+class TestCreateMetricProducers(unittest.TestCase):
+    @staticmethod
+    def _patch_entry_points(plugins):
+        """Patch entry point lookup to load ``plugins[(group, name)]``."""
+
+        def _entry_points(group, name):
+            plugin = plugins.get((group, name))
+            return [] if plugin is None else [MagicMock(**{"load.return_value": plugin})]
+
+        return patch("opentelemetry.configuration._common.entry_points", side_effect=_entry_points)
+
+    @staticmethod
+    def _make_config(producers, exporter=None):
+        return MeterProviderConfig(
+            readers=[
+                MetricReaderConfig(
+                    periodic=PeriodicMetricReaderConfig(
+                        exporter=exporter or PushMetricExporterConfig(console=ConsoleMetricExporterConfig()),
+                        producers=producers,
+                    )
+                )
+            ]
+        )
+
+    def test_no_producers(self):
+        for producers in (None, []):
+            with self.subTest(producers=producers):
+                provider = create_meter_provider(self._make_config(producers))
+                self.addCleanup(provider.shutdown)
+                self.assertEqual(provider._metric_readers[0]._metric_producers, ())
+
+    def test_plugin_producer_loaded_via_entry_point(self):
+        for plugin_config, expected_kwargs in (({"x": 1}, {"x": 1}), (None, {}), ({}, {})):
+            with self.subTest(plugin_config=plugin_config):
+                mock_producer = MagicMock(spec=MetricProducer)
+                mock_class = MagicMock(return_value=mock_producer)
+                with self._patch_entry_points({("opentelemetry_metric_producer", "my_producer"): mock_class}):
+                    provider = create_meter_provider(
+                        # pylint: disable=unexpected-keyword-arg
+                        self._make_config([MetricProducerConfig(my_producer=plugin_config)])
+                    )
+                self.addCleanup(provider.shutdown)
+                mock_class.assert_called_once_with(**expected_kwargs)
+                self.assertEqual(provider._metric_readers[0]._metric_producers, (mock_producer,))
+
+    def test_plugin_producer_from_parsed_dict(self):
+        mock_producer = MagicMock(spec=MetricProducer)
+        mock_class = MagicMock(return_value=mock_producer)
+        config = _dict_to_dataclass(
+            {
+                "readers": [
+                    {
+                        "periodic": {
+                            "exporter": {"console": {}},
+                            "producers": [{"my_producer": {"x": 1}}],
+                        }
+                    }
+                ]
+            },
+            MeterProviderConfig,
+        )
+        with self._patch_entry_points({("opentelemetry_metric_producer", "my_producer"): mock_class}):
+            provider = create_meter_provider(config)
+        self.addCleanup(provider.shutdown)
+        mock_class.assert_called_once_with(x=1)
+        self.assertEqual(provider._metric_readers[0]._metric_producers, (mock_producer,))
+
+    def test_duplicate_plugin_producer_entry_points_raise(self):
+        entries = [
+            MagicMock(value=f"{module}:Producer", dist=None, **{"load.return_value": _StaticMetricProducer})
+            for module in ("plugin_a", "plugin_b")
+        ]
+        config = self._make_config([_dict_to_dataclass({"my_producer": {}}, MetricProducerConfig)])
+        with (
+            patch("opentelemetry.configuration._common.entry_points", return_value=entries),
+            self.assertRaisesRegex(
+                ConfigurationError,
+                "Multiple entry points.*my_producer.*opentelemetry_metric_producer.*plugin_a.*plugin_b",
+            ),
+        ):
+            create_meter_provider(config)
+        for entry in entries:
+            entry.load.assert_not_called()
+
+    def test_multiple_producers_preserve_order(self):
+        first, second = MagicMock(spec=MetricProducer), MagicMock(spec=MetricProducer)
+        with self._patch_entry_points(
+            {
+                ("opentelemetry_metric_producer", "first"): MagicMock(return_value=first),
+                ("opentelemetry_metric_producer", "second"): MagicMock(return_value=second),
+            }
+        ):
+            provider = create_meter_provider(
+                # pylint: disable=unexpected-keyword-arg
+                self._make_config([MetricProducerConfig(first={}), MetricProducerConfig(second={})])
+            )
+        self.addCleanup(provider.shutdown)
+        self.assertEqual(provider._metric_readers[0]._metric_producers, (first, second))
+
+    def test_opencensus_producer_warns_and_is_skipped(self):
+        mock_producer = MagicMock(spec=MetricProducer)
+        with self._patch_entry_points(
+            {("opentelemetry_metric_producer", "my_producer"): MagicMock(return_value=mock_producer)}
+        ):
+            with self.assertLogs("opentelemetry.configuration._meter_provider", level="WARNING") as cm:
+                provider = create_meter_provider(
+                    self._make_config(
+                        [
+                            MetricProducerConfig(opencensus={}),
+                            # pylint: disable=unexpected-keyword-arg
+                            MetricProducerConfig(my_producer={}),
+                        ]
+                    )
+                )
+        self.addCleanup(provider.shutdown)
+        self.assertTrue(any("opencensus" in msg for msg in cm.output))
+        self.assertEqual(provider._metric_readers[0]._metric_producers, (mock_producer,))
+
+    def test_unknown_plugin_producer_raises_configuration_error(self):
+        with self._patch_entry_points({}):
+            with self.assertRaises(ConfigurationError):
+                # pylint: disable=unexpected-keyword-arg
+                create_meter_provider(self._make_config([MetricProducerConfig(no_such_producer={})]))
+
+    def test_plugin_producer_init_error_propagates(self):
+        error = RuntimeError("boom")
+        with self._patch_entry_points({("opentelemetry_metric_producer", "my_producer"): MagicMock(side_effect=error)}):
+            with self.assertRaises(RuntimeError) as ctx:
+                # pylint: disable=unexpected-keyword-arg
+                create_meter_provider(self._make_config([MetricProducerConfig(my_producer={})]))
+        self.assertIs(ctx.exception, error)
+
+    def test_empty_producer_raises_configuration_error(self):
+        with self.assertRaises(ConfigurationError):
+            create_meter_provider(self._make_config([MetricProducerConfig()]))
+
+    def test_plugin_producer_invalid_result_raises_configuration_error(self):
+        for result in (None, object(), MagicMock(), {"api_key": "sentinel-secret"}):
+            with self.subTest(result=result):
+                with self._patch_entry_points(
+                    {("opentelemetry_metric_producer", "my_producer"): MagicMock(return_value=result)}
+                ):
+                    with self.assertRaises(ConfigurationError) as ctx:
+                        # pylint: disable=unexpected-keyword-arg
+                        create_meter_provider(self._make_config([MetricProducerConfig(my_producer={})]))
+                self.assertIn("my_producer", str(ctx.exception))
+                self.assertNotIn("sentinel-secret", str(ctx.exception))
+                self.assertIn(type(result).__name__, str(ctx.exception))
+
+    def test_producer_failure_does_not_create_exporter(self):
+        exporter_class = MagicMock()
+        with self._patch_entry_points({("opentelemetry_metrics_exporter", "capture"): exporter_class}):
+            with self.assertRaises(ConfigurationError):
+                create_meter_provider(
+                    self._make_config(
+                        # pylint: disable=unexpected-keyword-arg
+                        [MetricProducerConfig(no_such_producer={})],
+                        exporter=PushMetricExporterConfig(capture={}),
+                    )
+                )
+        exporter_class.assert_not_called()
+
+    def test_reader_failure_shuts_down_earlier_readers(self):
+        exporter = _CapturingMetricExporter()
+        config = MeterProviderConfig(
+            readers=[
+                MetricReaderConfig(
+                    # pylint: disable=unexpected-keyword-arg
+                    periodic=PeriodicMetricReaderConfig(exporter=PushMetricExporterConfig(capture={}))
+                ),
+                MetricReaderConfig(
+                    periodic=PeriodicMetricReaderConfig(
+                        exporter=PushMetricExporterConfig(console=ConsoleMetricExporterConfig()),
+                        # pylint: disable=unexpected-keyword-arg
+                        producers=[MetricProducerConfig(no_such_producer={})],
+                    )
+                ),
+            ]
+        )
+        with (
+            self._patch_entry_points({("opentelemetry_metrics_exporter", "capture"): MagicMock(return_value=exporter)}),
+            patch.object(exporter, "shutdown") as exporter_shutdown,
+        ):
+            with self.assertRaises(ConfigurationError):
+                create_meter_provider(config)
+        exporter_shutdown.assert_called_once()
+
+    def test_meter_provider_failure_shuts_down_readers(self):
+        exporter = _CapturingMetricExporter()
+        error = RuntimeError("boom")
+        with (
+            self._patch_entry_points({("opentelemetry_metrics_exporter", "capture"): MagicMock(return_value=exporter)}),
+            patch.object(exporter, "shutdown") as exporter_shutdown,
+            patch("opentelemetry.configuration._meter_provider.MeterProvider", side_effect=error),
+        ):
+            with self.assertRaises(RuntimeError) as ctx:
+                # pylint: disable=unexpected-keyword-arg
+                create_meter_provider(self._make_config(None, exporter=PushMetricExporterConfig(capture={})))
+        self.assertIs(ctx.exception, error)
+        exporter_shutdown.assert_called_once()
+
+    def _export_once(self, producer_class):
+        exporter = _CapturingMetricExporter()
+        resource = Resource.create({"service.name": "producer-test"})
+        with self._patch_entry_points(
+            {
+                ("opentelemetry_metric_producer", "my_producer"): producer_class,
+                ("opentelemetry_metrics_exporter", "capture"): MagicMock(return_value=exporter),
+            }
+        ):
+            provider = create_meter_provider(
+                self._make_config(
+                    # pylint: disable=unexpected-keyword-arg
+                    [MetricProducerConfig(my_producer={})],
+                    exporter=PushMetricExporterConfig(capture={}),
+                ),
+                resource=resource,
+            )
+        try:
+            provider.get_meter("sdk.meter").create_counter("sdk_counter").add(1)
+            provider.force_flush()
+        finally:
+            provider.shutdown()
+        self.assertTrue(exporter.exported)
+        resource_metrics = exporter.exported[0].resource_metrics
+        self.assertEqual(len(resource_metrics), 1)
+        self.assertIs(resource_metrics[0].resource, resource)
+        return {scope_metrics.scope.name for scope_metrics in resource_metrics[0].scope_metrics}
+
+    def test_producer_metrics_exported_with_provider_resource(self):
+        self.assertEqual(self._export_once(_StaticMetricProducer), {"sdk.meter", _PRODUCER_SCOPE.name})
+
+    def test_failing_producer_does_not_drop_sdk_metrics(self):
+        with self.assertLogs("opentelemetry.sdk.metrics", level="ERROR"):
+            scopes = self._export_once(_FailingMetricProducer)
+        self.assertEqual(scopes, {"sdk.meter"})
 
 
 class TestTemporalityAndAggregation(unittest.TestCase):

@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: cache `Resource.__hash__` lazily so repeated dictionary lookups avoid re-serializing attributes
