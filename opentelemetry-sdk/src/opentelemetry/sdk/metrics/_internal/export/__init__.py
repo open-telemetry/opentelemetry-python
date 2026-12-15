@@ -512,7 +512,8 @@ class PeriodicExportingMetricReader(MetricReader):
     """`PeriodicExportingMetricReader` is an implementation of `MetricReader`
     that collects metrics based on a user-configurable time interval, and passes the
     metrics to the configured exporter. If the time interval is set to `math.inf`, the
-    reader will not invoke periodic collection.
+    reader will not invoke periodic collection. An ``export_timeout_millis`` value of
+    zero means no time limit.
 
     The configured exporter's :py:meth:`~MetricExporter.export` method will not be called
     concurrently.
@@ -545,9 +546,9 @@ class PeriodicExportingMetricReader(MetricReader):
         if export_interval_millis is None:
             export_interval_millis = parse_integer_env_var(OTEL_METRIC_EXPORT_INTERVAL, default=60000, min_value=1)
         if export_timeout_millis is None:
-            export_timeout_millis = parse_integer_env_var(OTEL_METRIC_EXPORT_TIMEOUT, default=30000, min_value=1)
+            export_timeout_millis = parse_integer_env_var(OTEL_METRIC_EXPORT_TIMEOUT, default=30000)
         self._export_interval_millis = export_interval_millis
-        self._export_timeout_millis = export_timeout_millis
+        self._export_timeout_millis = math.inf if export_timeout_millis == 0 else export_timeout_millis
         self._shutdown = False
         self._shutdown_event = Event()
         self._shutdown_once = Once()
@@ -556,10 +557,8 @@ class PeriodicExportingMetricReader(MetricReader):
             raise ValueError(
                 f"interval value {self._export_interval_millis} is invalid and needs to be larger than zero."
             )
-        if self._export_timeout_millis <= 0:
-            raise ValueError(
-                f"timeout value {self._export_timeout_millis} is invalid and needs to be larger than zero."
-            )
+        if self._export_timeout_millis < 0:
+            raise ValueError(f"timeout value {self._export_timeout_millis} is invalid and needs to be non-negative.")
 
         if self._export_interval_millis < math.inf:
             self._daemon_thread = Thread(
