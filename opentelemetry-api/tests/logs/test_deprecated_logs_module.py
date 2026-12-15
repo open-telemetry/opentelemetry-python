@@ -8,6 +8,7 @@ import pickle
 import sys
 import unittest
 import warnings
+from unittest.mock import Mock
 
 import opentelemetry.logs
 
@@ -77,8 +78,57 @@ class TestDeprecatedLogsModule(unittest.TestCase):
 
         self.assertEqual(deprecated.__all__, opentelemetry.logs.__all__)
         for name in opentelemetry.logs.__all__:
+            if name == "get_logger":
+                continue
             with self.subTest(name=name):
                 self.assertIs(getattr(deprecated, name), getattr(opentelemetry.logs, name))
+
+    def test_get_logger_accepts_legacy_arguments(self) -> None:
+        with self.assertWarns(DeprecationWarning):
+            deprecated = importlib.import_module("opentelemetry._logs")
+
+        attributes = {"key": "value"}
+
+        def assert_forwarded(provider: Mock, logger: object, version: str | None) -> None:
+            provider.get_logger.assert_called_once_with(
+                "my.module",
+                version=version,
+                schema_url="https://schema",
+                attributes=attributes,
+            )
+            self.assertIs(logger, provider.get_logger.return_value)
+
+        with self.subTest(case="keywords"):
+            provider = Mock(spec=opentelemetry.logs.LoggerProvider)
+            logger = deprecated.get_logger(
+                instrumenting_module_name="my.module",
+                instrumenting_library_version="1.0.0",
+                logger_provider=provider,
+                schema_url="https://schema",
+                attributes=attributes,
+            )
+            assert_forwarded(provider, logger, "1.0.0")
+
+        with self.subTest(case="positional"):
+            provider = Mock(spec=opentelemetry.logs.LoggerProvider)
+            logger = deprecated.get_logger(
+                "my.module",
+                "1.0.0",
+                provider,
+                "https://schema",
+                attributes,
+            )
+            assert_forwarded(provider, logger, "1.0.0")
+
+        with self.subTest(case="omitted version"):
+            provider = Mock(spec=opentelemetry.logs.LoggerProvider)
+            logger = deprecated.get_logger(
+                instrumenting_module_name="my.module",
+                logger_provider=provider,
+                schema_url="https://schema",
+                attributes=attributes,
+            )
+            assert_forwarded(provider, logger, None)
 
     def test_legacy_severity_reexports_public_enum(self) -> None:
         with self.assertWarns(DeprecationWarning):
