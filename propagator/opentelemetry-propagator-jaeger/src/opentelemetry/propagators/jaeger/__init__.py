@@ -17,6 +17,8 @@ from opentelemetry.propagators.textmap import (
 )
 from opentelemetry.trace import SpanContext, format_span_id, format_trace_id
 
+_HEX_DIGITS = "0123456789abcdefABCDEF"
+
 
 class JaegerPropagator(TextMapPropagator):
     """Propagator for the Jaeger format.
@@ -212,7 +214,7 @@ def _parse_trace_id_header(
 
 
 def _is_valid_hex_id(identifier: str, max_length: int) -> bool:
-    return 0 < len(identifier) <= max_length and all(char in "0123456789abcdefABCDEF" for char in identifier)
+    return 0 < len(identifier) <= max_length and all(char in _HEX_DIGITS for char in identifier)
 
 
 def _int_from_hex_str(identifier: str) -> int | None:
