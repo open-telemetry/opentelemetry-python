@@ -572,19 +572,27 @@ class ConcurrentMultiLogRecordProcessor(LogRecordProcessor):
                     # because threading._shutdown() runs before atexit hooks.
                     fallback_processors.append(lp)
         try:
-            if futures:
-                done_futures, _ = concurrent.futures.wait(futures, max(0, (deadline_ns - time_ns()) / 1e9))
-                for future in done_futures:
-                    future.result()
             first_exc: Exception | None = None
+
+            def _record_exc(exc: Exception) -> None:
+                nonlocal first_exc
+                if first_exc is None:
+                    first_exc = exc
+                else:
+                    _logger.exception("Exception while calling LogRecordProcessor.shutdown.")
+
             for lp in fallback_processors:
                 try:
                     _shutdown(lp)
                 except Exception as exc:  # pylint: disable=broad-exception-caught
-                    if first_exc is None:
-                        first_exc = exc
-                    else:
-                        _logger.exception("Exception while calling LogRecordProcessor.shutdown.")
+                    _record_exc(exc)
+            if futures:
+                done_futures, _ = concurrent.futures.wait(futures, max(0, (deadline_ns - time_ns()) / 1e9))
+                for future in done_futures:
+                    try:
+                        future.result()
+                    except Exception as exc:  # pylint: disable=broad-exception-caught
+                        _record_exc(exc)
             if first_exc is not None:
                 raise first_exc
         finally:

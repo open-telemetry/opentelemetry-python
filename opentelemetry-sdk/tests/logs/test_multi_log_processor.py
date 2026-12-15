@@ -518,3 +518,77 @@ class TestConcurrentMultiLogRecordProcessor(MultiLogRecordProcessorTestBase, uni
         self.assertEqual(proc.stderr, "")
         self.assertIn("EXPORTED:test-log", proc.stdout)
         self.assertIn("EXPORTER_SHUTDOWN", proc.stdout)
+
+    def test_shutdown_runs_fallback_before_wait_and_collects_exceptions(self):
+        multi_log_record_processor = ConcurrentMultiLogRecordProcessor(max_workers=2)
+        submitted_started = threading.Event()
+        fallback_done = threading.Event()
+
+        def submitted_shutdown(**_kwargs):
+            submitted_started.set()
+            self.assertTrue(fallback_done.wait(timeout=2.0))
+            raise RuntimeError("future boom")
+
+        def fallback_shutdown(**_kwargs):
+            self.assertTrue(submitted_started.wait(timeout=2.0))
+            fallback_done.set()
+
+        submitted_proc = Mock(spec=LogRecordProcessor)
+        submitted_proc.shutdown = Mock(side_effect=submitted_shutdown)
+        fallback_proc = Mock(spec=LogRecordProcessor)
+        fallback_proc.shutdown = Mock(side_effect=fallback_shutdown)
+        multi_log_record_processor.add_log_record_processor(submitted_proc)
+        multi_log_record_processor.add_log_record_processor(fallback_proc)
+
+        real_submit = multi_log_record_processor._executor.submit
+        calls = 0
+
+        def submit_with_mid_shutdown(fn, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return real_submit(fn, *args, **kwargs)
+            raise RuntimeError("cannot schedule new futures after shutdown")
+
+        with patch.object(
+            multi_log_record_processor._executor,
+            "submit",
+            side_effect=submit_with_mid_shutdown,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "future boom"):
+                multi_log_record_processor.shutdown(timeout_millis=5000)
+
+        submitted_proc.shutdown.assert_called_once()
+        fallback_proc.shutdown.assert_called_once()
+
+    def test_shutdown_logs_secondary_exception_across_fallback_and_futures(self):
+        multi_log_record_processor = ConcurrentMultiLogRecordProcessor(max_workers=1)
+        submitted_proc = Mock(spec=LogRecordProcessor)
+        submitted_proc.shutdown.side_effect = RuntimeError("future boom")
+        fallback_proc = Mock(spec=LogRecordProcessor)
+        fallback_proc.shutdown.side_effect = ValueError("fallback boom")
+        multi_log_record_processor.add_log_record_processor(submitted_proc)
+        multi_log_record_processor.add_log_record_processor(fallback_proc)
+
+        real_submit = multi_log_record_processor._executor.submit
+        calls = 0
+
+        def submit_with_mid_shutdown(fn, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return real_submit(fn, *args, **kwargs)
+            raise RuntimeError("cannot schedule new futures after shutdown")
+
+        with patch.object(
+            multi_log_record_processor._executor,
+            "submit",
+            side_effect=submit_with_mid_shutdown,
+        ):
+            with self.assertLogs("opentelemetry.sdk.logs._internal", level="ERROR") as cm:
+                with self.assertRaisesRegex(ValueError, "fallback boom"):
+                    multi_log_record_processor.shutdown(timeout_millis=5000)
+
+        submitted_proc.shutdown.assert_called_once()
+        fallback_proc.shutdown.assert_called_once()
+        self.assertTrue(any("Exception while calling LogRecordProcessor.shutdown." in msg for msg in cm.output))
