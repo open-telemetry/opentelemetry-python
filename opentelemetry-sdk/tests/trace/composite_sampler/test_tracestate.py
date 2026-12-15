@@ -51,8 +51,47 @@ from opentelemetry.trace import TraceState
         ("rv:100000000000000", ""),
         ("rv:10000000000000", "rv:10000000000000"),
         ("rv:1000000000000", ""),
+        ("th:ABCDEF", ""),
+        ("th:+c", ""),
+        ("th:-c", ""),
+        ("th:0xc", ""),
+        ("th:0Xc", ""),
+        ("th:c_0", ""),
+        ("th: c", ""),
+        ("rv:AAAAAAAAAAAAAA", ""),
+        ("rv:+0000000000001", ""),
+        ("rv:-0000000000001", ""),
+        ("rv:0x000000000001", ""),
+        ("rv:0X000000000001", ""),
+        ("rv:0000000_000001", ""),
+        ("rv: 0000000000001", ""),
+        ("rv:AAAAAAAAAAAAAA;th:c", "th:c"),
+        ("th:ABC;rv:1234567890abcd", "rv:1234567890abcd"),
     ),
 )
 def test_marshal(input_str: str, output_str: str):
     state = OtelTraceState.parse(TraceState((("ot", input_str),))).serialize()
     assert state == output_str
+
+
+@pytest.mark.parametrize(
+    "value_length,expected_threshold",
+    (
+        pytest.param(227, "fd70a", id="exact-fit"),
+        pytest.param(231, None, id="overflow"),
+    ),
+)
+def test_serialize_threshold_update_at_size_limit(value_length: int, expected_threshold: str | None) -> None:
+    random_value = "ffffffffffffff"
+    other_value = "X" * value_length
+    incoming = f"th:8;rv:{random_value};x:{other_value}"
+    state = OtelTraceState.parse(TraceState((("ot", incoming),)))
+    state.threshold = 0xFD70A000000000
+
+    serialized = state.serialize()
+
+    assert len(serialized) <= 256
+    expected = {"rv": random_value, "x": other_value}
+    if expected_threshold is not None:
+        expected["th"] = expected_threshold
+    assert dict(member.split(":", 1) for member in serialized.split(";")) == expected

@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: percent-decode the keys of `OTEL_RESOURCE_ATTRIBUTES`, not only the values, as the spec requires for `,` and `=`

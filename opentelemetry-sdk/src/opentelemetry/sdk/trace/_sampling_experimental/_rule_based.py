@@ -224,7 +224,7 @@ def _attribute_values(value):
 
 RulesT = Sequence[tuple[PredicateT, ComposableSampler]]
 
-_non_sampling_intent = SamplingIntent(threshold=INVALID_THRESHOLD, threshold_reliable=False)
+_non_sampling_intent = SamplingIntent(threshold=INVALID_THRESHOLD, adjusted_count_reliable=False)
 
 
 class _ComposableRuleBased(ComposableSampler):

@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 from opentelemetry import trace as trace_api
 from opentelemetry.configuration._conversion import _dict_to_dataclass
 from opentelemetry.configuration._tracer_provider import (
+    _create_span_processor,
     configure_tracer_provider,
     create_tracer_provider,
 )
@@ -106,7 +107,7 @@ from opentelemetry.configuration.models import (
     TracerProvider as TracerProviderConfig,
 )
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import (
     BatchSpanProcessor,
     ConsoleSpanExporter,
@@ -603,7 +604,7 @@ class TestCreateCompositeRuleBasedSampler(unittest.TestCase):
             )
         )
 
-        expected = "ComposableRuleBased{[(AlwaysMatch:ComposableTraceIDRatioBased{threshold=max, ratio=0.0})]}"
+        expected = "ComposableRuleBased{[(AlwaysMatch:ComposableProbability{threshold=max, ratio=0.0})]}"
         self.assertEqual(
             provider.sampler.get_description(),
             expected,
@@ -1046,22 +1047,31 @@ class TestCreateSpanExporterTls(unittest.TestCase):
                 mock_module = MagicMock()
                 mock_module.OTLPSpanExporter = mock_exporter_cls
 
-                with patch.dict(
-                    sys.modules,
-                    {
-                        f"opentelemetry.exporter.otlp.{protocol}.http.trace_exporter": mock_module,
-                        "opentelemetry.exporter.otlp.proto.http": MagicMock(),
-                        "opentelemetry.exporter.otlp.common.http": MagicMock(),
-                    },
+                with (
+                    tempfile.TemporaryDirectory() as tmp_dir,
+                    patch.dict(
+                        sys.modules,
+                        {
+                            f"opentelemetry.exporter.otlp.{protocol}.http.trace_exporter": mock_module,
+                            "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+                            "opentelemetry.exporter.otlp.common.http": MagicMock(),
+                        },
+                    ),
                 ):
+                    paths = {}
+                    for name in ("ca", "client", "client_key"):
+                        paths[name] = os.path.join(tmp_dir, f"{name}.pem")
+                        with open(paths[name], "wb") as file:
+                            file.write(b"data")
+
                     config = self._make_batch_config(
                         SpanExporterConfig(
                             otlp_http=OtlpHttpExporterConfig(
                                 encoding=encoding,
                                 tls=HttpTlsConfig(
-                                    ca_file="/certs/ca.pem",
-                                    key_file="/certs/client.key",
-                                    cert_file="/certs/client.pem",
+                                    ca_file=paths["ca"],
+                                    key_file=paths["client_key"],
+                                    cert_file=paths["client"],
                                 ),
                             )
                         )
@@ -1069,9 +1079,31 @@ class TestCreateSpanExporterTls(unittest.TestCase):
                     create_tracer_provider(config)
 
                 _, kwargs = mock_exporter_cls.call_args
-                self.assertEqual(kwargs["certificate_file"], "/certs/ca.pem")
-                self.assertEqual(kwargs["client_key_file"], "/certs/client.key")
-                self.assertEqual(kwargs["client_certificate_file"], "/certs/client.pem")
+                self.assertEqual(kwargs["certificate_file"], paths["ca"])
+                self.assertEqual(kwargs["client_key_file"], paths["client_key"])
+                self.assertEqual(kwargs["client_certificate_file"], paths["client"])
+
+    def test_otlp_http_tls_missing_file_raises(self):
+        mock_module = MagicMock()
+        with (
+            tempfile.TemporaryDirectory() as tmp_dir,
+            patch.dict(
+                sys.modules,
+                {
+                    "opentelemetry.exporter.otlp.proto.http.trace_exporter": mock_module,
+                    "opentelemetry.exporter.otlp.proto.http": MagicMock(),
+                },
+            ),
+            self.assertRaises(ConfigurationError) as ctx,
+        ):
+            config = self._make_batch_config(
+                SpanExporterConfig(
+                    otlp_http=OtlpHttpExporterConfig(tls=HttpTlsConfig(ca_file=os.path.join(tmp_dir, "missing.pem")))
+                )
+            )
+            create_tracer_provider(config)
+        self.assertIn("tls.ca_file", str(ctx.exception))
+        mock_module.OTLPSpanExporter.assert_not_called()
 
     def test_otlp_http_tls_key_without_cert_raises(self):
         mock_module = MagicMock()
@@ -1521,3 +1553,122 @@ class TestGlobalAttributeLimitsFallback(unittest.TestCase):
     def test_global_limits_absent_ignores_invalid_env_var(self):
         provider = create_tracer_provider(TracerProviderConfig(processors=[]))
         self.assertEqual(provider._span_limits.max_attributes, 128)
+
+
+class TestCreateSpanProcessorPlugin(unittest.TestCase):
+    @staticmethod
+    def _patch_entry_points(plugin_class):
+        return patch(
+            "opentelemetry.configuration._common.entry_points",
+            return_value=[MagicMock(**{"load.return_value": plugin_class})],
+        )
+
+    def test_plugin_processor_loaded_via_entry_point(self):
+        for plugin_config, expected_kwargs in (({"x": 1}, {"x": 1}), (None, {}), ({}, {})):
+            with self.subTest(plugin_config=plugin_config):
+                mock_processor = MagicMock(spec=SpanProcessor)
+                mock_class = MagicMock(return_value=mock_processor)
+                with self._patch_entry_points(mock_class) as mock_entry_points:
+                    provider = create_tracer_provider(
+                        TracerProviderConfig(
+                            # pylint: disable=unexpected-keyword-arg
+                            processors=[SpanProcessorConfig(my_processor=plugin_config)]
+                        )
+                    )
+                mock_entry_points.assert_called_once_with(group="opentelemetry_traces_processor", name="my_processor")
+                mock_class.assert_called_once_with(**expected_kwargs)
+                self.assertEqual(
+                    provider._active_span_processor._span_processors,
+                    (mock_processor,),
+                )
+
+    def test_plugin_processor_from_parsed_dict(self):
+        mock_processor = MagicMock(spec=SpanProcessor)
+        constructors = MagicMock()
+        constructors.provider.side_effect = TracerProvider
+        constructors.processor.return_value = mock_processor
+        config = _dict_to_dataclass(
+            {"processors": [{"my_processor": {"x": 1}}]},
+            TracerProviderConfig,
+        )
+        with (
+            patch("opentelemetry.configuration._tracer_provider.TracerProvider", constructors.provider),
+            self._patch_entry_points(constructors.processor),
+        ):
+            provider = create_tracer_provider(config)
+        self.addCleanup(provider.shutdown)
+        self.assertEqual([name for name, _, _ in constructors.mock_calls], ["provider", "processor"])
+        constructors.processor.assert_called_once_with(x=1)
+        self.assertEqual(provider._active_span_processor._span_processors, (mock_processor,))
+
+    def test_duplicate_plugin_processor_entry_points_raise(self):
+        factory = MagicMock(return_value=MagicMock(spec=SpanProcessor))
+        entries = [
+            MagicMock(value=f"{module}:Processor", dist=None, **{"load.return_value": factory})
+            for module in ("plugin_a", "plugin_b")
+        ]
+        config = _dict_to_dataclass({"my_processor": {}}, SpanProcessorConfig)
+        with (
+            patch("opentelemetry.configuration._common.entry_points", return_value=entries),
+            self.assertRaisesRegex(
+                ConfigurationError,
+                "Multiple entry points.*my_processor.*opentelemetry_traces_processor.*plugin_a.*plugin_b",
+            ),
+        ):
+            _create_span_processor(config)
+        for entry in entries:
+            entry.load.assert_not_called()
+
+    def test_plugin_processor_order_preserved_with_builtin(self):
+        mock_processor = MagicMock(spec=SpanProcessor)
+        with self._patch_entry_points(MagicMock(return_value=mock_processor)):
+            provider = create_tracer_provider(
+                TracerProviderConfig(
+                    processors=[
+                        SpanProcessorConfig(simple=SimpleSpanProcessorConfig(exporter=SpanExporterConfig(console={}))),
+                        # pylint: disable=unexpected-keyword-arg
+                        SpanProcessorConfig(my_processor={}),
+                    ]
+                )
+            )
+        procs = provider._active_span_processor._span_processors
+        self.assertEqual(len(procs), 2)
+        self.assertIsInstance(procs[0], SimpleSpanProcessor)
+        self.assertIs(procs[1], mock_processor)
+
+    def test_unknown_plugin_processor_shuts_down_previous_processor(self):
+        processor = MagicMock(spec=SpanProcessor)
+        entry = MagicMock(**{"load.return_value": MagicMock(return_value=processor)})
+        config = _dict_to_dataclass(
+            {"processors": [{"my_processor": {}}, {"no_such_processor": {}}]}, TracerProviderConfig
+        )
+        with (
+            patch("opentelemetry.configuration._common.entry_points", side_effect=[[entry], []]),
+            self.assertRaisesRegex(ConfigurationError, "no_such_processor"),
+        ):
+            create_tracer_provider(config)
+        processor.shutdown.assert_called_once_with()
+
+    def test_plugin_returning_non_processor_raises_configuration_error(self):
+        with self._patch_entry_points(MagicMock(return_value=ConsoleSpanExporter())):
+            with self.assertRaises(ConfigurationError) as ctx:
+                create_tracer_provider(
+                    TracerProviderConfig(
+                        # pylint: disable=unexpected-keyword-arg
+                        processors=[SpanProcessorConfig(my_processor={})]
+                    )
+                )
+        self.assertIn("my_processor", str(ctx.exception))
+        self.assertIn("ConsoleSpanExporter", str(ctx.exception))
+
+    def test_plugin_processor_init_error_propagates(self):
+        error = RuntimeError("boom")
+        with self._patch_entry_points(MagicMock(side_effect=error)):
+            with self.assertRaises(RuntimeError) as ctx:
+                create_tracer_provider(
+                    TracerProviderConfig(
+                        # pylint: disable=unexpected-keyword-arg
+                        processors=[SpanProcessorConfig(my_processor={})]
+                    )
+                )
+        self.assertIs(ctx.exception, error)

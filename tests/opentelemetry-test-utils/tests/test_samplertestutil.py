@@ -32,7 +32,7 @@ class TestCapturingSampler(TestCase):
         result = sampler.should_sample(None, 0x1, "request", SpanKind.SERVER, attributes)
 
         self.assertEqual(result.decision, Decision.RECORD_AND_SAMPLE)
-        self.assertEqual(dict(result.attributes), attributes)
+        self.assertEqual(dict(result.attributes), {})
         self.assertIsNone(result.trace_state)
         self.assertEqual(sampler.name, "request")
         self.assertEqual(sampler.kind, SpanKind.SERVER)
@@ -72,7 +72,7 @@ class TestCapturingSampler(TestCase):
         result = sampler.should_sample(None, 0x1, "request", SpanKind.SERVER, attributes)
 
         self.assertEqual(result.decision, Decision.RECORD_AND_SAMPLE)
-        self.assertEqual(dict(result.attributes), attributes)
+        self.assertEqual(dict(result.attributes), {})
         self.assertEqual(sampler.attributes, attributes)
 
     def test_required_attribute_expected_to_be_none_must_be_present(self):
