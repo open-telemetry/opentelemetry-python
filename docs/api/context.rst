@@ -30,6 +30,17 @@ For example:
    finally:
        context.detach(token)
 
+   # Or equivalently using the context manager helper:
+   with context.use_context(ctx):
+       print(context.get_current().get("key"))
+       # value
+
+For generators, async generators, coroutines, and thread-pool / callback handoffs,
+use :func:`~opentelemetry.context.wrap_generator`,
+:func:`~opentelemetry.context.wrap_async_generator`,
+:func:`~opentelemetry.context.wrap_coroutine`, or
+:func:`~opentelemetry.context.bind_callable`.
+
 Module contents
 ---------------
 
