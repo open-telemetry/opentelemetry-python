@@ -562,11 +562,31 @@ class ConcurrentMultiLogRecordProcessor(LogRecordProcessor):
             if self._shutdown:
                 return
             self._shutdown = True
-            futures = [self._executor.submit(_shutdown, lp) for lp in self._log_record_processors]
+            futures = []
+            fallback_processors = []
+            for lp in self._log_record_processors:
+                try:
+                    futures.append(self._executor.submit(_shutdown, lp))
+                except RuntimeError:
+                    # ThreadPoolExecutor refuses new submissions during interpreter exit
+                    # because threading._shutdown() runs before atexit hooks.
+                    fallback_processors.append(lp)
         try:
-            done_futures, _ = concurrent.futures.wait(futures, max(0, (deadline_ns - time_ns()) / 1e9))
-            for future in done_futures:
-                future.result()
+            if futures:
+                done_futures, _ = concurrent.futures.wait(futures, max(0, (deadline_ns - time_ns()) / 1e9))
+                for future in done_futures:
+                    future.result()
+            first_exc: Exception | None = None
+            for lp in fallback_processors:
+                try:
+                    _shutdown(lp)
+                except Exception as exc:  # pylint: disable=broad-exception-caught
+                    if first_exc is None:
+                        first_exc = exc
+                    else:
+                        _logger.exception("Exception while calling LogRecordProcessor.shutdown.")
+            if first_exc is not None:
+                raise first_exc
         finally:
             # Return at the deadline instead of waiting on log processors or
             # in-flight operations still running on the executor.

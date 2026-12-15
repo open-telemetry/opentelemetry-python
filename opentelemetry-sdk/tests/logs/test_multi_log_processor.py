@@ -3,6 +3,9 @@
 
 # pylint:disable=protected-access,no-self-use,no-member
 
+import subprocess
+import sys
+import textwrap
 import threading
 import time
 import unittest
@@ -455,3 +458,63 @@ class TestConcurrentMultiLogRecordProcessor(MultiLogRecordProcessorTestBase, uni
             emit_thread.join(5)
 
         processor.shutdown.assert_called_once()
+
+    def test_shutdown_falls_back_when_executor_shutdown(self):
+        multi_log_record_processor = ConcurrentMultiLogRecordProcessor(max_workers=2)
+        failing_processor = Mock(spec=LogRecordProcessor)
+        failing_processor.shutdown.side_effect = RuntimeError("shutdown boom")
+        ok_processor = Mock(spec=LogRecordProcessor)
+        multi_log_record_processor.add_log_record_processor(failing_processor)
+        multi_log_record_processor.add_log_record_processor(ok_processor)
+
+        multi_log_record_processor._executor.shutdown(wait=True)
+
+        with self.assertRaises(RuntimeError):
+            multi_log_record_processor.shutdown(timeout_millis=5000)
+
+        failing_processor.shutdown.assert_called_once()
+        ok_processor.shutdown.assert_called_once()
+        self.assertGreaterEqual(ok_processor.shutdown.call_args.kwargs["timeout_millis"], 0)
+
+    def test_shutdown_flushes_batch_processor_at_interpreter_exit(self):
+        script = textwrap.dedent(
+            """
+            from opentelemetry.sdk.logs import ConcurrentMultiLogRecordProcessor, LoggerProvider
+            from opentelemetry.sdk.logs.export import (
+                BatchLogRecordProcessor,
+                LogRecordExporter,
+                LogRecordExportResult,
+            )
+
+            class Exporter(LogRecordExporter):
+                def export(self, batch):
+                    for record in batch:
+                        print(f"EXPORTED:{record.log_record.body}")
+                    return LogRecordExportResult.SUCCESS
+
+                def shutdown(self):
+                    print("EXPORTER_SHUTDOWN")
+
+                def force_flush(self, timeout_millis=30000):
+                    return True
+
+            provider = LoggerProvider(
+                multi_log_record_processor=ConcurrentMultiLogRecordProcessor(2)
+            )
+            provider.add_log_record_processor(
+                BatchLogRecordProcessor(Exporter(), schedule_delay_millis=600000)
+            )
+            logger = provider.get_logger(__name__)
+            logger.emit(body="test-log")
+            """
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.stderr, "")
+        self.assertIn("EXPORTED:test-log", proc.stdout)
+        self.assertIn("EXPORTER_SHUTDOWN", proc.stdout)
