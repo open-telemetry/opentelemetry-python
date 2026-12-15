@@ -179,8 +179,15 @@ def get_resource_data(
 
 
 def _read_file(file_path: str) -> bytes:
-    with open(file_path, "rb") as file:
-        return file.read()
+    try:
+        with open(file_path, "rb") as file:
+            return file.read()
+    except FileNotFoundError as e:
+        logger.error(
+            "Failed to read file: %s. Please check if the file exists and is accessible.",
+            e.filename,
+        )
+        raise
 
 
 def _load_credentials(

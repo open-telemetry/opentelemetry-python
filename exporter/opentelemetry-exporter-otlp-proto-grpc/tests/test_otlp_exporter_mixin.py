@@ -300,6 +300,8 @@ class TestOTLPExporterMixin(TestCase):
                 mock_secure.reset_mock()
 
     @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.secure_channel")
+    # The module logger's DuplicateFilter would drop the repeated error message across subtests.
+    @patch.object(getLogger("opentelemetry.exporter.otlp.proto.grpc.exporter"), "filters", [])
     def test_missing_certificate_files_raise(self, mock_secure):
         missing_file = os.path.join(FIXTURES_DIR, "does-not-exist.pem")
         valid_files = {
@@ -311,9 +313,16 @@ class TestOTLPExporterMixin(TestCase):
             with (
                 self.subTest(env_var=env_var),
                 patch.dict("os.environ", {**valid_files, env_var: missing_file}),
+                self.assertLogs("opentelemetry.exporter.otlp.proto.grpc.exporter", level="ERROR") as logs,
                 self.assertRaises(FileNotFoundError),
             ):
                 OTLPSpanExporterForTesting(insecure=False)
+            self.assertEqual(
+                [
+                    f"Failed to read file: {missing_file}. Please check if the file exists and is accessible.",
+                ],
+                [record.getMessage() for record in logs.records],
+            )
         mock_secure.assert_not_called()
 
     def test_environ_to_compression(self):
