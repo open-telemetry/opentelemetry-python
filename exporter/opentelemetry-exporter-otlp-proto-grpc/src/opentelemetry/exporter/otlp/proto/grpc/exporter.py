@@ -178,16 +178,9 @@ def get_resource_data(
     return _get_resource_data(sdk_resource_scope_data, resource_class, name)
 
 
-def _read_file(file_path: str) -> bytes | None:
-    try:
-        with open(file_path, "rb") as file:
-            return file.read()
-    except FileNotFoundError as e:
-        logger.exception(
-            "Failed to read file: %s. Please check if the file exists and is accessible.",
-            e.filename,
-        )
-        return None
+def _read_file(file_path: str) -> bytes:
+    with open(file_path, "rb") as file:
+        return file.read()
 
 
 def _load_credentials(
@@ -292,7 +285,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
 
         parsed_url = urlparse(self._endpoint)
 
-        if parsed_url.scheme == "https":
+        if parsed_url.scheme in ("https", "grpcs", "tls"):
             insecure = False
         insecure_exporter = environ.get(OTEL_EXPORTER_OTLP_INSECURE)
         if insecure is None:
