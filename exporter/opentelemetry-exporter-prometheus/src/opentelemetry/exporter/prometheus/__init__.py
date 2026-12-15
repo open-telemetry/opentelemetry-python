@@ -363,6 +363,7 @@ class _CustomCollector:
 
     def add_metrics_data(self, metrics_data: MetricsData) -> None:
         """Add metrics to Prometheus data"""
+        self._metrics_datas.clear()
         self._metrics_datas.append(metrics_data)
 
     def collect(self) -> Iterable[PrometheusMetric]:
