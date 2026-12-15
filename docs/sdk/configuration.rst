@@ -145,10 +145,10 @@ metrics each time the reader collects.
 
 The entry point is called with the producer's configuration mapping as keyword
 arguments (``MyProducer(x=1)`` above), or with no arguments when the mapping is
-empty or ``null``. The returned object must be an instance of
-:class:`opentelemetry.sdk.metrics.export.MetricProducer`, if it is not (for
-example, if the entry point returns ``None``), configuration fails with a
-``ConfigurationError``.
+empty or ``null``. Exactly one entry point must match the configured name,
+and it must return an instance of
+:class:`opentelemetry.sdk.metrics.export.MetricProducer`. If either requirement
+is unmet, configuration raises ``ConfigurationError``.
 
 Custom processors
 -----------------

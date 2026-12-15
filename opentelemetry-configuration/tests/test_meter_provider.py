@@ -1196,6 +1196,7 @@ class TestCreateMetricProducers(unittest.TestCase):
         for producers in (None, []):
             with self.subTest(producers=producers):
                 provider = create_meter_provider(self._make_config(producers))
+                self.addCleanup(provider.shutdown)
                 self.assertEqual(provider._metric_readers[0]._metric_producers, ())
 
     def test_plugin_producer_loaded_via_entry_point(self):
@@ -1208,6 +1209,7 @@ class TestCreateMetricProducers(unittest.TestCase):
                         # pylint: disable=unexpected-keyword-arg
                         self._make_config([MetricProducerConfig(my_producer=plugin_config)])
                     )
+                self.addCleanup(provider.shutdown)
                 mock_class.assert_called_once_with(**expected_kwargs)
                 self.assertEqual(provider._metric_readers[0]._metric_producers, (mock_producer,))
 
@@ -1229,8 +1231,26 @@ class TestCreateMetricProducers(unittest.TestCase):
         )
         with self._patch_entry_points({("opentelemetry_metric_producer", "my_producer"): mock_class}):
             provider = create_meter_provider(config)
+        self.addCleanup(provider.shutdown)
         mock_class.assert_called_once_with(x=1)
         self.assertEqual(provider._metric_readers[0]._metric_producers, (mock_producer,))
+
+    def test_duplicate_plugin_producer_entry_points_raise(self):
+        entries = [
+            MagicMock(value=f"{module}:Producer", dist=None, **{"load.return_value": _StaticMetricProducer})
+            for module in ("plugin_a", "plugin_b")
+        ]
+        config = self._make_config([_dict_to_dataclass({"my_producer": {}}, MetricProducerConfig)])
+        with (
+            patch("opentelemetry.configuration._common.entry_points", return_value=entries),
+            self.assertRaisesRegex(
+                ConfigurationError,
+                "Multiple entry points.*my_producer.*opentelemetry_metric_producer.*plugin_a.*plugin_b",
+            ),
+        ):
+            create_meter_provider(config)
+        for entry in entries:
+            entry.load.assert_not_called()
 
     def test_multiple_producers_preserve_order(self):
         first, second = MagicMock(spec=MetricProducer), MagicMock(spec=MetricProducer)
@@ -1244,6 +1264,7 @@ class TestCreateMetricProducers(unittest.TestCase):
                 # pylint: disable=unexpected-keyword-arg
                 self._make_config([MetricProducerConfig(first={}), MetricProducerConfig(second={})])
             )
+        self.addCleanup(provider.shutdown)
         self.assertEqual(provider._metric_readers[0]._metric_producers, (first, second))
 
     def test_opencensus_producer_warns_and_is_skipped(self):
@@ -1261,6 +1282,7 @@ class TestCreateMetricProducers(unittest.TestCase):
                         ]
                     )
                 )
+        self.addCleanup(provider.shutdown)
         self.assertTrue(any("opencensus" in msg for msg in cm.output))
         self.assertEqual(provider._metric_readers[0]._metric_producers, (mock_producer,))
 
@@ -1283,7 +1305,7 @@ class TestCreateMetricProducers(unittest.TestCase):
             create_meter_provider(self._make_config([MetricProducerConfig()]))
 
     def test_plugin_producer_invalid_result_raises_configuration_error(self):
-        for result in (None, object(), MagicMock()):
+        for result in (None, object(), MagicMock(), {"api_key": "sentinel-secret"}):
             with self.subTest(result=result):
                 with self._patch_entry_points(
                     {("opentelemetry_metric_producer", "my_producer"): MagicMock(return_value=result)}
@@ -1292,6 +1314,8 @@ class TestCreateMetricProducers(unittest.TestCase):
                         # pylint: disable=unexpected-keyword-arg
                         create_meter_provider(self._make_config([MetricProducerConfig(my_producer={})]))
                 self.assertIn("my_producer", str(ctx.exception))
+                self.assertNotIn("sentinel-secret", str(ctx.exception))
+                self.assertIn(type(result).__name__, str(ctx.exception))
 
     def test_producer_failure_does_not_create_exporter(self):
         exporter_class = MagicMock()

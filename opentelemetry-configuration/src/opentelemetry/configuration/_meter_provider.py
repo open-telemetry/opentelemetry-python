@@ -511,10 +511,10 @@ def _create_metric_producer(config: MetricProducerConfig) -> MetricProducer | No
         return None
     if config.additional_properties:
         name, plugin_config = next(iter(config.additional_properties.items()))
-        producer = load_entry_point("opentelemetry_metric_producer", name)(**(plugin_config or {}))
+        producer = load_entry_point("opentelemetry_metric_producer", name, require_unique=True)(**(plugin_config or {}))
         if not isinstance(producer, MetricProducer):
             raise ConfigurationError(
-                f"Metric producer plugin '{name}' returned {producer!r}, which is not a MetricProducer."
+                f"Metric producer plugin '{name}' returned {type(producer).__name__}, which is not a MetricProducer."
             )
         return producer
     raise ConfigurationError("No producer type specified in metric producer config.")
