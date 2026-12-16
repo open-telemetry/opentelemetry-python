@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import math
+import os
 import threading
 import time
 import unittest
@@ -45,7 +46,11 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2_grpc import (
 )
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
+    OTEL_EXPORTER_OTLP_CERTIFICATE,
+    OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE,
+    OTEL_EXPORTER_OTLP_CLIENT_KEY,
     OTEL_EXPORTER_OTLP_COMPRESSION,
+    OTEL_EXPORTER_OTLP_INSECURE,
     OTEL_EXPORTER_OTLP_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
 )
@@ -62,6 +67,8 @@ from opentelemetry.semconv._incubating.attributes.otel_attributes import (
 from opentelemetry.test.mock_test_classes import IterEntryPoint
 
 logger = getLogger(__name__)
+
+FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
 
 
 # The below tests use this test SpanExporter and Spans, but are testing the
@@ -235,6 +242,36 @@ class TestOTLPExporterMixin(TestCase):
                 True,
                 mock_secure,
             ),
+            (
+                "grpcs://localhost:4317",
+                None,
+                mock_secure,
+            ),
+            (
+                "grpcs://localhost:4317",
+                False,
+                mock_secure,
+            ),
+            (
+                "grpcs://localhost:4317",
+                True,
+                mock_secure,
+            ),
+            (
+                "tls://localhost:4317",
+                None,
+                mock_secure,
+            ),
+            (
+                "tls://localhost:4317",
+                False,
+                mock_secure,
+            ),
+            (
+                "tls://localhost:4317",
+                True,
+                mock_secure,
+            ),
         ]
         for endpoint, insecure, mock_method in endpoints:
             OTLPSpanExporterForTesting(endpoint=endpoint, insecure=insecure)
@@ -249,6 +286,44 @@ class TestOTLPExporterMixin(TestCase):
                 f"expected {expected_endpoint} got {mock_method.call_args[0][0]} {endpoint}",
             )
             mock_method.reset_mock()
+
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.insecure_channel")
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.secure_channel")
+    @patch.dict("os.environ", {OTEL_EXPORTER_OTLP_INSECURE: "true"})
+    def test_secure_scheme_overrides_insecure_env(self, mock_secure, mock_insecure):
+        for scheme in ("https", "grpcs", "tls"):
+            with self.subTest(scheme=scheme):
+                OTLPSpanExporterForTesting(endpoint=f"{scheme}://localhost:4317")
+                mock_secure.assert_called_once()
+                self.assertEqual("localhost:4317", mock_secure.call_args[0][0])
+                mock_insecure.assert_not_called()
+                mock_secure.reset_mock()
+
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.secure_channel")
+    # The module logger's DuplicateFilter would drop the repeated error message across subtests.
+    @patch.object(getLogger("opentelemetry.exporter.otlp.proto.grpc.exporter"), "filters", [])
+    def test_missing_certificate_files_raise(self, mock_secure):
+        missing_file = os.path.join(FIXTURES_DIR, "does-not-exist.pem")
+        valid_files = {
+            OTEL_EXPORTER_OTLP_CERTIFICATE: os.path.join(FIXTURES_DIR, "test.cert"),
+            OTEL_EXPORTER_OTLP_CLIENT_KEY: os.path.join(FIXTURES_DIR, "test-client-key.pem"),
+            OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE: os.path.join(FIXTURES_DIR, "test-client-cert.pem"),
+        }
+        for env_var in valid_files:
+            with (
+                self.subTest(env_var=env_var),
+                patch.dict("os.environ", {**valid_files, env_var: missing_file}),
+                self.assertLogs("opentelemetry.exporter.otlp.proto.grpc.exporter", level="ERROR") as logs,
+                self.assertRaises(FileNotFoundError),
+            ):
+                OTLPSpanExporterForTesting(insecure=False)
+            self.assertEqual(
+                [
+                    f"Failed to read file: {missing_file}. Please check if the file exists and is accessible.",
+                ],
+                [record.getMessage() for record in logs.records],
+            )
+        mock_secure.assert_not_called()
 
     def test_environ_to_compression(self):
         with patch.dict(
