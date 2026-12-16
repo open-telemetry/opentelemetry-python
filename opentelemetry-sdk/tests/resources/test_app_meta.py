@@ -13,6 +13,7 @@ from opentelemetry.sdk.resources import (
     SERVICE_NAME,
     SERVICE_VERSION,
     Resource,
+    ResourceDetector,
     _app_meta,
     _AppMetaResourceDetector,
     _build_resource_detectors,
@@ -205,26 +206,31 @@ class TestAppMetaResourceDetector(_ProjectTestCase):
         argv.start()
         self.addCleanup(argv.stop)
 
-    def test_reports_nothing_when_environment_names_the_service(self):
-        for env in (
-            {"OTEL_SERVICE_NAME": "checkout"},
-            {"OTEL_RESOURCE_ATTRIBUTES": "team=a,service.name=checkout"},
-            {"OTEL_RESOURCE_ATTRIBUTES": "service%2Ename=checkout"},
-        ):
-            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
-                self.assertEqual(_AppMetaResourceDetector().detect(), Resource.get_empty())
-
     def test_empty_configured_name_does_not_count(self):
         for env in (
             {"OTEL_SERVICE_NAME": ""},
             {"OTEL_RESOURCE_ATTRIBUTES": "service.name="},
             {"OTEL_RESOURCE_ATTRIBUTES": "service.version=9.9.9"},
         ):
+            env["OTEL_EXPERIMENTAL_RESOURCE_DETECTORS"] = "app_meta"
             with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
-                self.assertEqual(
-                    _AppMetaResourceDetector().detect().attributes[SERVICE_NAME],
-                    "billing-api",
-                )
+                self.assertEqual(Resource.create().attributes[SERVICE_NAME], "billing-api")
+
+    def test_another_detectors_name_wins_in_either_order(self):
+        class _NamingDetector(ResourceDetector):
+            def detect(self) -> Resource:
+                return Resource({SERVICE_NAME: "azure-site"})
+
+        other, app_meta = _NamingDetector(), _AppMetaResourceDetector()
+        for detectors in ([other, app_meta], [app_meta, other]):
+            with (
+                self.subTest(detectors=[type(d).__name__ for d in detectors]),
+                patch.dict(os.environ, {}, clear=True),
+                patch("opentelemetry.sdk.resources._build_resource_detectors", return_value=detectors),
+            ):
+                resource = Resource.create()
+            self.assertEqual(resource.attributes[SERVICE_NAME], "azure-site")
+            self.assertNotIn(SERVICE_VERSION, resource.attributes)
 
     def test_detects_name_and_version(self):
         with patch.dict(os.environ, {"OTEL_EXPERIMENTAL_RESOURCE_DETECTORS": "app_meta"}, clear=True):
@@ -233,12 +239,20 @@ class TestAppMetaResourceDetector(_ProjectTestCase):
         self.assertEqual(resource.attributes[SERVICE_VERSION], "3.1.0")
 
     def test_configured_name_wins_and_version_is_not_paired(self):
-        env = {
-            "OTEL_EXPERIMENTAL_RESOURCE_DETECTORS": "app_meta",
-            "OTEL_SERVICE_NAME": "checkout",
-        }
-        with patch.dict(os.environ, env, clear=True):
-            resource = Resource.create()
+        for configured in (
+            {"OTEL_SERVICE_NAME": "checkout"},
+            {"OTEL_RESOURCE_ATTRIBUTES": "team=a,service.name=checkout"},
+            {"OTEL_RESOURCE_ATTRIBUTES": "service%2Ename=checkout"},
+        ):
+            env = {"OTEL_EXPERIMENTAL_RESOURCE_DETECTORS": "app_meta", **configured}
+            with self.subTest(env=configured), patch.dict(os.environ, env, clear=True):
+                resource = Resource.create()
+            self.assertEqual(resource.attributes[SERVICE_NAME], "checkout")
+            self.assertNotIn(SERVICE_VERSION, resource.attributes)
+
+    def test_name_set_in_code_wins_and_version_is_not_paired(self):
+        with patch.dict(os.environ, {"OTEL_EXPERIMENTAL_RESOURCE_DETECTORS": "app_meta"}, clear=True):
+            resource = Resource.create({SERVICE_NAME: "checkout"})
         self.assertEqual(resource.attributes[SERVICE_NAME], "checkout")
         self.assertNotIn(SERVICE_VERSION, resource.attributes)
 

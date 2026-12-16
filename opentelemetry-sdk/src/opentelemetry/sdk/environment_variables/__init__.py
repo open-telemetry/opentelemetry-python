@@ -774,6 +774,11 @@ conflicting keys. The ``otel`` detector (which reads
 :envvar:`OTEL_RESOURCE_ATTRIBUTES` and :envvar:`OTEL_SERVICE_NAME`) is always
 appended last unless explicitly placed elsewhere in the list, ensuring
 environment variable attributes take highest priority among detectors.
+
+Detectors that subclass
+:class:`~opentelemetry.sdk.resources.ServiceNameFallbackDetector` are the
+exception: wherever they are listed, they run after all other detectors and
+attributes have been merged, and only if ``service.name`` is still unset.
 """
 
 OTEL_EXPORTER_PROMETHEUS_HOST = "OTEL_EXPORTER_PROMETHEUS_HOST"

@@ -29,11 +29,14 @@ from opentelemetry.sdk.resources import (
     PROCESS_RUNTIME_NAME,
     SERVICE_INSTANCE_ID,
     SERVICE_NAME,
+    SERVICE_NAMESPACE,
     SERVICE_VERSION,
     TELEMETRY_SDK_LANGUAGE,
     TELEMETRY_SDK_NAME,
     TELEMETRY_SDK_VERSION,
     Resource,
+    ResourceDetector,
+    ServiceNameFallbackDetector,
 )
 
 
@@ -720,3 +723,148 @@ class TestAppMetaDetector(unittest.TestCase):
             resource = create_resource(config)
         self.assertEqual(resource.attributes[SERVICE_NAME], "billing-api")
         self.assertEqual(resource.attributes[SERVICE_VERSION], "3.1.0")
+
+
+class _StaticDetector(ResourceDetector):
+    def __init__(self, resource: Resource) -> None:
+        super().__init__()
+        self.resource = resource
+        self.calls = 0
+
+    def detect(self) -> Resource:
+        self.calls += 1
+        return self.resource
+
+
+class _StaticFallbackDetector(_StaticDetector, ServiceNameFallbackDetector):
+    pass
+
+
+class TestServiceNameFallbackDetector(unittest.TestCase):
+    @staticmethod
+    def _create(config: ResourceConfig, detectors: dict[str, ResourceDetector]) -> Resource:
+        def side_effect(*, group, name):  # pylint: disable=unused-argument
+            if name not in detectors:
+                return []
+            return [MagicMock(**{"load.return_value": MagicMock(return_value=detectors[name])})]
+
+        with patch(
+            "opentelemetry.configuration._common.entry_points",
+            side_effect=side_effect,
+        ):
+            return create_resource(config)
+
+    @staticmethod
+    def _config(*detectors: ExperimentalResourceDetector, **kwargs) -> ResourceConfig:
+        return ResourceConfig(detection_development=ExperimentalResourceDetection(detectors=list(detectors)), **kwargs)
+
+    def test_fills_name_and_version_when_unset(self):
+        fallback = _StaticFallbackDetector(Resource({SERVICE_NAME: "detected", SERVICE_VERSION: "1.0"}))
+        # pylint: disable=unexpected-keyword-arg
+        config = self._config(ExperimentalResourceDetector(service={}, python_app={}))
+
+        with patch.dict(os.environ, {}, clear=True):
+            resource = self._create(config, {"python_app": fallback})
+
+        self.assertEqual(resource.attributes[SERVICE_NAME], "detected")
+        self.assertEqual(resource.attributes[SERVICE_VERSION], "1.0")
+        self.assertIn(SERVICE_INSTANCE_ID, resource.attributes)
+
+    @patch("sys.executable", "/usr/bin/python3")
+    def test_fallback_respects_detection_attribute_filter(self):
+        attributes = {SERVICE_NAME: "orders", SERVICE_NAMESPACE: "shop", SERVICE_VERSION: "1.0"}
+        for attribute_filter, expected in (
+            (IncludeExclude(excluded=[SERVICE_VERSION]), {SERVICE_NAME: "orders", SERVICE_NAMESPACE: "shop"}),
+            (IncludeExclude(included=[SERVICE_NAME]), {SERVICE_NAME: "orders"}),
+            (IncludeExclude(excluded=[SERVICE_NAME]), {SERVICE_NAME: "unknown_service:python3"}),
+        ):
+            with self.subTest(attribute_filter=attribute_filter):
+                fallback = _StaticFallbackDetector(Resource(attributes))
+                config = ResourceConfig(
+                    detection_development=ExperimentalResourceDetection(
+                        attributes=attribute_filter,
+                        # pylint: disable-next=unexpected-keyword-arg
+                        detectors=[ExperimentalResourceDetector(python_app={})],
+                    )
+                )
+                resource = self._create(config, {"python_app": fallback})
+
+                actual = {key: resource.attributes[key] for key in attributes if key in resource.attributes}
+                self.assertEqual(actual, expected)
+
+    def test_configured_name_wins_and_fallback_is_not_run(self):
+        test_cases = (
+            ({"OTEL_SERVICE_NAME": "configured"}, []),
+            ({}, [AttributeNameValue(name="service.name", value="configured")]),
+        )
+        for env, attributes in test_cases:
+            with self.subTest(env=env, attributes=attributes):
+                fallback = _StaticFallbackDetector(Resource({SERVICE_NAME: "detected", SERVICE_VERSION: "1.0"}))
+                # pylint: disable=unexpected-keyword-arg
+                config = self._config(
+                    ExperimentalResourceDetector(service={}, python_app={}),
+                    attributes=attributes,
+                )
+
+                with patch.dict(os.environ, env, clear=True):
+                    resource = self._create(config, {"python_app": fallback})
+
+                self.assertEqual(resource.attributes[SERVICE_NAME], "configured")
+                self.assertNotIn(SERVICE_VERSION, resource.attributes)
+                self.assertEqual(fallback.calls, 0)
+
+    def test_detected_name_wins_regardless_of_detector_order(self):
+        for order in (("python_app", "azure_like"), ("azure_like", "python_app")):
+            with self.subTest(order=order):
+                fallback = _StaticFallbackDetector(Resource({SERVICE_NAME: "detected"}))
+                platform = _StaticDetector(Resource({SERVICE_NAME: "from-platform"}))
+                # pylint: disable=unexpected-keyword-arg
+                config = self._config(*(ExperimentalResourceDetector(**{name: {}}) for name in order))
+
+                resource = self._create(config, {"python_app": fallback, "azure_like": platform})
+
+                self.assertEqual(resource.attributes[SERVICE_NAME], "from-platform")
+                self.assertEqual(fallback.calls, 0)
+
+    @patch("sys.executable", "/usr/bin/python3")
+    def test_result_without_name_keeps_default(self):
+        fallback = _StaticFallbackDetector(Resource({SERVICE_VERSION: "1.0"}))
+        # pylint: disable=unexpected-keyword-arg
+        config = self._config(ExperimentalResourceDetector(python_app={}))
+
+        resource = self._create(config, {"python_app": fallback})
+
+        self.assertEqual(resource.attributes[SERVICE_NAME], "unknown_service:python3")
+        self.assertNotIn(SERVICE_VERSION, resource.attributes)
+
+    @patch("sys.executable", "/usr/bin/python3")
+    def test_failing_fallback_keeps_default_name(self):
+        fallback = _StaticFallbackDetector(Resource.get_empty())
+        fallback.detect = MagicMock(side_effect=RuntimeError("boom"))
+        # pylint: disable=unexpected-keyword-arg
+        config = self._config(ExperimentalResourceDetector(python_app={}))
+
+        with self.assertLogs("opentelemetry.sdk.resources", level="WARNING"):
+            resource = self._create(config, {"python_app": fallback})
+
+        self.assertEqual(resource.attributes[SERVICE_NAME], "unknown_service:python3")
+
+    @patch("sys.executable", "/usr/bin/python3")
+    def test_empty_name_gets_default(self):
+        config = ResourceConfig(attributes=[AttributeNameValue(name="service.name", value="")])
+
+        resource = create_resource(config)
+
+        self.assertEqual(resource.attributes[SERVICE_NAME], "unknown_service:python3")
+
+    def test_empty_name_is_filled_by_fallback(self):
+        fallback = _StaticFallbackDetector(Resource({SERVICE_NAME: "detected"}))
+        # pylint: disable=unexpected-keyword-arg
+        config = self._config(
+            ExperimentalResourceDetector(python_app={}),
+            attributes=[AttributeNameValue(name="service.name", value="")],
+        )
+
+        resource = self._create(config, {"python_app": fallback})
+
+        self.assertEqual(resource.attributes[SERVICE_NAME], "detected")
