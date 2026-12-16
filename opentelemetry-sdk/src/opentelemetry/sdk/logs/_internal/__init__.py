@@ -66,10 +66,12 @@ from opentelemetry.sdk.util.instrumentation import (
     InstrumentationScope,
 )
 from opentelemetry.trace import (
+    TraceFlags,
     format_span_id,
     format_trace_id,
     get_current_span,
 )
+from opentelemetry.trace.span import _SPAN_ID_MAX_VALUE
 from opentelemetry.util.types import AnyValue, Attributes
 
 # pylint: disable=too-many-lines
@@ -696,8 +698,8 @@ class Logger(APILogger):
             context = api_record.context
             severity_number = api_record.severity_number
             event_name = api_record.event_name
-        else:
-            context = context or get_current()
+        elif context is None:
+            context = get_current()
         # Skip building the record when no processor would accept it.
         if not self._multi_log_record_processor.enabled(
             context=context,
@@ -741,6 +743,13 @@ class Logger(APILogger):
                 instrumentation_scope=self._instrumentation_scope,
                 limits=self._log_record_limits,
             )
+
+        if (severity_number and severity_number < self._logger_config.minimum_severity) or (
+            self._logger_config.trace_based
+            and 0 < writable_record.log_record.span_id <= _SPAN_ID_MAX_VALUE
+            and not writable_record.log_record.trace_flags & TraceFlags.SAMPLED
+        ):
+            return
 
         self._multi_log_record_processor.on_emit(writable_record)
 
