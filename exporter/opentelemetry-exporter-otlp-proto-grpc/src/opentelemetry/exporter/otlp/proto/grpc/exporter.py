@@ -258,17 +258,20 @@ def _get_retry_delay(error: RpcError) -> float | None:
         status_bin = trailers.get("grpc-status-details-bin")  # type: ignore [reportArgumentType]
         if status_bin is not None:
             status = Status()
-            status.ParseFromString(status_bin)
-            for detail in status.details:
-                # Unpack returns False when the detail is not a RetryInfo.
-                if detail.Unpack(retry_info):
-                    return retry_info.retry_delay.seconds + retry_info.retry_delay.nanos / 1.0e9
+            try:
+                status.ParseFromString(status_bin)
+                for detail in status.details:
+                    # Unpack returns False when the detail is not a RetryInfo.
+                    if detail.Unpack(retry_info):
+                        return retry_info.retry_delay.seconds + retry_info.retry_delay.nanos / 1.0e9
+            except DecodeError:
+                pass
         retry_info_bin = trailers.get("google.rpc.retryinfo-bin")  # type: ignore [reportArgumentType]
         if retry_info_bin is not None:
             retry_info.ParseFromString(retry_info_bin)
             return retry_info.retry_delay.seconds + retry_info.retry_delay.nanos / 1.0e9
         return None
-    except DecodeError:
+    except Exception:
         # force the use of the exponential backoff
         return None
 
