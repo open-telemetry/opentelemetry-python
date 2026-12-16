@@ -1,0 +1,1 @@
+`opentelemetry-exporter-*`: read environment variables through the SDK `parse_*_env_var` helpers
