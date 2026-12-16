@@ -349,6 +349,18 @@ class TestTracerSampling(unittest.TestCase):
         # Should be no-op
         self.assertIsInstance(root_span, trace_api.NonRecordingSpan)
 
+    @mock.patch.dict("os.environ", {OTEL_TRACES_SAMPLER_ARG: "always_off"}, clear=True)
+    def test_sampler_arg_does_not_select_sampler(self):
+        exporter = InMemorySpanExporter()
+        tracer_provider = trace.TracerProvider(shutdown_on_exit=False)
+        self.addCleanup(tracer_provider.shutdown)
+        tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+
+        tracer = tracer_provider.get_tracer(__name__)
+        tracer.start_span("root span").end()
+
+        self.assertEqual([span.name for span in exporter.get_finished_spans()], ["root span"])
+
     @mock.patch.dict(
         "os.environ",
         {

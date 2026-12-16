@@ -57,11 +57,14 @@ The tracer sampler can also be configured via environment variables ``OTEL_TRACE
 The list of built-in values for ``OTEL_TRACES_SAMPLER`` are:
 
     * always_on - Sampler that always samples spans, regardless of the parent span's sampling decision.
-    * always_off - Sampler that never samples spans, regardless of the parent span's sampling decision.
+    * always_off - Sampler that drops all spans, regardless of the parent span's sampling decision. No spans are recorded or exported.
     * traceidratio - Sampler that samples probabilistically based on rate.
     * parentbased_always_on - (default) Sampler that respects its parent span's sampling decision, but otherwise always samples.
     * parentbased_always_off - Sampler that respects its parent span's sampling decision, but otherwise never samples.
     * parentbased_traceidratio - Sampler that respects its parent span's sampling decision, but otherwise samples probabilistically based on rate.
+
+To record and export all spans, use ``OTEL_TRACES_SAMPLER=always_on``.
+``OTEL_TRACES_SAMPLER_ARG`` does not select a sampler and is ignored by ``always_on`` and ``always_off``.
 
 Sampling probability can be set with ``OTEL_TRACES_SAMPLER_ARG`` if the sampler is traceidratio or parentbased_traceidratio. Rate must be in the range [0.0,1.0]. When not provided rate will be set to
 1.0 (maximum rate possible).
