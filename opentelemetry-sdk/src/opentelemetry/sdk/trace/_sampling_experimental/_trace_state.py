@@ -83,8 +83,11 @@ class OtelTraceState:
         return base
 
 
+_HEX = frozenset("0123456789abcdef")
+
+
 def _parse_th(value: str, default: int) -> int:
-    if not value or len(value) > _MAX_VALUE_LENGTH:
+    if not value or len(value) > _MAX_VALUE_LENGTH or not all(c in _HEX for c in value):
         return default
 
     try:
@@ -99,7 +102,7 @@ def _parse_th(value: str, default: int) -> int:
 
 
 def _parse_rv(value: str, default: int) -> int:
-    if not value or len(value) != _MAX_VALUE_LENGTH:
+    if not value or len(value) != _MAX_VALUE_LENGTH or not all(c in _HEX for c in value):
         return default
 
     try:
