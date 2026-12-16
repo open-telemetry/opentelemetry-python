@@ -1,0 +1,1 @@
+`opentelemetry-api`: add typed `ContextKey` and batch `set_values` helpers
