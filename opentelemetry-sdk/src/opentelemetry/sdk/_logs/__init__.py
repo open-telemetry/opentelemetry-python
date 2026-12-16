@@ -1,13 +1,19 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
+"""
+Deprecated alias of :mod:`opentelemetry.sdk.logs`.
 
-from opentelemetry.sdk._logs._internal import (
+.. deprecated:: 1.46.0
+    This module will be removed in a future release. Use
+    :mod:`opentelemetry.sdk.logs` instead.
+"""
+
+import warnings
+
+from opentelemetry.sdk.logs import (
     ConcurrentMultiLogRecordProcessor,
-    LogDroppedAttributesWarning,
     Logger,
     LoggerProvider,
-    LoggingHandler,
-    LogLimits,
     LogRecordDroppedAttributesWarning,
     LogRecordLimits,
     LogRecordProcessor,
@@ -16,16 +22,21 @@ from opentelemetry.sdk._logs._internal import (
     SynchronousMultiLogRecordProcessor,
 )
 
+warnings.warn(
+    "The opentelemetry.sdk._logs module is deprecated since version 1.46.0 "
+    "and will be removed in a future release. "
+    "Use opentelemetry.sdk.logs instead.",
+    DeprecationWarning,
+    stacklevel=2,
+)
+
 __all__ = [
     "ConcurrentMultiLogRecordProcessor",
-    "LogDroppedAttributesWarning",
-    "LogLimits",
     "LogRecordDroppedAttributesWarning",
     "LogRecordLimits",
     "LogRecordProcessor",
     "Logger",
     "LoggerProvider",
-    "LoggingHandler",
     "ReadWriteLogRecord",
     "ReadableLogRecord",
     "SynchronousMultiLogRecordProcessor",

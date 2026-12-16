@@ -119,6 +119,66 @@ pipeline used for SDK component configuration before being forwarded to
 ``opentelemetry-instrument`` ran before the file was applied) are silently
 skipped.
 
+Metric producers
+----------------
+
+Metric producers listed under a periodic reader's ``producers`` are loaded
+from the ``opentelemetry_metric_producer`` entry-point group, by the name used
+in the configuration file. Their metrics are collected alongside the SDK's own
+metrics each time the reader collects.
+
+.. code-block:: yaml
+
+    meter_provider:
+      readers:
+        - periodic:
+            exporter:
+              console:
+            producers:
+              - my_producer:
+                  x: 1
+
+.. code-block:: toml
+
+    [project.entry-points.opentelemetry_metric_producer]
+    my_producer = "my_package.producers:MyProducer"
+
+The entry point is called with the producer's configuration mapping as keyword
+arguments (``MyProducer(x=1)`` above), or with no arguments when the mapping is
+empty or ``null``. Exactly one entry point must match the configured name,
+and it must return an instance of
+:class:`opentelemetry.sdk.metrics.export.MetricProducer`. If either requirement
+is unmet, configuration raises ``ConfigurationError``.
+
+Custom processors
+-----------------
+
+Span and log record processors other than the built-in ``batch`` and
+``simple`` types are loaded from entry points, by the name used in the
+configuration file:
+
+* span processors: the ``opentelemetry_traces_processor`` group
+* log record processors: the ``opentelemetry_logs_processor`` group
+
+.. code-block:: yaml
+
+    tracer_provider:
+      processors:
+        - my_processor:
+            x: 1
+
+.. code-block:: toml
+
+    [project.entry-points.opentelemetry_traces_processor]
+    my_processor = "my_package.processors:MyProcessor"
+
+The entry point is called with the processor's configuration mapping as
+keyword arguments (``MyProcessor(x=1)`` above), or with no arguments when the
+mapping is empty or ``null``. The mapping is passed as written, so a processor
+that wraps an exporter must create that exporter itself. The returned object
+must implement :class:`opentelemetry.sdk.trace.SpanProcessor` or
+:class:`opentelemetry.sdk.logs.LogRecordProcessor`.
+
 Environment variable substitution
 ----------------------------------
 
@@ -144,7 +204,6 @@ Behavior notes
   components the file enables (for example resource detectors) and via
   ``${env:VAR}`` substitution.
 * Python-implementation extensions (``OTEL_PYTHON_*`` variables such as
-  ``OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED`` or
   ``OTEL_PYTHON_TRACER_CONFIGURATOR``) are **not** applied when
   ``OTEL_CONFIG_FILE`` is set: the env-var initialisation path is skipped
   entirely. If your app currently relies on one of these and you are
