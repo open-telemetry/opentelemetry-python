@@ -22,7 +22,6 @@ from opentelemetry.sdk.environment_variables import (
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import export
-from opentelemetry.sdk.trace.export import logger
 
 # pylint: disable=protected-access
 
@@ -256,25 +255,27 @@ class TestBatchSpanProcessor(unittest.TestCase):
         self.assertEqual(batch_span_processor._batch_processor._export_timeout_millis, 30000)
         batch_span_processor.shutdown()
 
-    @mock.patch.dict(
-        "os.environ",
-        {
-            OTEL_BSP_MAX_QUEUE_SIZE: "a",
-            OTEL_BSP_SCHEDULE_DELAY: " ",
-            OTEL_BSP_MAX_EXPORT_BATCH_SIZE: "One",
-            OTEL_BSP_EXPORT_TIMEOUT: "@",
-        },
-    )
     def test_args_env_var_value_error(self):
-        logger.disabled = True
-        batch_span_processor = export.BatchSpanProcessor(MySpanExporter(destination=[]))
-        logger.disabled = False
+        for bad_values in (("a", " ", "One", "@"), ("-1", "-5", "-1", "-1")):
+            env = dict(
+                zip(
+                    (
+                        OTEL_BSP_MAX_QUEUE_SIZE,
+                        OTEL_BSP_SCHEDULE_DELAY,
+                        OTEL_BSP_MAX_EXPORT_BATCH_SIZE,
+                        OTEL_BSP_EXPORT_TIMEOUT,
+                    ),
+                    bad_values,
+                )
+            )
+            with self.subTest(env=env), mock.patch.dict("os.environ", env, clear=True):
+                processor = export.BatchSpanProcessor(MySpanExporter(destination=[]))
 
-        self.assertEqual(batch_span_processor._batch_processor._max_queue_size, 2048)
-        self.assertEqual(batch_span_processor._batch_processor._schedule_delay_millis, 5000)
-        self.assertEqual(batch_span_processor._batch_processor._max_export_batch_size, 512)
-        self.assertEqual(batch_span_processor._batch_processor._export_timeout_millis, 30000)
-        batch_span_processor.shutdown()
+                self.assertEqual(processor._batch_processor._max_queue_size, 2048)
+                self.assertEqual(processor._batch_processor._schedule_delay_millis, 5000)
+                self.assertEqual(processor._batch_processor._max_export_batch_size, 512)
+                self.assertEqual(processor._batch_processor._export_timeout_millis, 30000)
+                processor.shutdown()
 
     def test_on_start_accepts_parent_context(self):
         # pylint: disable=no-self-use

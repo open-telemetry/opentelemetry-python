@@ -21,11 +21,6 @@ from opentelemetry.sdk._configuration import (
     _EXPORTER_OTLP_PROTO_GRPC,
     _EXPORTER_OTLP_PROTO_HTTP,
     _get_exporter_names,
-    _get_id_generator,
-    _get_logger_configurator,
-    _get_meter_configurator,
-    _get_sampler,
-    _get_tracer_configurator,
     _import_config_components,
     _import_exporters,
     _import_id_generator,
@@ -42,8 +37,10 @@ from opentelemetry.sdk._configuration import (
 from opentelemetry.sdk.environment_variables import (
     OTEL_PYTHON_LOGGER_CONFIGURATOR,
     OTEL_PYTHON_METER_CONFIGURATOR,
+    OTEL_PYTHON_TRACER_CONFIGURATOR,
     OTEL_TRACES_SAMPLER,
     OTEL_TRACES_SAMPLER_ARG,
+    parse_string_env_var,
 )
 from opentelemetry.sdk.logs import LogRecordProcessor
 from opentelemetry.sdk.logs._internal import _RuleBasedLoggerConfigurator
@@ -428,7 +425,7 @@ class TestTraceInit(TestCase):
     def test_trace_init_custom_id_generator(self, mock_entry_points):
         mock_entry_points.configure_mock(return_value=[IterEntryPoint("custom_id_generator", CustomIdGenerator)])
 
-        id_generator_name = _get_id_generator()
+        id_generator_name = parse_string_env_var(OTEL_PYTHON_ID_GENERATOR)
         id_generator = _import_id_generator(id_generator_name)
         _init_tracing({}, id_generator=id_generator)
         provider = self.set_provider_mock.call_args[0][0]
@@ -436,7 +433,7 @@ class TestTraceInit(TestCase):
 
     @patch.dict("os.environ", {OTEL_TRACES_SAMPLER: "non_existent_entry_point"})
     def test_trace_init_custom_sampler_with_env_non_existent_entry_point(self):
-        sampler_name = _get_sampler()
+        sampler_name = parse_string_env_var(OTEL_TRACES_SAMPLER)
         with self.assertLogs(level=WARNING):
             sampler = _import_sampler(sampler_name)
         _init_tracing({}, sampler=sampler)
@@ -455,7 +452,7 @@ class TestTraceInit(TestCase):
             ]
         )
 
-        sampler_name = _get_sampler()
+        sampler_name = parse_string_env_var(OTEL_TRACES_SAMPLER)
         sampler = _import_sampler(sampler_name)
         _init_tracing({}, sampler=sampler)
         provider = self.set_provider_mock.call_args[0][0]
@@ -473,7 +470,7 @@ class TestTraceInit(TestCase):
             ]
         )
 
-        sampler_name = _get_sampler()
+        sampler_name = parse_string_env_var(OTEL_TRACES_SAMPLER)
         with self.assertLogs(level=WARNING):
             sampler = _import_sampler(sampler_name)
         _init_tracing({}, sampler=sampler)
@@ -498,7 +495,7 @@ class TestTraceInit(TestCase):
             ]
         )
 
-        sampler_name = _get_sampler()
+        sampler_name = parse_string_env_var(OTEL_TRACES_SAMPLER)
         sampler = _import_sampler(sampler_name)
         _init_tracing({}, sampler=sampler)
         provider = self.set_provider_mock.call_args[0][0]
@@ -522,7 +519,7 @@ class TestTraceInit(TestCase):
             ]
         )
 
-        sampler_name = _get_sampler()
+        sampler_name = parse_string_env_var(OTEL_TRACES_SAMPLER)
         sampler = _import_sampler(sampler_name)
         _init_tracing({}, sampler=sampler)
         provider = self.set_provider_mock.call_args[0][0]
@@ -547,7 +544,7 @@ class TestTraceInit(TestCase):
             ]
         )
 
-        sampler_name = _get_sampler()
+        sampler_name = parse_string_env_var(OTEL_TRACES_SAMPLER)
         with self.assertLogs(level=WARNING):
             sampler = _import_sampler(sampler_name)
         _init_tracing({}, sampler=sampler)
@@ -571,7 +568,7 @@ class TestTraceInit(TestCase):
             ]
         )
 
-        sampler_name = _get_sampler()
+        sampler_name = parse_string_env_var(OTEL_TRACES_SAMPLER)
         with self.assertLogs(level=WARNING):
             sampler = _import_sampler(sampler_name)
         _init_tracing({}, sampler=sampler)
@@ -596,7 +593,7 @@ class TestTraceInit(TestCase):
             ]
         )
 
-        sampler_name = _get_sampler()
+        sampler_name = parse_string_env_var(OTEL_TRACES_SAMPLER)
         sampler = _import_sampler(sampler_name)
         _init_tracing({}, sampler=sampler)
         provider = self.set_provider_mock.call_args[0][0]
@@ -614,7 +611,7 @@ class TestTraceInit(TestCase):
     def test_trace_init_custom_tracer_configurator_with_env_non_existent_entry_point(
         self,
     ):
-        tracer_configurator_name = _get_tracer_configurator()
+        tracer_configurator_name = parse_string_env_var(OTEL_PYTHON_TRACER_CONFIGURATOR)
         with self.assertLogs(level=WARNING):
             tracer_configurator = _import_tracer_configurator(tracer_configurator_name)
         _init_tracing({}, tracer_configurator=tracer_configurator)
@@ -637,7 +634,7 @@ class TestTraceInit(TestCase):
             ]
         )
 
-        tracer_configurator_name = _get_tracer_configurator()
+        tracer_configurator_name = parse_string_env_var(OTEL_PYTHON_TRACER_CONFIGURATOR)
         tracer_configurator = _import_tracer_configurator(tracer_configurator_name)
         _init_tracing({}, tracer_configurator=tracer_configurator)
         provider = self.set_provider_mock.call_args[0][0]
@@ -754,7 +751,7 @@ class TestLoggingInit(TestCase):
     @patch("opentelemetry.sdk._configuration._init_logging")
     def test_logging_init_warns_when_legacy_auto_instrumentation_env_is_set(self, logging_mock, tracing_mock):
         legacy_logging_env_var = "OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED"
-        for value in ("true", "false", ""):
+        for value in ("true", "false"):
             with self.subTest(value=value), patch.dict(environ, {legacy_logging_env_var: value}):
                 with self.assertLogs("opentelemetry.sdk._configuration", level=WARNING) as logs:
                     _initialize_components(auto_instrumentation_version="auto-version")
@@ -762,6 +759,11 @@ class TestLoggingInit(TestCase):
                 self.assertEqual(len(logs.records), 1)
                 self.assertIn("install opentelemetry-instrumentation-logging", logs.output[0])
                 self.assertIn(f"unset {legacy_logging_env_var}", logs.output[0])
+
+        # An empty value is treated as unset.
+        with patch.dict(environ, {legacy_logging_env_var: ""}):
+            with self.assertNoLogs("opentelemetry.sdk._configuration", level=WARNING):
+                _initialize_components(auto_instrumentation_version="auto-version")
 
         self.assertEqual(logging_mock.call_count, 3)
         self.assertEqual(tracing_mock.call_count, 3)
@@ -921,7 +923,7 @@ class TestLoggingInit(TestCase):
     def test_logging_init_custom_logger_configurator_with_env_non_existent_entry_point(
         self,
     ):
-        logger_configurator_name = _get_logger_configurator()
+        logger_configurator_name = parse_string_env_var(OTEL_PYTHON_LOGGER_CONFIGURATOR)
         with self.assertLogs(level=WARNING):
             logger_configurator = _import_logger_configurator(logger_configurator_name)
         _init_logging({}, logger_configurator=logger_configurator)
@@ -944,7 +946,7 @@ class TestLoggingInit(TestCase):
             ]
         )
 
-        logger_configurator_name = _get_logger_configurator()
+        logger_configurator_name = parse_string_env_var(OTEL_PYTHON_LOGGER_CONFIGURATOR)
         logger_configurator = _import_logger_configurator(logger_configurator_name)
         _init_logging({}, logger_configurator=logger_configurator)
         provider = self.set_provider_mock.call_args[0][0]
@@ -1053,7 +1055,7 @@ class TestMetricsInit(TestCase):
     def test_metrics_init_custom_meter_configurator_with_env_non_existent_entry_point(
         self,
     ):
-        meter_configurator_name = _get_meter_configurator()
+        meter_configurator_name = parse_string_env_var(OTEL_PYTHON_METER_CONFIGURATOR)
         with self.assertLogs(level=WARNING):
             meter_configurator = _import_meter_configurator(meter_configurator_name)
         _init_metrics({}, meter_configurator=meter_configurator)
@@ -1076,7 +1078,7 @@ class TestMetricsInit(TestCase):
             ]
         )
 
-        meter_configurator_name = _get_meter_configurator()
+        meter_configurator_name = parse_string_env_var(OTEL_PYTHON_METER_CONFIGURATOR)
         meter_configurator = _import_meter_configurator(meter_configurator_name)
         _init_metrics({}, meter_configurator=meter_configurator)
         provider = self.set_provider_mock.call_args[0][0]
@@ -1135,8 +1137,29 @@ class TestExporterNames(TestCase):
         },
     )
     def test_otlp_exporter_unsupported_protocol(self):
-        with self.assertRaises(RuntimeError):
-            _get_exporter_names("logs")
+        with self.assertLogs("opentelemetry.sdk.environment_variables._internal", level=WARNING) as logs:
+            self.assertEqual(_get_exporter_names("logs"), [_EXPORTER_OTLP_PROTO_GRPC])
+        self.assertIn("OTEL_EXPORTER_OTLP_PROTOCOL", logs.output[0])
+
+    def test_otlp_exporter_protocol_resolution(self):
+        for env, expected in (
+            # an invalid signal-specific value falls back to the generic one
+            (
+                {"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "invalid", "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf"},
+                _EXPORTER_OTLP_PROTO_HTTP,
+            ),
+            ({"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": " HTTP/PROTOBUF "}, _EXPORTER_OTLP_PROTO_HTTP),
+            (
+                {"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "", "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf"},
+                _EXPORTER_OTLP_PROTO_HTTP,
+            ),
+            (
+                {"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "grpc", "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf"},
+                _EXPORTER_OTLP_PROTO_GRPC,
+            ),
+        ):
+            with self.subTest(env=env), patch.dict(environ, {"OTEL_LOGS_EXPORTER": _EXPORTER_OTLP, **env}, clear=True):
+                self.assertEqual(_get_exporter_names("logs"), [expected])
 
     @patch.dict(
         environ,

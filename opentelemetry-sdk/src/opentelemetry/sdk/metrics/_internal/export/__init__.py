@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Sequence
 from enum import Enum
 from logging import getLogger
-from os import environ, linesep
+from os import linesep
 from sys import stdout
 from threading import Event, Lock, RLock, Thread
 from time import perf_counter, time_ns
@@ -30,9 +30,8 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_METRIC_EXPORT_INTERVAL,
     OTEL_METRIC_EXPORT_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
-)
-from opentelemetry.sdk.environment_variables._internal import (
-    parse_boolean_environment_variable,
+    parse_boolean_env_var,
+    parse_float_env_var,
 )
 from opentelemetry.sdk.metrics._internal._view_instrument_match import (
     _DEFAULT_CARDINALITY_LIMIT,
@@ -382,7 +381,7 @@ class MetricReader(ABC):
         self._metrics = create_metric_reader_metrics(
             self._otel_component_type,
             NoOpMeterProvider(),
-            parse_boolean_environment_variable(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
+            parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
         )
 
     @final
@@ -442,7 +441,7 @@ class MetricReader(ABC):
         self._metrics = create_metric_reader_metrics(
             self._otel_component_type,
             meter_provider,
-            parse_boolean_environment_variable(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
+            parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
         )
 
     def force_flush(self, timeout_millis: float = 10_000) -> bool:
@@ -544,17 +543,9 @@ class PeriodicExportingMetricReader(MetricReader):
 
         self._exporter = exporter
         if export_interval_millis is None:
-            try:
-                export_interval_millis = float(environ.get(OTEL_METRIC_EXPORT_INTERVAL, 60000))
-            except ValueError:
-                _logger.warning("Found invalid value for export interval, using default")
-                export_interval_millis = 60000
+            export_interval_millis = parse_float_env_var(OTEL_METRIC_EXPORT_INTERVAL, default=60000.0)
         if export_timeout_millis is None:
-            try:
-                export_timeout_millis = float(environ.get(OTEL_METRIC_EXPORT_TIMEOUT, 30000))
-            except ValueError:
-                _logger.warning("Found invalid value for export timeout, using default")
-                export_timeout_millis = 30000
+            export_timeout_millis = parse_float_env_var(OTEL_METRIC_EXPORT_TIMEOUT, default=30000.0)
         self._export_interval_millis = export_interval_millis
         self._export_timeout_millis = export_timeout_millis
         self._shutdown = False

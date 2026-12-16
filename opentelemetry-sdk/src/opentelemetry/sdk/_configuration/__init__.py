@@ -9,10 +9,8 @@ OpenTelemetry SDK Configurator for Easy Instrumentation with Distros
 from __future__ import annotations
 
 import logging
-import os
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
-from os import environ
 from typing import Any, Literal, Protocol
 
 from opentelemetry.environment_variables import (
@@ -34,6 +32,9 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_PYTHON_TRACER_CONFIGURATOR,
     OTEL_TRACES_SAMPLER,
     OTEL_TRACES_SAMPLER_ARG,
+    parse_enum_env_var,
+    parse_float_env_var,
+    parse_string_env_var,
 )
 from opentelemetry.sdk.logs import (
     LoggerProvider,
@@ -128,26 +129,6 @@ def _import_config_components(selected_components: Sequence[str], entry_point_na
     return component_implementations
 
 
-def _get_sampler() -> str | None:
-    return environ.get(OTEL_TRACES_SAMPLER, None)
-
-
-def _get_id_generator() -> str:
-    return environ.get(OTEL_PYTHON_ID_GENERATOR, _DEFAULT_ID_GENERATOR)
-
-
-def _get_tracer_configurator() -> str | None:
-    return environ.get(OTEL_PYTHON_TRACER_CONFIGURATOR, None)
-
-
-def _get_meter_configurator() -> str | None:
-    return environ.get(OTEL_PYTHON_METER_CONFIGURATOR, None)
-
-
-def _get_logger_configurator() -> str | None:
-    return environ.get(OTEL_PYTHON_LOGGER_CONFIGURATOR, None)
-
-
 def _get_exporter_entry_point(exporter_name: str, signal_type: Literal["traces", "metrics", "logs"]):
     if exporter_name not in (
         _EXPORTER_OTLP,
@@ -157,26 +138,24 @@ def _get_exporter_entry_point(exporter_name: str, signal_type: Literal["traces",
         return exporter_name
 
     # Checking env vars for OTLP protocol (grpc/http).
-    otlp_protocol = environ.get(_PROTOCOL_ENV_BY_SIGNAL_TYPE[signal_type]) or environ.get(OTEL_EXPORTER_OTLP_PROTOCOL)
+    otlp_protocol = parse_enum_env_var(
+        _PROTOCOL_ENV_BY_SIGNAL_TYPE[signal_type],
+        OTEL_EXPORTER_OTLP_PROTOCOL,
+        choices=tuple(_EXPORTER_BY_OTLP_PROTOCOL),
+    )
 
-    if not otlp_protocol:
+    if otlp_protocol is None:
         if exporter_name == _EXPORTER_OTLP:
             return _EXPORTER_OTLP_PROTO_GRPC
         return exporter_name
 
-    otlp_protocol = otlp_protocol.strip()
-
+    exporter_name_by_env = _EXPORTER_BY_OTLP_PROTOCOL[otlp_protocol]
     if exporter_name == _EXPORTER_OTLP:
-        if otlp_protocol not in _EXPORTER_BY_OTLP_PROTOCOL:
-            # Invalid value was set by the env var
-            raise RuntimeError(f"Unsupported OTLP protocol '{otlp_protocol}' is configured")
-
-        return _EXPORTER_BY_OTLP_PROTOCOL[otlp_protocol]
+        return exporter_name_by_env
 
     # grpc/http already specified by exporter_name, only add a warning in case
     # of a conflict.
-    exporter_name_by_env = _EXPORTER_BY_OTLP_PROTOCOL.get(otlp_protocol)
-    if exporter_name_by_env and exporter_name != exporter_name_by_env:
+    if exporter_name != exporter_name_by_env:
         _logger.warning(
             "Conflicting values for %s OTLP exporter protocol, using '%s'",
             signal_type,
@@ -189,7 +168,7 @@ def _get_exporter_entry_point(exporter_name: str, signal_type: Literal["traces",
 def _get_exporter_names(
     signal_type: Literal["traces", "metrics", "logs"],
 ) -> list[str]:
-    names = environ.get(_EXPORTER_ENV_BY_SIGNAL_TYPE.get(signal_type, ""))
+    names = parse_string_env_var(_EXPORTER_ENV_BY_SIGNAL_TYPE.get(signal_type, ""))
 
     if not names or names.lower().strip() == "none":
         return []
@@ -395,16 +374,11 @@ def _import_sampler(sampler_name: str | None) -> Sampler | None:
         return None
     try:
         sampler_factory = _import_sampler_factory(sampler_name)
-        arg = None
-        if sampler_name in ("traceidratio", "parentbased_traceidratio"):
-            try:
-                rate = float(os.getenv(OTEL_TRACES_SAMPLER_ARG, ""))
-            except (ValueError, TypeError):
-                _logger.warning("Could not convert TRACES_SAMPLER_ARG to float. Using default value 1.0.")
-                rate = 1.0
-            arg = rate
-        else:
-            arg = os.getenv(OTEL_TRACES_SAMPLER_ARG)
+        arg = (
+            parse_float_env_var(OTEL_TRACES_SAMPLER_ARG, default=1.0)
+            if sampler_name in ("traceidratio", "parentbased_traceidratio")
+            else parse_string_env_var(OTEL_TRACES_SAMPLER_ARG)
+        )
 
         sampler = sampler_factory(arg)
         if not isinstance(sampler, Sampler):
@@ -477,7 +451,7 @@ def _initialize_components(
 ):
     # pylint: disable=too-many-locals,too-many-branches
     legacy_logging_env_var = "OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED"
-    if legacy_logging_env_var in environ:
+    if parse_string_env_var(legacy_logging_env_var) is not None:
         _logger.warning(
             "%s is no longer supported. To export standard library logs, "
             "install opentelemetry-instrumentation-logging and unset %s.",
@@ -518,21 +492,18 @@ def _initialize_components(
         log_exporter_names + _get_exporter_names("logs"),
     )
     if sampler is None:
-        sampler_name = _get_sampler()
-        sampler = _import_sampler(sampler_name)
+        sampler = _import_sampler(parse_string_env_var(OTEL_TRACES_SAMPLER))
     if id_generator is None:
-        id_generator_name = _get_id_generator()
-        id_generator = _import_id_generator(id_generator_name)
+        id_generator = _import_id_generator(
+            parse_string_env_var(OTEL_PYTHON_ID_GENERATOR, default=_DEFAULT_ID_GENERATOR)
+        )
 
     if tracer_configurator is None:
-        tracer_configurator_name = _get_tracer_configurator()
-        tracer_configurator = _import_tracer_configurator(tracer_configurator_name)
+        tracer_configurator = _import_tracer_configurator(parse_string_env_var(OTEL_PYTHON_TRACER_CONFIGURATOR))
     if meter_configurator is None:
-        meter_configurator_name = _get_meter_configurator()
-        meter_configurator = _import_meter_configurator(meter_configurator_name)
+        meter_configurator = _import_meter_configurator(parse_string_env_var(OTEL_PYTHON_METER_CONFIGURATOR))
     if logger_configurator is None:
-        logger_configurator_name = _get_logger_configurator()
-        logger_configurator = _import_logger_configurator(logger_configurator_name)
+        logger_configurator = _import_logger_configurator(parse_string_env_var(OTEL_PYTHON_LOGGER_CONFIGURATOR))
 
     _init_tracing(
         exporters=span_exporters,
@@ -603,7 +574,7 @@ class _OTelSDKConfigurator(_BaseConfigurator):
     """
 
     def _configure(self, **kwargs):
-        if config_file := environ.get(OTEL_CONFIG_FILE):
+        if config_file := parse_string_env_var(OTEL_CONFIG_FILE):
             # Declarative configuration lives in the separate
             # ``opentelemetry-configuration`` package. Import lazily so the
             # SDK has no runtime dependency on it; users who don't set

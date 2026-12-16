@@ -29,7 +29,6 @@ from opentelemetry.sdk.logs import (
     ReadableLogRecord,
     ReadWriteLogRecord,
 )
-from opentelemetry.sdk.logs._internal.export import _logger
 from opentelemetry.sdk.logs.export import (
     BatchLogRecordProcessor,
     ConsoleLogRecordExporter,
@@ -423,26 +422,27 @@ class TestBatchLogRecordProcessor(unittest.TestCase):
         self.assertEqual(log_record_processor._batch_processor._export_timeout_millis, 30000)
         log_record_processor.shutdown()
 
-    @patch.dict(
-        "os.environ",
-        {
-            OTEL_BLRP_MAX_QUEUE_SIZE: "a",
-            OTEL_BLRP_SCHEDULE_DELAY: " ",
-            OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "One",
-            OTEL_BLRP_EXPORT_TIMEOUT: "@",
-        },
-    )
     def test_args_env_var_value_error(self):
-        exporter = InMemoryLogRecordExporter()
-        _logger.disabled = True
-        log_record_processor = BatchLogRecordProcessor(exporter)
-        _logger.disabled = False
-        self.assertEqual(log_record_processor._batch_processor._exporter, exporter)
-        self.assertEqual(log_record_processor._batch_processor._max_queue_size, 2048)
-        self.assertEqual(log_record_processor._batch_processor._schedule_delay, 1)
-        self.assertEqual(log_record_processor._batch_processor._max_export_batch_size, 512)
-        self.assertEqual(log_record_processor._batch_processor._export_timeout_millis, 30000)
-        log_record_processor.shutdown()
+        for bad_values in (("a", " ", "One", "@"), ("-1", "-5", "-1", "-1")):
+            env = dict(
+                zip(
+                    (
+                        OTEL_BLRP_MAX_QUEUE_SIZE,
+                        OTEL_BLRP_SCHEDULE_DELAY,
+                        OTEL_BLRP_MAX_EXPORT_BATCH_SIZE,
+                        OTEL_BLRP_EXPORT_TIMEOUT,
+                    ),
+                    bad_values,
+                )
+            )
+            with self.subTest(env=env), patch.dict("os.environ", env, clear=True):
+                processor = BatchLogRecordProcessor(InMemoryLogRecordExporter())
+
+                self.assertEqual(processor._batch_processor._max_queue_size, 2048)
+                self.assertEqual(processor._batch_processor._schedule_delay, 1)
+                self.assertEqual(processor._batch_processor._max_export_batch_size, 512)
+                self.assertEqual(processor._batch_processor._export_timeout_millis, 30000)
+                processor.shutdown()
 
     def test_args_none_defaults(self):
         exporter = InMemoryLogRecordExporter()

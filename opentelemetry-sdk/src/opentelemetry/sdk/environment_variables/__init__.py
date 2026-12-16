@@ -1,6 +1,26 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+# Explicit re-exports of the public parsing helpers.
+# pylint: disable=useless-import-alias
+from opentelemetry.sdk.environment_variables._internal import (
+    parse_boolean_env_var as parse_boolean_env_var,
+)
+from opentelemetry.sdk.environment_variables._internal import (
+    parse_enum_env_var as parse_enum_env_var,
+)
+from opentelemetry.sdk.environment_variables._internal import (
+    parse_float_env_var as parse_float_env_var,
+)
+from opentelemetry.sdk.environment_variables._internal import (
+    parse_integer_env_var as parse_integer_env_var,
+)
+from opentelemetry.sdk.environment_variables._internal import (
+    parse_string_env_var as parse_string_env_var,
+)
+
+# pylint: enable=useless-import-alias
+
 OTEL_SDK_DISABLED = "OTEL_SDK_DISABLED"
 """
 .. envvar:: OTEL_SDK_DISABLED

@@ -21,7 +21,6 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass
-from os import environ
 from time import time_ns
 from types import MappingProxyType, TracebackType
 from typing import (
@@ -47,9 +46,8 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT,
     OTEL_SPAN_EVENT_COUNT_LIMIT,
     OTEL_SPAN_LINK_COUNT_LIMIT,
-)
-from opentelemetry.sdk.environment_variables._internal import (
-    parse_boolean_environment_variable,
+    parse_boolean_env_var,
+    parse_integer_env_var,
 )
 from opentelemetry.sdk.resources import (
     Resource,
@@ -103,9 +101,6 @@ _DEFAULT_OTEL_EVENT_ATTRIBUTE_COUNT_LIMIT = 128
 _DEFAULT_OTEL_LINK_ATTRIBUTE_COUNT_LIMIT = 128
 _DEFAULT_OTEL_SPAN_EVENT_COUNT_LIMIT = 128
 _DEFAULT_OTEL_SPAN_LINK_COUNT_LIMIT = 128
-
-
-_ENV_VALUE_UNSET = ""
 
 
 class SpanProcessor:
@@ -714,6 +709,19 @@ class SpanLimits:
         max_attribute_length: int | None = None,
         max_span_attribute_length: int | None = None,
     ):
+        for name, value in (
+            ("max_attributes", max_attributes),
+            ("max_events", max_events),
+            ("max_links", max_links),
+            ("max_span_attributes", max_span_attributes),
+            ("max_event_attributes", max_event_attributes),
+            ("max_link_attributes", max_link_attributes),
+            ("max_attribute_length", max_attribute_length),
+            ("max_span_attribute_length", max_span_attribute_length),
+        ):
+            if value is not None and value != self.UNSET and value < 0:
+                raise ValueError(f"{name} must be a non-negative integer but got {value}")
+
         # span events and links count
         self.max_events = self._from_env_if_absent(
             max_events,
@@ -767,26 +775,8 @@ class SpanLimits:
     def _from_env_if_absent(cls, value: int | None, env_var: str, default: int | None = None) -> int | None:
         if value == cls.UNSET:
             return None
-
-        err_msg = "{} must be a non-negative integer but got {}"
-
-        # if no value is provided for the limit, try to load it from env
         if value is None:
-            # return default value if env var is not set
-            if env_var not in environ:
-                return default
-
-            str_value = environ.get(env_var, "").strip().lower()
-            if str_value == _ENV_VALUE_UNSET:
-                return None
-
-            try:
-                value = int(str_value)
-            except ValueError:
-                raise ValueError(err_msg.format(env_var, str_value))
-
-        if value < 0:
-            raise ValueError(err_msg.format(env_var, value))
+            return parse_integer_env_var(env_var, default=default)
         return value
 
 
@@ -802,10 +792,8 @@ _UnsetLimits = SpanLimits(
 )
 
 # not removed for backward compat. please use SpanLimits instead.
-SPAN_ATTRIBUTE_COUNT_LIMIT = SpanLimits._from_env_if_absent(  # pylint: disable=protected-access
-    None,
-    OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT,
-    _DEFAULT_OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT,
+SPAN_ATTRIBUTE_COUNT_LIMIT = parse_integer_env_var(
+    OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT, default=_DEFAULT_OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT
 )
 
 
@@ -1205,7 +1193,7 @@ class Tracer(trace_api.Tracer):
         meter_provider = meter_provider or metrics_api.get_meter_provider()
         self._tracer_metrics = create_tracer_metrics(
             meter_provider,
-            parse_boolean_environment_variable(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
+            parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
         )
 
     def _set_tracer_config(self, tracer_config: _TracerConfig):
@@ -1404,8 +1392,7 @@ class TracerProvider(trace_api.TracerProvider):
             sampler = sampling._get_from_env_or_default()
         self.sampler = sampler
         self._span_limits = span_limits or SpanLimits()
-        disabled = environ.get(OTEL_SDK_DISABLED, "")
-        self._disabled = disabled.lower().strip() == "true"
+        self._disabled = parse_boolean_env_var(OTEL_SDK_DISABLED)
         self._atexit_handler = None
         self._meter_provider = meter_provider
 
