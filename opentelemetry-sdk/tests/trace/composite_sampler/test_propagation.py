@@ -103,7 +103,7 @@ class _TaggingSampler(ComposableSampler):
     ) -> SamplingIntent:
         return SamplingIntent(
             threshold=MIN_THRESHOLD,
-            update_trace_state=lambda ts: ts.add("vendorb", "beta"),
+            trace_state_provider=lambda ts, _: ts.add("vendorb", "beta"),
         )
 
     def get_description(self) -> str:

@@ -1973,6 +1973,11 @@ class TestSpanProcessor(unittest.TestCase):
             + '", "attributes": {"key2": "value2"}}], "links": [], "resource": {"attributes": {}, "schema_url": ""}}',
         )
 
+    def test_type_to_json(self):
+        context = trace_api.SpanContext(0xDEADBEEF, 0xDEADBEF0, is_remote=False)
+        span = trace._Span("span-name", context, resource=Resource({}), _type="http.client")
+        self.assertEqual(json.loads(span.to_json())["type"], "http.client")
+
 
 class TestSpanLimits(unittest.TestCase):
     # pylint: disable=protected-access

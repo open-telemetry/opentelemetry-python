@@ -32,6 +32,11 @@ DESCRIPTOR: google.protobuf.descriptor.FileDescriptor
 
 @typing_extensions.final
 class ExportProfilesServiceRequest(google.protobuf.message.Message):
+    """Status: [Alpha]
+
+    [Since v1.4.0]
+    """
+
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     RESOURCE_PROFILES_FIELD_NUMBER: builtins.int
@@ -46,7 +51,10 @@ class ExportProfilesServiceRequest(google.protobuf.message.Message):
         """
     @property
     def dictionary(self) -> opentelemetry.proto.profiles.v1development.profiles_pb2.ProfilesDictionary:
-        """The reference table containing all data shared by profiles across the message being sent."""
+        """The reference table containing all data shared by profiles across the message being sent.
+
+        [Since v1.7.0]
+        """
     def __init__(
         self,
         *,
@@ -60,6 +68,11 @@ global___ExportProfilesServiceRequest = ExportProfilesServiceRequest
 
 @typing_extensions.final
 class ExportProfilesServiceResponse(google.protobuf.message.Message):
+    """Status: [Alpha]
+
+    [Since v1.4.0]
+    """
+
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     PARTIAL_SUCCESS_FIELD_NUMBER: builtins.int
@@ -93,6 +106,11 @@ global___ExportProfilesServiceResponse = ExportProfilesServiceResponse
 
 @typing_extensions.final
 class ExportProfilesPartialSuccess(google.protobuf.message.Message):
+    """Status: [Alpha]
+
+    [Since v1.4.0]
+    """
+
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
     REJECTED_PROFILES_FIELD_NUMBER: builtins.int

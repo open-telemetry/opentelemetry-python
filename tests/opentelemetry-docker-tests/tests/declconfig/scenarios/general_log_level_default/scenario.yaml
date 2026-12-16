@@ -1,0 +1,8 @@
+description: >
+  An omitted `log_level` sets the internal `opentelemetry` logger to INFO.
+until:
+  - exited: {}
+expect:
+  - output:
+      stream: stdout
+      pattern: "opentelemetry logger level: INFO"

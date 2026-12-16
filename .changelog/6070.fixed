@@ -1,0 +1,1 @@
+`opentelemetry-exporter-otlp-proto-grpc`: fail closed on `grpcs`/`tls` endpoints and missing certificate files

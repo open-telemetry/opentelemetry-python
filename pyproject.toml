@@ -252,5 +252,17 @@ dev = [
     "pre-commit",
     "datamodel-code-generator[http]",
     "datamodel-code-generator[ruff]",
+    { include-group = "towncrier" },
+]
+build = [
+    "hatchling",
+]
+toml = [
+    "toml",
+]
+towncrier = [
     "towncrier",
+]
+twine = [
+    "twine",
 ]

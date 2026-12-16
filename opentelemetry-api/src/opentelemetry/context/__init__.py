@@ -107,6 +107,9 @@ def attach(context: Context) -> Token[Context]:
     """Associates a Context with the caller's current execution unit. Returns
     a token that can be used to restore the previous Context.
 
+    When multiple contexts are attached in the same execution unit, their
+    tokens must be detached in reverse (LIFO) order; see `detach`.
+
     Args:
         context: The Context to set as current.
 
@@ -119,6 +122,14 @@ def attach(context: Context) -> Token[Context]:
 def detach(token: Token[Context]) -> None:
     """Resets the Context associated with the caller's current execution unit
     to the value it had before attaching a specified Context.
+
+    Tokens must be detached in the reverse (LIFO) order in which they were
+    attached. Under the default ``contextvars`` runtime context, detaching
+    out of order within the same execution unit silently restores a stale
+    context without raising or logging an error (for example, attaching
+    ``A`` then ``B`` and detaching ``A`` then ``B`` leaves ``A`` active),
+    unlike detaching a token created in a different ``contextvars.Context``,
+    which logs an error and leaves the current context unchanged.
 
     Args:
         token: The Token that was returned by a previous call to attach a Context.
