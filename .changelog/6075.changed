@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: use the default for empty `OTEL_*_LIMIT` values instead of no limit, log a warning and use the default instead of raising for invalid `OTEL_*_LIMIT` and unknown `OTEL_EXPORTER_OTLP_*PROTOCOL` values. Stop treating `OTEL_METRIC_EXPORT_INTERVAL=inf` as disabling periodic export
