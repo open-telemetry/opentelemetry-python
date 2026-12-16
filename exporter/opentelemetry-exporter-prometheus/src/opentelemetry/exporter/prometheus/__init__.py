@@ -56,7 +56,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain
 from json import dumps
 from logging import getLogger
-from os import environ
 from typing import (
     Any,
     TypeVar,
@@ -80,6 +79,8 @@ from opentelemetry.exporter.prometheus._mapping import (
 from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_PROMETHEUS_HOST,
     OTEL_EXPORTER_PROMETHEUS_PORT,
+    parse_integer_env_var,
+    parse_string_env_var,
 )
 from opentelemetry.sdk.metrics import (
     Counter,
@@ -115,29 +116,6 @@ _TARGET_INFO_NAME = "target"
 _TARGET_INFO_DESCRIPTION = "Target metadata"
 
 _DEFAULT_PORT = 9464
-
-
-def _port_from_env() -> int:
-    """Return ``OTEL_EXPORTER_PROMETHEUS_PORT`` as an int, defaulting to
-    ``_DEFAULT_PORT`` when the variable is unset, empty, or not an integer.
-
-    An invalid value is logged and ignored instead of raising, mirroring the
-    OTLP/Zipkin exporters so a malformed environment variable cannot take
-    auto-instrumentation startup down.
-    """
-    raw = environ.get(OTEL_EXPORTER_PROMETHEUS_PORT)
-    if raw is None or not raw.strip():
-        return _DEFAULT_PORT
-    try:
-        return int(raw)
-    except ValueError:
-        _logger.warning(
-            "Invalid value %r for %s, using default port %s",
-            raw,
-            OTEL_EXPORTER_PROMETHEUS_PORT,
-            _DEFAULT_PORT,
-        )
-        return _DEFAULT_PORT
 
 
 _OTEL_SCOPE_NAME_LABEL = "otel_scope_name"
@@ -554,6 +532,6 @@ class _AutoPrometheusMetricReader(PrometheusMetricReader):
         # Default values are specified in
         # https://github.com/open-telemetry/opentelemetry-specification/blob/v1.24.0/specification/configuration/sdk-environment-variables.md#prometheus-exporter
         start_http_server(
-            port=_port_from_env(),
-            addr=environ.get(OTEL_EXPORTER_PROMETHEUS_HOST, "localhost"),
+            port=parse_integer_env_var(OTEL_EXPORTER_PROMETHEUS_PORT, default=_DEFAULT_PORT),
+            addr=parse_string_env_var(OTEL_EXPORTER_PROMETHEUS_HOST, default="localhost"),
         )
