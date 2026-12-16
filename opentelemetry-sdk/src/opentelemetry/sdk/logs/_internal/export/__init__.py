@@ -247,6 +247,8 @@ class BatchLogRecordProcessor(LogRecordProcessor):
     - :envvar:`OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`
     - :envvar:`OTEL_BLRP_EXPORT_TIMEOUT`
 
+    An ``export_timeout_millis`` value of zero means no time limit.
+
     All the logic for emitting logs, shutting down etc. resides in the BatchProcessor class.
     """
 
@@ -391,5 +393,5 @@ class BatchLogRecordProcessor(LogRecordProcessor):
         if max_export_batch_size > max_queue_size:
             raise ValueError("max_export_batch_size must be less than or equal to max_queue_size.")
 
-        if export_timeout_millis is not None and export_timeout_millis <= 0:
-            raise ValueError("export_timeout_millis must be positive.")
+        if export_timeout_millis is not None and export_timeout_millis < 0:
+            raise ValueError("export_timeout_millis must be non-negative.")

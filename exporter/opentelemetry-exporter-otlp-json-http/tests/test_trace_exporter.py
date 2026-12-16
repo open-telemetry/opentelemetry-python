@@ -265,15 +265,19 @@ class TestOTLPSpanExporter(unittest.TestCase):
 
     def test_custom_timeout(self):
         cases = (
-            ("constructor", {}, {"timeout": 7.5}),
-            ("generic_env", {OTEL_EXPORTER_OTLP_TIMEOUT: "7.5"}, {}),
+            ("constructor", {}, {"timeout": 7.5}, 7.5),
+            ("generic_env", {OTEL_EXPORTER_OTLP_TIMEOUT: "7.5"}, {}, 7.5),
+            ("per_signal_env", {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "7.5"}, {}, 7.5),
+            ("zero_constructor", {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "5"}, {"timeout": 0}, None),
+            ("zero_generic_env", {OTEL_EXPORTER_OTLP_TIMEOUT: "0"}, {}, None),
             (
-                "per_signal_env",
-                {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "7.5"},
+                "zero_per_signal_env",
+                {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "0", OTEL_EXPORTER_OTLP_TIMEOUT: "5"},
                 {},
+                None,
             ),
         )
-        for label, env, kwargs in cases:
+        for label, env, kwargs, expected in cases:
             with (
                 self.subTest(label),
                 patch.dict(os.environ, env, clear=True),
@@ -291,7 +295,11 @@ class TestOTLPSpanExporter(unittest.TestCase):
                     result = exporter.export(self._make_span())
 
                 self.assertEqual(result, SpanExportResult.SUCCESS)
-                self.assertAlmostEqual(mock_request.call_args.kwargs["timeout"], 7.5, delta=0.5)
+                actual = mock_request.call_args.kwargs["timeout"]
+                if expected is None:
+                    self.assertIsNone(actual)
+                else:
+                    self.assertAlmostEqual(actual, expected, delta=0.5)
 
     @mocketize
     def test_certificate_args(self):

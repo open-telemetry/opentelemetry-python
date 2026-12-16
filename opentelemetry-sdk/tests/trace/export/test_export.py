@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 
+import math
 import os
 import threading
 import time
@@ -241,9 +242,14 @@ class TestBatchSpanProcessor(unittest.TestCase):
         self.assertEqual(batch_span_processor._batch_processor._export_timeout_millis, 4)
         batch_span_processor.shutdown()
 
+    def test_zero_export_timeout_millis(self):
+        for argument, env, expected in ((0, "5000", math.inf), (None, "0", math.inf), (5000, "0", 5000)):
+            with self.subTest(argument=argument, env=env), mock.patch.dict(os.environ, {OTEL_BSP_EXPORT_TIMEOUT: env}):
+                processor = export.BatchSpanProcessor(MySpanExporter(destination=[]), export_timeout_millis=argument)
+                self.addCleanup(processor.shutdown)
+                self.assertEqual(processor._batch_processor._export_timeout_millis, expected)
+
     def test_invalid_export_timeout_millis(self):
-        with self.assertRaises(ValueError):
-            export.BatchSpanProcessor(MySpanExporter(destination=[]), export_timeout_millis=0)
         with self.assertRaises(ValueError):
             export.BatchSpanProcessor(MySpanExporter(destination=[]), export_timeout_millis=-500)
 
