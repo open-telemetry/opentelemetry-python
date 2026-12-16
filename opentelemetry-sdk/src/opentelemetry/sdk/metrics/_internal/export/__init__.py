@@ -31,7 +31,7 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_METRIC_EXPORT_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
     parse_boolean_env_var,
-    parse_float_env_var,
+    parse_integer_env_var,
 )
 from opentelemetry.sdk.metrics._internal._view_instrument_match import (
     _DEFAULT_CARDINALITY_LIMIT,
@@ -543,9 +543,9 @@ class PeriodicExportingMetricReader(MetricReader):
 
         self._exporter = exporter
         if export_interval_millis is None:
-            export_interval_millis = parse_float_env_var(OTEL_METRIC_EXPORT_INTERVAL, default=60000.0)
+            export_interval_millis = parse_integer_env_var(OTEL_METRIC_EXPORT_INTERVAL, default=60000, min_value=1)
         if export_timeout_millis is None:
-            export_timeout_millis = parse_float_env_var(OTEL_METRIC_EXPORT_TIMEOUT, default=30000.0)
+            export_timeout_millis = parse_integer_env_var(OTEL_METRIC_EXPORT_TIMEOUT, default=30000, min_value=1)
         self._export_interval_millis = export_interval_millis
         self._export_timeout_millis = export_timeout_millis
         self._shutdown = False

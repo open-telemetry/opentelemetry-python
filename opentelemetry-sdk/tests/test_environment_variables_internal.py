@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -18,21 +19,17 @@ _LOGGER_NAME = "opentelemetry.sdk.environment_variables._internal"
 
 
 class TestParseEnvVarCommon(TestCase):
+    # (kind, parse, default, raw value, expected parsed value)
     _PARSERS = (
-        ("boolean", lambda *names: parse_boolean_env_var(*names, default=True), True, "false"),
-        ("integer", lambda *names: parse_integer_env_var(*names, default=7), 7, "3"),
-        ("float", lambda *names: parse_float_env_var(*names, default=7.5), 7.5, "3.5"),
-        (
-            "enum",
-            lambda *names: parse_enum_env_var(*names, choices=("gzip", "none"), default="none"),
-            "none",
-            "gzip",
-        ),
-        ("string", lambda *names: parse_string_env_var(*names, default="fallback"), "fallback", "value"),
+        ("boolean", partial(parse_boolean_env_var, default=True), True, "false", False),
+        ("integer", partial(parse_integer_env_var, default=7), 7, "3", 3),
+        ("float", partial(parse_float_env_var, default=7.5), 7.5, "3.5", 3.5),
+        ("enum", partial(parse_enum_env_var, choices=("gzip", "none"), default="none"), "none", "gzip", "gzip"),
+        ("string", partial(parse_string_env_var, default="fallback"), "fallback", "value", "value"),
     )
 
     def test_unset_empty_and_blank_return_default_without_warning(self):
-        for kind, parse, default, _ in self._PARSERS:
+        for kind, parse, default, _, _ in self._PARSERS:
             for env in ({}, {"FIRST": ""}, {"FIRST": "   "}):
                 with self.subTest(kind=kind, env=env):
                     with patch.dict("os.environ", env, clear=True):
@@ -41,44 +38,38 @@ class TestParseEnvVarCommon(TestCase):
 
     @patch.dict("os.environ", {}, clear=True)
     def test_no_names_raises_without_warning(self):
-        for kind, parse, _, _ in self._PARSERS:
+        for kind, parse, _, _, _ in self._PARSERS:
             with self.subTest(kind=kind):
                 with self.assertNoLogs(_LOGGER_NAME, level="WARNING"):
                     with self.assertRaises(ValueError):
                         parse()
 
     def test_first_set_name_wins(self):
-        for kind, parse, _, valid in self._PARSERS:
+        for kind, parse, _, raw_value, expected in self._PARSERS:
             with self.subTest(kind=kind):
-                with patch.dict("os.environ", {"FIRST": valid, "SECOND": "garbage"}, clear=True):
+                with patch.dict("os.environ", {"FIRST": raw_value, "SECOND": "garbage"}, clear=True):
                     with self.assertNoLogs(_LOGGER_NAME, level="WARNING"):
-                        self.assertEqual(parse("FIRST", "SECOND"), parse("FIRST"))
+                        self.assertEqual(parse("FIRST", "SECOND"), expected)
 
     @patch.dict("os.environ", {}, clear=True)
     def test_optional_default_is_passed_through(self):
         optional_defaults = (
-            ("integer", lambda default: parse_integer_env_var("UNSET", default=default), 3),
-            ("float", lambda default: parse_float_env_var("UNSET", default=default), 3.5),
-            (
-                "enum",
-                lambda default: parse_enum_env_var("UNSET", choices=("gzip", "none"), default=default),
-                "gzip",
-            ),
-            ("string", lambda default: parse_string_env_var("UNSET", default=default), "value"),
+            ("integer", partial(parse_integer_env_var, "UNSET"), 3),
+            ("float", partial(parse_float_env_var, "UNSET"), 3.5),
+            ("enum", partial(parse_enum_env_var, "UNSET", choices=("gzip", "none")), "gzip"),
+            ("string", partial(parse_string_env_var, "UNSET"), "value"),
         )
         for kind, parse, value in optional_defaults:
             for default in (value, None):
                 with self.subTest(kind=kind, default=default):
-                    self.assertEqual(parse(default), default)
+                    self.assertEqual(parse(default=default), default)
 
     def test_empty_first_name_falls_through(self):
-        for kind, parse, default, valid in self._PARSERS:
+        for kind, parse, _, raw_value, expected in self._PARSERS:
             for first in ("", "  "):
                 with self.subTest(kind=kind, first=first):
-                    with patch.dict("os.environ", {"FIRST": first, "SECOND": valid}, clear=True):
-                        result = parse("FIRST", "SECOND")
-                        self.assertNotEqual(result, default)
-                        self.assertEqual(result, parse("SECOND"))
+                    with patch.dict("os.environ", {"FIRST": first, "SECOND": raw_value}, clear=True):
+                        self.assertEqual(parse("FIRST", "SECOND"), expected)
 
 
 class TestParseBooleanEnvVar(TestCase):
@@ -116,71 +107,84 @@ class TestParseBooleanEnvVar(TestCase):
 
 class TestParseIntegerEnvVar(TestCase):
     def test_valid_values(self):
-        for value, signed, expected in (
-            ("5", False, 5),
-            (" 5 ", False, 5),
-            ("0", False, 0),
-            ("2147483647", False, 2147483647),
-            ("-1", True, -1),
-            ("5", True, 5),
+        for value, bounds, expected in (
+            ("5", {}, 5),
+            (" 5 ", {}, 5),
+            ("0", {}, 0),
+            ("2147483647", {}, 2147483647),
+            ("-1", {"min_value": None}, -1),
+            ("1", {"min_value": 1}, 1),
+            ("10", {"max_value": 10}, 10),
+            ("0", {"max_value": 10}, 0),
+            ("-1", {"min_value": -1}, -1),
         ):
-            with self.subTest(value=value, signed=signed):
+            with self.subTest(value=value, bounds=bounds):
                 with patch.dict("os.environ", {"TEST_INT": value}, clear=True):
                     with self.assertNoLogs(_LOGGER_NAME, level="WARNING"):
-                        self.assertEqual(parse_integer_env_var("TEST_INT", signed=signed), expected)
+                        self.assertEqual(parse_integer_env_var("TEST_INT", **bounds), expected)
 
     def test_invalid_value_warns_and_falls_through(self):
-        for value, signed in (
-            ("-1", False),
-            ("1.5", False),
-            ("abc", False),
-            ("1.5", True),
-            ("abc", True),
+        for value, bounds in (
+            ("-1", {}),
+            ("1.5", {}),
+            ("abc", {}),
+            ("abc", {"min_value": None}),
+            ("0", {"min_value": 1}),
+            ("11", {"max_value": 10}),
+            ("-1", {"max_value": 10}),
+            ("-2", {"min_value": -1}),
         ):
-            with self.subTest(value=value, signed=signed):
+            with self.subTest(value=value, bounds=bounds):
                 with patch.dict("os.environ", {"SIGNAL": value, "GENERIC": "9"}, clear=True):
                     with self.assertLogs(_LOGGER_NAME, level="WARNING") as logs:
-                        self.assertEqual(parse_integer_env_var("SIGNAL", "GENERIC", signed=signed), 9)
+                        self.assertEqual(parse_integer_env_var("SIGNAL", "GENERIC", **bounds), 9)
                     self.assertIn("SIGNAL", logs.records[0].getMessage())
 
                 with patch.dict("os.environ", {"SIGNAL": value}, clear=True):
                     with self.assertLogs(_LOGGER_NAME, level="WARNING"):
-                        self.assertEqual(parse_integer_env_var("SIGNAL", default=4, signed=signed), 4)
-                        self.assertIsNone(parse_integer_env_var("SIGNAL", signed=signed))
+                        self.assertEqual(parse_integer_env_var("SIGNAL", default=4, **bounds), 4)
+                        self.assertIsNone(parse_integer_env_var("SIGNAL", **bounds))
 
 
 class TestParseFloatEnvVar(TestCase):
     def test_valid_values(self):
-        for value, signed, expected in (
-            ("0.5", False, 0.5),
-            (" 10 ", False, 10.0),
-            ("1e3", False, 1000.0),
-            ("-0.5", True, -0.5),
+        for value, bounds, expected in (
+            ("0.5", {}, 0.5),
+            (" 10 ", {}, 10.0),
+            ("1e3", {}, 1000.0),
+            ("0", {}, 0.0),
+            ("-0.5", {"min_value": None}, -0.5),
+            ("1.0", {"max_value": 1.0}, 1.0),
+            ("-0.5", {"min_value": -1.0}, -0.5),
+            ("-1.0", {"min_value": -1.0}, -1.0),
         ):
-            with self.subTest(value=value, signed=signed):
+            with self.subTest(value=value, bounds=bounds):
                 with patch.dict("os.environ", {"TEST_FLOAT": value}, clear=True):
                     with self.assertNoLogs(_LOGGER_NAME, level="WARNING"):
-                        self.assertEqual(parse_float_env_var("TEST_FLOAT", signed=signed), expected)
+                        self.assertEqual(parse_float_env_var("TEST_FLOAT", **bounds), expected)
 
     def test_invalid_value_warns_and_falls_through(self):
-        for value, signed in (
-            ("-1", False),
-            ("nan", False),
-            ("inf", False),
-            ("x", False),
-            ("nan", True),
-            ("-inf", True),
-            ("x", True),
+        for value, bounds in (
+            ("-1", {}),
+            ("nan", {}),
+            ("inf", {}),
+            ("x", {}),
+            ("nan", {"min_value": None}),
+            ("-inf", {"min_value": None}),
+            ("x", {"min_value": None}),
+            ("1.5", {"max_value": 1.0}),
+            ("-0.5", {"max_value": 1.0}),
+            ("-1.5", {"min_value": -1.0}),
         ):
-            with self.subTest(value=value, signed=signed):
-                with patch.dict("os.environ", {"SIGNAL": value, "GENERIC": "2.5"}, clear=True):
+            with self.subTest(value=value, bounds=bounds):
+                with patch.dict("os.environ", {"SIGNAL": value, "GENERIC": "0.25"}, clear=True):
                     with self.assertLogs(_LOGGER_NAME, level="WARNING") as logs:
-                        self.assertEqual(parse_float_env_var("SIGNAL", "GENERIC", signed=signed), 2.5)
+                        self.assertEqual(parse_float_env_var("SIGNAL", "GENERIC", **bounds), 0.25)
                     self.assertIn("SIGNAL", logs.records[0].getMessage())
 
                 with patch.dict("os.environ", {"SIGNAL": value}, clear=True):
                     with self.assertLogs(_LOGGER_NAME, level="WARNING"):
-                        self.assertEqual(parse_float_env_var("SIGNAL", default=1.0, signed=signed), 1.0)
+                        self.assertEqual(parse_float_env_var("SIGNAL", default=0.75, **bounds), 0.75)
 
 
 class TestParseEnumEnvVar(TestCase):

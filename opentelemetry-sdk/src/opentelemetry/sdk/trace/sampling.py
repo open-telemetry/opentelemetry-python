@@ -466,12 +466,8 @@ def _get_from_env_or_default() -> Sampler:
     )
 
     if trace_sampler in ("traceidratio", "parentbased_traceidratio"):
-        rate = parse_float_env_var(OTEL_TRACES_SAMPLER_ARG, default=1.0)
-        try:
-            return _KNOWN_SAMPLERS[trace_sampler](rate)
-        except ValueError:
-            _logger.warning("Invalid value %r for %s, using default rate 1.0.", rate, OTEL_TRACES_SAMPLER_ARG)
-            return _KNOWN_SAMPLERS[trace_sampler](1.0)
+        rate = parse_float_env_var(OTEL_TRACES_SAMPLER_ARG, default=1.0, min_value=0.0, max_value=1.0)
+        return _KNOWN_SAMPLERS[trace_sampler](rate)
 
     return _KNOWN_SAMPLERS[trace_sampler]
 

@@ -375,7 +375,7 @@ def _import_sampler(sampler_name: str | None) -> Sampler | None:
     try:
         sampler_factory = _import_sampler_factory(sampler_name)
         arg = (
-            parse_float_env_var(OTEL_TRACES_SAMPLER_ARG, default=1.0)
+            parse_float_env_var(OTEL_TRACES_SAMPLER_ARG, default=1.0, min_value=0.0, max_value=1.0)
             if sampler_name in ("traceidratio", "parentbased_traceidratio")
             else parse_string_env_var(OTEL_TRACES_SAMPLER_ARG)
         )

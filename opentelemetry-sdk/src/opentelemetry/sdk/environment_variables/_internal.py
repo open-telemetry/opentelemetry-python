@@ -55,24 +55,46 @@ def parse_boolean_env_var(*names: str, default: bool = False) -> bool:
     return default if result is None else result
 
 
-@overload
-def parse_integer_env_var(*names: str, default: int, signed: bool = False) -> int: ...
+def _check_range(value: float, min_value: float | None, max_value: float | None) -> None:
+    """Raise ``ValueError`` if ``value`` is outside the inclusive ``min_value``/``max_value`` range."""
+    if min_value is not None and value < min_value:
+        raise ValueError(f"value must be >= {min_value}")
+    if max_value is not None and value > max_value:
+        raise ValueError(f"value must be <= {max_value}")
 
 
 @overload
-def parse_integer_env_var(*names: str, default: int | None = None, signed: bool = False) -> int | None: ...
+def parse_integer_env_var(
+    *names: str,
+    default: int,
+    min_value: int | None = 0,
+    max_value: int | None = None,
+) -> int: ...
 
 
-def parse_integer_env_var(*names: str, default: int | None = None, signed: bool = False) -> int | None:
+@overload
+def parse_integer_env_var(
+    *names: str,
+    default: int | None = None,
+    min_value: int | None = 0,
+    max_value: int | None = None,
+) -> int | None: ...
+
+
+def parse_integer_env_var(
+    *names: str,
+    default: int | None = None,
+    min_value: int | None = 0,
+    max_value: int | None = None,
+) -> int | None:
     """Return the first valid integer among ``names``, else ``default``.
 
-    Invalid values (negative ones too, unless ``signed``) log a warning and are skipped.
+    Values invalid or outside the inclusive ``min_value`` (default 0) to ``max_value`` range warn and are skipped.
     """
 
     def parse_integer(_name: str, value: str) -> int:
         parsed = int(value)
-        if parsed < 0 and not signed:
-            raise ValueError("negative value")
+        _check_range(parsed, min_value, max_value)
         return parsed
 
     result = _resolve_env_var(names, parse_integer)
@@ -80,25 +102,39 @@ def parse_integer_env_var(*names: str, default: int | None = None, signed: bool 
 
 
 @overload
-def parse_float_env_var(*names: str, default: float, signed: bool = False) -> float: ...
+def parse_float_env_var(
+    *names: str,
+    default: float,
+    min_value: float | None = 0.0,
+    max_value: float | None = None,
+) -> float: ...
 
 
 @overload
-def parse_float_env_var(*names: str, default: float | None = None, signed: bool = False) -> float | None: ...
+def parse_float_env_var(
+    *names: str,
+    default: float | None = None,
+    min_value: float | None = 0.0,
+    max_value: float | None = None,
+) -> float | None: ...
 
 
-def parse_float_env_var(*names: str, default: float | None = None, signed: bool = False) -> float | None:
+def parse_float_env_var(
+    *names: str,
+    default: float | None = None,
+    min_value: float | None = 0.0,
+    max_value: float | None = None,
+) -> float | None:
     """Return the first valid finite float among ``names``, else ``default``.
 
-    Invalid values (negative ones too, unless ``signed``) log a warning and are skipped.
+    Values invalid or outside the inclusive ``min_value`` (default 0) to ``max_value`` range warn and are skipped.
     """
 
     def parse_float(_name: str, value: str) -> float:
         parsed = float(value)
         if not isfinite(parsed):
             raise ValueError("non-finite value")
-        if parsed < 0 and not signed:
-            raise ValueError("negative value")
+        _check_range(parsed, min_value, max_value)
         return parsed
 
     result = _resolve_env_var(names, parse_float)

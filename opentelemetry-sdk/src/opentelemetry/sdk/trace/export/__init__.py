@@ -166,7 +166,9 @@ class BatchSpanProcessor(SpanProcessor):
         meter_provider: MeterProvider | None = None,
     ):
         if max_queue_size is None:
-            max_queue_size = parse_integer_env_var(OTEL_BSP_MAX_QUEUE_SIZE, default=_DEFAULT_MAX_QUEUE_SIZE)
+            max_queue_size = parse_integer_env_var(
+                OTEL_BSP_MAX_QUEUE_SIZE, default=_DEFAULT_MAX_QUEUE_SIZE, min_value=1
+            )
 
         if schedule_delay_millis is None:
             schedule_delay_millis = parse_integer_env_var(
@@ -175,13 +177,13 @@ class BatchSpanProcessor(SpanProcessor):
 
         if max_export_batch_size is None:
             max_export_batch_size = parse_integer_env_var(
-                OTEL_BSP_MAX_EXPORT_BATCH_SIZE, default=_DEFAULT_MAX_EXPORT_BATCH_SIZE
+                OTEL_BSP_MAX_EXPORT_BATCH_SIZE, default=_DEFAULT_MAX_EXPORT_BATCH_SIZE, min_value=1
             )
 
         # Not used. No way currently to pass timeout to export.
         if export_timeout_millis is None:
             export_timeout_millis = parse_integer_env_var(
-                OTEL_BSP_EXPORT_TIMEOUT, default=_DEFAULT_EXPORT_TIMEOUT_MILLIS
+                OTEL_BSP_EXPORT_TIMEOUT, default=_DEFAULT_EXPORT_TIMEOUT_MILLIS, min_value=1
             )
 
         BatchSpanProcessor._validate_arguments(
