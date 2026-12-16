@@ -6,16 +6,16 @@
 import logging
 from collections.abc import Iterable, Sequence
 from collections.abc import Sequence as TypingSequence
-from os import environ
 
 from grpc import ChannelCredentials, Compression, StatusCode
 from opentelemetry.exporter.otlp.proto.common.trace_encoder import (
     encode_spans,
 )
-from opentelemetry.exporter.otlp.proto.grpc import _timeout_from_env
 from opentelemetry.exporter.otlp.proto.grpc.exporter import (  # noqa: F401
+    _DEFAULT_TIMEOUT,
     OTLPExporterMixin,
     _get_credentials,
+    _resolve_endpoint_and_insecure,
     environ_to_compression,
     get_resource_data,
 )
@@ -38,7 +38,16 @@ from opentelemetry.proto.trace.v1.trace_pb2 import (  # noqa: F401
     Span as CollectorSpan,
 )
 from opentelemetry.sdk.environment_variables import (
+    _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
     _OTEL_PYTHON_EXPORTER_OTLP_GRPC_TRACES_CREDENTIAL_PROVIDER,
+    OTEL_EXPORTER_OTLP_CERTIFICATE,
+    OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE,
+    OTEL_EXPORTER_OTLP_CLIENT_KEY,
+    OTEL_EXPORTER_OTLP_COMPRESSION,
+    OTEL_EXPORTER_OTLP_ENDPOINT,
+    OTEL_EXPORTER_OTLP_HEADERS,
+    OTEL_EXPORTER_OTLP_INSECURE,
+    OTEL_EXPORTER_OTLP_TIMEOUT,
     OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE,
     OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE,
     OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY,
@@ -47,6 +56,8 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_TRACES_HEADERS,
     OTEL_EXPORTER_OTLP_TRACES_INSECURE,
     OTEL_EXPORTER_OTLP_TRACES_TIMEOUT,
+    parse_float_env_var,
+    parse_string_env_var,
 )
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
@@ -92,34 +103,47 @@ class OTLPSpanExporter(
         *,
         meter_provider: MeterProvider | None = None,
     ):
-        insecure_spans = environ.get(OTEL_EXPORTER_OTLP_TRACES_INSECURE)
-        if insecure is None and insecure_spans is not None:
-            insecure = insecure_spans.lower() == "true"
+        endpoint, insecure = _resolve_endpoint_and_insecure(
+            endpoint,
+            insecure,
+            endpoint_env_vars=(OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, OTEL_EXPORTER_OTLP_ENDPOINT),
+            insecure_env_vars=(OTEL_EXPORTER_OTLP_TRACES_INSECURE, OTEL_EXPORTER_OTLP_INSECURE),
+        )
 
-        if not insecure and environ.get(OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE) is not None:
+        if not insecure:
             credentials = _get_credentials(
                 credentials,
-                _OTEL_PYTHON_EXPORTER_OTLP_GRPC_TRACES_CREDENTIAL_PROVIDER,
-                OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE,
-                OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY,
-                OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE,
+                credential_provider_env_vars=(
+                    _OTEL_PYTHON_EXPORTER_OTLP_GRPC_TRACES_CREDENTIAL_PROVIDER,
+                    _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
+                ),
+                certificate_env_vars=(OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE, OTEL_EXPORTER_OTLP_CERTIFICATE),
+                client_key_env_vars=(OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY, OTEL_EXPORTER_OTLP_CLIENT_KEY),
+                client_certificate_env_vars=(
+                    OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE,
+                    OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE,
+                ),
+            )
+
+        if compression is None:
+            compression = (
+                environ_to_compression(OTEL_EXPORTER_OTLP_TRACES_COMPRESSION, OTEL_EXPORTER_OTLP_COMPRESSION)
+                or Compression.NoCompression
             )
 
         if timeout is None:
-            timeout = _timeout_from_env(OTEL_EXPORTER_OTLP_TRACES_TIMEOUT)
-
-        compression = (
-            environ_to_compression(OTEL_EXPORTER_OTLP_TRACES_COMPRESSION) if compression is None else compression
-        )
+            timeout = parse_float_env_var(
+                OTEL_EXPORTER_OTLP_TRACES_TIMEOUT, OTEL_EXPORTER_OTLP_TIMEOUT, default=_DEFAULT_TIMEOUT
+            )
 
         OTLPExporterMixin.__init__(
             self,
             stub=TraceServiceStub,
             result=SpanExportResult,
-            endpoint=endpoint or environ.get(OTEL_EXPORTER_OTLP_TRACES_ENDPOINT),
+            endpoint=endpoint,
             insecure=insecure,
             credentials=credentials,
-            headers=headers or environ.get(OTEL_EXPORTER_OTLP_TRACES_HEADERS),
+            headers=headers or parse_string_env_var(OTEL_EXPORTER_OTLP_TRACES_HEADERS, OTEL_EXPORTER_OTLP_HEADERS),
             timeout=timeout,
             compression=compression,
             channel_options=channel_options,
