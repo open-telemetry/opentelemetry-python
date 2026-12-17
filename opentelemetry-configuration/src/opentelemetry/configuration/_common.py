@@ -7,6 +7,7 @@ import dataclasses
 import inspect
 import logging
 import math
+import re
 from collections.abc import Callable
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
@@ -29,6 +30,7 @@ _CompressionT = TypeVar("_CompressionT")
 _DEFAULT_OTLP_HTTP_ENDPOINT = "http://localhost:4318"
 _DEFAULT_OTLP_GRPC_ENDPOINT = "http://localhost:4317"
 _DEFAULT_OTLP_EXPORT_TIMEOUT_MILLIS = 10000
+_ENCODED_SLASH_OR_NUL = re.compile(r"%(2f|00)", re.IGNORECASE)
 
 
 def _matches_glob(value: str, pattern: str) -> bool:
@@ -422,7 +424,20 @@ def _parse_otlp_file_output_stream(output_stream: str | None) -> str | None:
     is_local_file_uri = parsed.scheme == "file" and parsed.netloc in ("", "localhost") and bool(parsed.path)
     has_extra_components = parsed.params or parsed.query or parsed.fragment
     if is_local_file_uri and not has_extra_components:
-        path = parsed.path
+        if _ENCODED_SLASH_OR_NUL.search(parsed.path):
+            raise ConfigurationError(
+                f"Unsupported output_stream '{output_stream}' for "
+                "otlp_file_development exporter. Path must not contain "
+                "percent-encoded '/' or NUL characters."
+            )
+        try:
+            path = unquote(parsed.path, errors="strict")
+        except UnicodeDecodeError as exc:
+            raise ConfigurationError(
+                f"Unsupported output_stream '{output_stream}' for "
+                "otlp_file_development exporter. Percent-encoded path must "
+                "be valid UTF-8."
+            ) from exc
         if not path.startswith("/"):
             raise ConfigurationError(
                 f"Unsupported output_stream '{output_stream}' for "

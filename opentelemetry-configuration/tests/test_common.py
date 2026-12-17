@@ -367,6 +367,35 @@ class TestParseOtlpFileOutputStream(unittest.TestCase):
             "/tmp/traces.jsonl",
         )
 
+    def test_file_uri_percent_encoded_path_is_decoded(self):
+        cases = {
+            "file:///tmp/audit%20file.jsonl": "/tmp/audit file.jsonl",
+            "file://localhost/tmp/audit%20file.jsonl": "/tmp/audit file.jsonl",
+            "file:///tmp/caf%C3%A9/%E6%97%A5%E5%BF%97.jsonl": "/tmp/café/日志.jsonl",
+            "file:///tmp/100%25.jsonl": "/tmp/100%.jsonl",
+            "file:///tmp/100%2520.jsonl": "/tmp/100%20.jsonl",
+        }
+        for output_stream, expected in cases.items():
+            with self.subTest(output_stream=output_stream):
+                self.assertEqual(_parse_otlp_file_output_stream(output_stream), expected)
+
+    def test_file_uri_unsafe_percent_encoding_raises(self):
+        cases = {
+            "file:///tmp/a%2Fb.jsonl": "Path must not contain percent-encoded '/' or NUL characters.",
+            "file:///tmp/output%2f": "Path must not contain percent-encoded '/' or NUL characters.",
+            "file:///tmp/a%00b.jsonl": "Path must not contain percent-encoded '/' or NUL characters.",
+            "file:///tmp/a%FFb.jsonl": "Percent-encoded path must be valid UTF-8.",
+        }
+        for output_stream, reason in cases.items():
+            with self.subTest(output_stream=output_stream):
+                with self.assertRaises(ConfigurationError) as ctx:
+                    _parse_otlp_file_output_stream(output_stream)
+
+                self.assertEqual(
+                    str(ctx.exception),
+                    f"Unsupported output_stream '{output_stream}' for otlp_file_development exporter. {reason}",
+                )
+
     def test_file_uri_with_other_host_raises(self):
         with self.assertRaises(ConfigurationError) as ctx:
             _parse_otlp_file_output_stream("file://otherhost/tmp/traces.jsonl")
