@@ -177,7 +177,7 @@ class MetricReaderStorage:
                     ):
                         data = Sum(
                             aggregation_temporality=aggregation_temporality,
-                            data_points=cast(Sequence[NumberDataPoint], data_points),
+                            data_points=cast("Sequence[NumberDataPoint]", data_points),
                             is_monotonic=isinstance(instrument, (Counter, ObservableCounter)),
                         )
                     elif isinstance(
@@ -192,7 +192,7 @@ class MetricReaderStorage:
                         _ExplicitBucketHistogramAggregation,
                     ):
                         data = Histogram(
-                            data_points=cast(Sequence[HistogramDataPoint], data_points),
+                            data_points=cast("Sequence[HistogramDataPoint]", data_points),
                             aggregation_temporality=aggregation_temporality,
                         )
                     elif isinstance(
@@ -208,7 +208,7 @@ class MetricReaderStorage:
                         _ExponentialBucketHistogramAggregation,
                     ):
                         data = ExponentialHistogram(
-                            data_points=cast(Sequence[ExponentialHistogramDataPoint], data_points),
+                            data_points=cast("Sequence[ExponentialHistogramDataPoint]", data_points),
                             aggregation_temporality=aggregation_temporality,
                         )
                     else:
