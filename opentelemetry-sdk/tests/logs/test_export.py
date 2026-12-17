@@ -423,7 +423,7 @@ class TestBatchLogRecordProcessor(unittest.TestCase):
         log_record_processor.shutdown()
 
     def test_args_env_var_value_error(self):
-        for bad_values in (("a", " ", "One", "@"), ("-1", "-5", "-1", "-1"), ("0", "-1", "0", "0")):
+        for bad_values in (("a", " ", "One", "@"), ("-1", "-5", "-1", "-1"), ("0", "-1", "0", "-1")):
             env = dict(
                 zip(
                     (

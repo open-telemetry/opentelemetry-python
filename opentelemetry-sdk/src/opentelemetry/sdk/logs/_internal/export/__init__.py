@@ -275,7 +275,7 @@ class BatchLogRecordProcessor(LogRecordProcessor):
         # Not used. No way currently to pass timeout to export.
         if export_timeout_millis is None:
             export_timeout_millis = parse_integer_env_var(
-                OTEL_BLRP_EXPORT_TIMEOUT, default=_DEFAULT_EXPORT_TIMEOUT_MILLIS, min_value=1
+                OTEL_BLRP_EXPORT_TIMEOUT, default=_DEFAULT_EXPORT_TIMEOUT_MILLIS
             )
 
         BatchLogRecordProcessor._validate_arguments(
