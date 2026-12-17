@@ -694,83 +694,81 @@ class _ExponentialBucketHistogramAggregation(_Aggregation[HistogramPoint]):
 
                 if self._count == self._zero_count:
                     self._scale = 0
-
-                return
-
-            if measurement_value > 0:
-                value = self._value_positive
-
             else:
-                measurement_value = -measurement_value
-                value = self._value_negative
+                if measurement_value > 0:
+                    value = self._value_positive
 
-            # The following code finds out if it is necessary to change the
-            # buckets to hold the incoming measurement_value, changes them if
-            # necessary. This process does not exist in
-            # _ExplicitBucketHistogram aggregation because the buckets there
-            # are constant in size and amount.
-            index = self._mapping.map_to_index(measurement_value)
+                else:
+                    measurement_value = -measurement_value
+                    value = self._value_negative
 
-            is_rescaling_needed = False
-            low, high = 0, 0
-
-            if len(value) == 0:
-                value.index_start = index
-                value.index_end = index
-                value.index_base = index
-
-            elif index < value.index_start and (value.index_end - index) >= self._max_size:
-                is_rescaling_needed = True
-                low = index
-                high = value.index_end
-
-            elif index > value.index_end and (index - value.index_start) >= self._max_size:
-                is_rescaling_needed = True
-                low = value.index_start
-                high = index
-
-            if is_rescaling_needed:
-                scale_change = self._get_scale_change(low, high)
-                self._downscale(
-                    scale_change,
-                    self._value_positive,
-                    self._value_negative,
-                )
-                self._mapping = self._new_mapping(self._mapping.scale - scale_change)
-
+                # The following code finds out if it is necessary to change the
+                # buckets to hold the incoming measurement_value, changes them if
+                # necessary. This process does not exist in
+                # _ExplicitBucketHistogram aggregation because the buckets there
+                # are constant in size and amount.
                 index = self._mapping.map_to_index(measurement_value)
 
-            self._scale = self._mapping.scale
+                is_rescaling_needed = False
+                low, high = 0, 0
 
-            if index < value.index_start:
-                span = value.index_end - index
+                if len(value) == 0:
+                    value.index_start = index
+                    value.index_end = index
+                    value.index_base = index
 
-                if span >= len(value.counts):
-                    value.grow(span + 1, self._max_size)
+                elif index < value.index_start and (value.index_end - index) >= self._max_size:
+                    is_rescaling_needed = True
+                    low = index
+                    high = value.index_end
 
-                value.index_start = index
+                elif index > value.index_end and (index - value.index_start) >= self._max_size:
+                    is_rescaling_needed = True
+                    low = value.index_start
+                    high = index
 
-            elif index > value.index_end:
-                span = index - value.index_start
+                if is_rescaling_needed:
+                    scale_change = self._get_scale_change(low, high)
+                    self._downscale(
+                        scale_change,
+                        self._value_positive,
+                        self._value_negative,
+                    )
+                    self._mapping = self._new_mapping(self._mapping.scale - scale_change)
 
-                if span >= len(value.counts):
-                    value.grow(span + 1, self._max_size)
+                    index = self._mapping.map_to_index(measurement_value)
 
-                value.index_end = index
+                self._scale = self._mapping.scale
 
-            bucket_index = index - value.index_base
+                if index < value.index_start:
+                    span = value.index_end - index
 
-            if bucket_index < 0:
-                bucket_index += len(value.counts)
+                    if span >= len(value.counts):
+                        value.grow(span + 1, self._max_size)
 
-            # Now the buckets have been changed if needed and bucket_index will
-            # be used to increment the counter of the bucket that needs to be
-            # incremented.
+                    value.index_start = index
 
-            # This is analogous to
-            # self._value[bisect_left(self._boundaries, measurement_value)] += 1
-            # in _ExplicitBucketHistogramAggregation.aggregate
-            value.increment_bucket(bucket_index)
+                elif index > value.index_end:
+                    span = index - value.index_start
+
+                    if span >= len(value.counts):
+                        value.grow(span + 1, self._max_size)
+
+                    value.index_end = index
+
+                bucket_index = index - value.index_base
+
+                if bucket_index < 0:
+                    bucket_index += len(value.counts)
+
+                # Now the buckets have been changed if needed and bucket_index will
+                # be used to increment the counter of the bucket that needs to be
+                # incremented.
+
+                # This is analogous to
+                # self._value[bisect_left(self._boundaries, measurement_value)] += 1
+                # in _ExplicitBucketHistogramAggregation.aggregate
+                value.increment_bucket(bucket_index)
 
         self._sample_exemplar(measurement, should_sample_exemplar)
 
