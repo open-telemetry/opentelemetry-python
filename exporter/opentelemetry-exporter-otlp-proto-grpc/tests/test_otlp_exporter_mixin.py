@@ -689,7 +689,11 @@ class TestOTLPExporterMixin(TestCase):
         for timeout in (0, math.inf):
             with self.subTest(timeout=timeout):
                 service.export_result = StatusCode.RESOURCE_EXHAUSTED
-                exporter = OTLPSpanExporterForTesting(insecure=True, timeout=timeout)
+                exporter = OTLPSpanExporterForTesting(
+                    endpoint=self.endpoint,
+                    insecure=True,
+                    timeout=timeout,
+                )
                 self.addCleanup(exporter.shutdown)
                 with (
                     patch.object(exporter._shutdown_in_progress, "wait", side_effect=recover_during_backoff),
