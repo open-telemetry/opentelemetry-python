@@ -541,7 +541,42 @@ class _CustomCollector:
         return info
 
 
-class _AutoPrometheusMetricReader(PrometheusMetricReader):
+class _HttpServerPrometheusMetricReader(PrometheusMetricReader):
+    """PrometheusMetricReader that serves its registry over HTTP.
+
+    The HTTP server is stopped and its thread joined on shutdown.
+    """
+
+    def __init__(
+        self,
+        *,
+        port: int,
+        addr: str,
+        disable_target_info: bool = False,
+        scope_info_enabled: bool = True,
+        resource_attribute_filter: Callable[[str], bool] | None = None,
+        cardinality_limits: CardinalityLimits | None = None,
+    ) -> None:
+        super().__init__(
+            disable_target_info=disable_target_info,
+            scope_info_enabled=scope_info_enabled,
+            resource_attribute_filter=resource_attribute_filter,
+            cardinality_limits=cardinality_limits,
+        )
+        try:
+            self._server, self._server_thread = start_http_server(port=port, addr=addr)
+        except Exception:
+            self._registry.unregister(self._collector)
+            raise
+
+    def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
+        super().shutdown(timeout_millis=timeout_millis, **kwargs)
+        self._server.shutdown()
+        self._server.server_close()
+        self._server_thread.join()
+
+
+class _AutoPrometheusMetricReader(_HttpServerPrometheusMetricReader):
     """Thin wrapper around PrometheusMetricReader used for the opentelemetry_metrics_exporter entry point.
 
     This allows users to use the prometheus exporter with opentelemetry-instrument. It handles
@@ -549,11 +584,9 @@ class _AutoPrometheusMetricReader(PrometheusMetricReader):
     """
 
     def __init__(self) -> None:
-        super().__init__()
-
         # Default values are specified in
         # https://github.com/open-telemetry/opentelemetry-specification/blob/v1.24.0/specification/configuration/sdk-environment-variables.md#prometheus-exporter
-        start_http_server(
+        super().__init__(
             port=_port_from_env(),
             addr=environ.get(OTEL_EXPORTER_PROMETHEUS_HOST, "localhost"),
         )

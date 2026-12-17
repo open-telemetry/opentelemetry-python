@@ -558,14 +558,13 @@ def _create_prometheus_metric_reader(
     """Create a PrometheusMetricReader from config.
 
     Dynamically imports the prometheus exporter package to avoid a hard
-    dependency. Maps config fields to constructor parameters and starts
-    the HTTP server.
+    dependency. Maps config fields to constructor parameters. The reader
+    starts the HTTP server and stops it on shutdown.
     """
     try:
         # pylint: disable=import-outside-toplevel,no-name-in-module
         from opentelemetry.exporter.prometheus import (  # noqa: PLC0415  # type: ignore[import-untyped]
-            PrometheusMetricReader,
-            start_http_server,
+            _HttpServerPrometheusMetricReader,
         )
     except ImportError as exc:
         raise MissingDependencyError(
@@ -584,18 +583,14 @@ def _create_prometheus_metric_reader(
         else None
     )
 
-    reader = PrometheusMetricReader(
+    return _HttpServerPrometheusMetricReader(
+        port=config.port if config.port is not None else 9464,
+        addr=config.host if config.host is not None else "localhost",
         disable_target_info=disable_target_info,
         scope_info_enabled=scope_info_enabled,
         resource_attribute_filter=resource_attribute_filter,
         cardinality_limits=cardinality_limits,
     )
-
-    port = config.port if config.port is not None else 9464
-    host = config.host if config.host is not None else "localhost"
-    start_http_server(port=port, addr=host)
-
-    return reader
 
 
 def _create_pull_metric_exporter(

@@ -776,10 +776,8 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
 class TestCreatePullMetricReaders(unittest.TestCase):
     def test_pull_prometheus_creates_reader(self):
         mock_reader_cls = MagicMock()
-        mock_start_server = MagicMock()
         mock_module = MagicMock()
-        mock_module.PrometheusMetricReader = mock_reader_cls
-        mock_module.start_http_server = mock_start_server
+        mock_module._HttpServerPrometheusMetricReader = mock_reader_cls
 
         with patch.dict(
             sys.modules,
@@ -803,20 +801,19 @@ class TestCreatePullMetricReaders(unittest.TestCase):
             provider = create_meter_provider(config)
 
         mock_reader_cls.assert_called_once_with(
+            port=9090,
+            addr="0.0.0.0",
             disable_target_info=True,
             scope_info_enabled=True,
             resource_attribute_filter=None,
             cardinality_limits=None,
         )
-        mock_start_server.assert_called_once_with(port=9090, addr="0.0.0.0")
         self.assertEqual(len(provider._metric_readers), 1)
 
     def test_pull_prometheus_defaults(self):
         mock_reader_cls = MagicMock()
-        mock_start_server = MagicMock()
         mock_module = MagicMock()
-        mock_module.PrometheusMetricReader = mock_reader_cls
-        mock_module.start_http_server = mock_start_server
+        mock_module._HttpServerPrometheusMetricReader = mock_reader_cls
 
         with patch.dict(
             sys.modules,
@@ -834,12 +831,13 @@ class TestCreatePullMetricReaders(unittest.TestCase):
             provider = create_meter_provider(config)
 
         mock_reader_cls.assert_called_once_with(
+            port=9464,
+            addr="localhost",
             disable_target_info=False,
             scope_info_enabled=True,
             resource_attribute_filter=None,
             cardinality_limits=None,
         )
-        mock_start_server.assert_called_once_with(port=9464, addr="localhost")
         self.assertEqual(len(provider._metric_readers), 1)
 
     @staticmethod
@@ -860,8 +858,8 @@ class TestCreatePullMetricReaders(unittest.TestCase):
                     ]
                 )
             )
-        mock_module.PrometheusMetricReader.assert_called_once()
-        return mock_module.PrometheusMetricReader.call_args.kwargs
+        mock_module._HttpServerPrometheusMetricReader.assert_called_once()
+        return mock_module._HttpServerPrometheusMetricReader.call_args.kwargs
 
     def test_pull_prometheus_scope_info_enabled(self):
         for configured, expected in ((None, True), (True, True), (False, False)):
@@ -1035,7 +1033,7 @@ class TestCreatePullMetricReaders(unittest.TestCase):
             )
             create_meter_provider(config)
 
-        limits = mock_module.PrometheusMetricReader.call_args.kwargs["cardinality_limits"]
+        limits = mock_module._HttpServerPrometheusMetricReader.call_args.kwargs["cardinality_limits"]
         self.assertEqual(limits[Counter], 7)
         self.assertEqual(limits[Histogram], 5)
 
@@ -1057,7 +1055,7 @@ class TestCreatePullMetricReaders(unittest.TestCase):
             )
             create_meter_provider(config)
 
-        self.assertIsNone(mock_module.PrometheusMetricReader.call_args.kwargs["cardinality_limits"])
+        self.assertIsNone(mock_module._HttpServerPrometheusMetricReader.call_args.kwargs["cardinality_limits"])
 
 
 class TestCreateMetricReadersGeneral(unittest.TestCase):
