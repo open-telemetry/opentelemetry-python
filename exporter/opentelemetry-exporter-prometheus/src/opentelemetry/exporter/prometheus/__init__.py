@@ -219,22 +219,26 @@ class _PendingMetricFamily:
         self.name = name
         self.description = description
         self.unit = unit
-        self.keys: set[str] = set()
-        self.rows: list[dict[str, str]] = []
+        self.keys: dict[str, int] = {}
+        self.rows: list[tuple[str, ...]] = []
         self.values: list[float | dict[str, Any]] = []
 
     def add_points(
         self,
-        keys: set[str],
         rows: Sequence[dict[str, str]],
         values: Sequence[float | dict[str, Any]],
     ) -> None:
-        self.keys.update(keys)
-        self.rows.extend(rows)
-        self.values.extend(values)
+        for row in rows:
+            for key in row:
+                if key not in self.keys:
+                    self.keys[key] = len(self.keys)
+        for row, value in zip(rows, values):
+            self.rows.append(tuple(row.get(k, "") for k in self.keys))
+            self.values.append(value)
 
     def build(self) -> PrometheusMetric:
         label_keys = sorted(self.keys)
+        key_indices = [self.keys[k] for k in label_keys]
         family = self.factory(
             name=self.name,
             documentation=self.description,
@@ -246,16 +250,18 @@ class _PendingMetricFamily:
         if isinstance(family, HistogramMetricFamily):
             for row, value in zip(self.rows, self.values):
                 if isinstance(value, dict):
+                    row_len = len(row)
                     family.add_metric(
-                        labels=[row.get(k, "") for k in label_keys],
+                        labels=[row[i] if i < row_len else "" for i in key_indices],
                         buckets=_convert_buckets(value["bucket_counts"], value["explicit_bounds"]),
                         sum_value=value["sum"],
                     )
         else:
             for row, value in zip(self.rows, self.values):
                 if not isinstance(value, dict):
+                    row_len = len(row)
                     family.add_metric(
-                        labels=[row.get(k, "") for k in label_keys],
+                        labels=[row[i] if i < row_len else "" for i in key_indices],
                         value=value,
                     )
         return family
@@ -509,8 +515,8 @@ class _CustomCollector:
         if pending is None:
             return
 
-        keys, rows, values = self._collect_data_points(metric.data, scope_attrs, resource_attrs)
-        pending.add_points(keys, rows, values)
+        rows, values = self._collect_data_points(metric.data, scope_attrs, resource_attrs)
+        pending.add_points(rows, values)
 
     def _build_scope_attrs(self, scope: InstrumentationScope) -> dict[str, AnyValue]:
         if not self._scope_info_enabled:
@@ -539,8 +545,7 @@ class _CustomCollector:
         metric_data: DataT,
         scope_attrs: dict[str, AnyValue],
         resource_attrs: dict[str, AnyValue],
-    ) -> tuple[set[str], list[dict[str, str]], list[float | dict[str, Any]]]:
-        keys: set[str] = set()
+    ) -> tuple[list[dict[str, str]], list[float | dict[str, Any]]]:
         rows: list[dict[str, str]] = []
         values: list[float | dict[str, Any]] = []
 
@@ -552,7 +557,6 @@ class _CustomCollector:
                 point.attributes.items(),
             ):
                 label = sanitize_attribute(key)
-                keys.add(label)
                 labels[label] = self._check_value(value)
             rows.append(labels)
 
@@ -567,7 +571,7 @@ class _CustomCollector:
             else:
                 values.append(point.value)
 
-        return keys, rows, values
+        return rows, values
 
     # pylint: disable=no-self-use
     def _check_value(self, value: float | str | Sequence) -> str:
