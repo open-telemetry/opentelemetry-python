@@ -12,6 +12,10 @@ from opentelemetry.sdk.metrics.export import (
     NumberDataPoint,
     Sum,
 )
+from opentelemetry.sdk.metrics.view import (
+    ExponentialBucketHistogramAggregation,
+    View,
+)
 from opentelemetry.trace import SpanContext, TraceFlags
 
 
@@ -297,6 +301,74 @@ class TestExemplars(TestCase):
                         aggregation_temporality=AggregationTemporality.CUMULATIVE,
                         is_monotonic=True,
                     ),
+                )
+            ],
+        )
+
+    def _record_zero_exponential_histogram(self, *, use_sampled_span: bool):
+        reader = InMemoryMetricReader()
+        meter_provider = MeterProvider(
+            metric_readers=[reader],
+            views=[
+                View(
+                    instrument_name="testhistogram",
+                    aggregation=ExponentialBucketHistogramAggregation(),
+                )
+            ],
+            shutdown_on_exit=False,
+        )
+        meter = meter_provider.get_meter("testmeter")
+        histogram = meter.create_histogram("testhistogram")
+        if use_sampled_span:
+            span_context = SpanContext(
+                trace_id=self.TRACE_ID,
+                span_id=self.SPAN_ID,
+                is_remote=False,
+                trace_flags=TraceFlags(TraceFlags.SAMPLED),
+                trace_state={},
+            )
+            span = trace_api.NonRecordingSpan(span_context)
+            with trace_api.use_span(span):
+                histogram.record(0, {"label": "value1"})
+        else:
+            histogram.record(0, {"label": "value1"})
+        data = reader.get_metrics_data()
+        meter_provider.shutdown()
+        metrics = data.resource_metrics[0].scope_metrics[0].metrics
+        self.assertEqual(len(metrics), 1)
+        data_point = metrics[0].data.data_points[0]
+        self.assertEqual(data_point.count, 1)
+        self.assertEqual(data_point.zero_count, 1)
+        return data_point.exemplars
+
+    @mock.patch.dict(os.environ, {"OTEL_METRICS_EXEMPLAR_FILTER": "always_on"})
+    def test_exponential_histogram_zero_always_on_exemplar(self):
+        exemplars = self._record_zero_exponential_histogram(use_sampled_span=False)
+        self.assertEqual(
+            exemplars,
+            [
+                Exemplar(
+                    filtered_attributes={},
+                    value=0,
+                    time_unix_nano=mock.ANY,
+                    span_id=None,
+                    trace_id=None,
+                )
+            ],
+        )
+
+    @mock.patch.dict(os.environ, {"OTEL_METRICS_EXEMPLAR_FILTER": "trace_based"})
+    def test_exponential_histogram_zero_trace_based_exemplar(self):
+        exemplars = self._record_zero_exponential_histogram(use_sampled_span=True)
+        self.assertEqual(
+            exemplars,
+            [
+                Exemplar(
+                    filtered_attributes={},
+                    value=0,
+                    time_unix_nano=mock.ANY,
+                    span_id=self.SPAN_ID,
+                    trace_id=self.TRACE_ID,
                 )
             ],
         )
