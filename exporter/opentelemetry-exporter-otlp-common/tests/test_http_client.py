@@ -107,7 +107,7 @@ class _TestHTTPTransport(BaseHTTPTransport):
         self.closed = True
 
 
-class TestOTLPHTTPClient(unittest.TestCase):
+class OTLPHTTPClientTestCase(unittest.TestCase):
     @staticmethod
     def _client(
         transport,
@@ -126,6 +126,8 @@ class TestOTLPHTTPClient(unittest.TestCase):
             jitter=jitter,
         )
 
+
+class TestOTLPHTTPClient(OTLPHTTPClientTestCase):
     def test_export_success_status_codes(self):
         cases = (
             (200, "OK"),
@@ -143,28 +145,6 @@ class TestOTLPHTTPClient(unittest.TestCase):
                 self.assertEqual(result.status_code, status_code)
                 self.assertEqual(result.reason, reason)
                 self.assertIsNone(result.error)
-
-    def test_export_redirect_status_codes_are_failures(self):
-        cases = (
-            (302, "Found"),
-            (308, "Permanent Redirect"),
-        )
-
-        for status_code, reason in cases:
-            with self.subTest(status_code=status_code):
-                transport = _TestHTTPTransport(_TestHTTPResult(status_code=status_code, reason=reason))
-                client = self._client(transport)
-
-                with self.assertLogs("opentelemetry.exporter.otlp.common.http", level="ERROR") as logs:
-                    result = client.export(b"payload")
-
-                self.assertFalse(result.success)
-                self.assertEqual(result.status_code, status_code)
-                self.assertEqual(result.reason, reason)
-                self.assertIsNone(result.error)
-                self.assertEqual(len(transport.requests), 1)
-                self.assertIn(f"Failed to export spans batch code: {status_code}", logs.output[0])
-                self.assertIn(reason, logs.output[0])
 
     @patch(
         "opentelemetry.exporter.otlp.common.http.time.time",
@@ -592,3 +572,27 @@ class TestOTLPHTTPClient(unittest.TestCase):
 
         with self.subTest(value="absent"):
             self.assertIsNone(_extract_retry_after(_TestHTTPResult()))
+
+
+class TestOTLPHTTPClientRedirects(OTLPHTTPClientTestCase):
+    def test_export_redirect_status_codes_are_failures(self):
+        cases = (
+            (302, "Found"),
+            (308, "Permanent Redirect"),
+        )
+
+        for status_code, reason in cases:
+            with self.subTest(status_code=status_code):
+                transport = _TestHTTPTransport(_TestHTTPResult(status_code=status_code, reason=reason))
+                client = self._client(transport)
+
+                with self.assertLogs("opentelemetry.exporter.otlp.common.http", level="ERROR") as logs:
+                    result = client.export(b"payload")
+
+                self.assertFalse(result.success)
+                self.assertEqual(result.status_code, status_code)
+                self.assertEqual(result.reason, reason)
+                self.assertIsNone(result.error)
+                self.assertEqual(len(transport.requests), 1)
+                self.assertIn(f"Failed to export spans batch code: {status_code}", logs.output[0])
+                self.assertIn(reason, logs.output[0])
