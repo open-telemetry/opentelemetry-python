@@ -1628,3 +1628,23 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
         self.assertEqual(text.count("# TYPE queued_requests_total counter"), 1)
         self.assertIn('queued_requests_total{host="",method="GET"} 1.0', text)
         self.assertIn('queued_requests_total{host="api",method="POST"} 2.0', text)
+
+    def test_counters_with_and_without_total_suffix_grouped_once(self):
+        registry = CollectorRegistry()
+        reader = PrometheusMetricReader(disable_target_info=True, registry=registry)
+        provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+        try:
+            meter_1 = provider.get_meter("scope1")
+            meter_2 = provider.get_meter("scope2")
+            counter_1 = meter_1.create_counter("requests", description="total requests")
+            counter_2 = meter_2.create_counter("requests_total", description="total requests")
+            counter_1.add(1, {"k1": "v1"})
+            counter_2.add(2, {"k2": "v2"})
+
+            text = generate_latest(registry).decode("utf-8")
+            self.assertEqual(text.count("# HELP requests_total total requests"), 1)
+            self.assertEqual(text.count("# TYPE requests_total counter"), 1)
+            self.assertIn('k1="v1",k2=""', text)
+            self.assertIn('k1="",k2="v2"', text)
+        finally:
+            reader.shutdown()

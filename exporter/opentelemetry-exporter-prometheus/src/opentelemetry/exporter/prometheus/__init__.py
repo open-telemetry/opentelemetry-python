@@ -268,17 +268,24 @@ class _PendingMetricFamily:
 
 
 _PendingFamilyEntry = _PendingMetricFamily | InfoMetricFamily
+_MetricFamilyKey = tuple[_MetricFamilyFactory, str, str, str]
 
 
 def _get_or_create_pending_family(
-    pending_families: dict[str, _PendingFamilyEntry],
+    pending_families: dict[_MetricFamilyKey, _PendingMetricFamily],
+    reserved_families: dict[str, _PendingFamilyEntry],
     factory: _MetricFamilyFactory,
     metric_name: str,
     description: str,
     unit: str,
 ) -> _PendingMetricFamily | None:
+    metric_key = (factory, metric_name, unit, description)
+    cached = pending_families.get(metric_key)
+    if cached is not None:
+        return cached
+
     prometheus_name, reserved_names = _resolve_metric_names(metric_name, unit, factory)
-    conflict_name = next((name for name in reserved_names if name in pending_families), None)
+    conflict_name = next((name for name in reserved_names if name in reserved_families), None)
     if conflict_name is None:
         pending = _PendingMetricFamily(
             factory=factory,
@@ -286,23 +293,20 @@ def _get_or_create_pending_family(
             description=description,
             unit=unit,
         )
+        pending_families[metric_key] = pending
         for name in reserved_names:
-            pending_families[name] = pending
+            reserved_families[name] = pending
         return pending
 
-    existing = pending_families[conflict_name]
-    if isinstance(existing, InfoMetricFamily):
-        _logger.warning(
-            "Metric type conflict for %s: keeping info, dropping %s",
-            conflict_name,
-            _FACTORY_TO_PROMETHEUS_TYPE[factory],
+    existing = reserved_families[conflict_name]
+    if isinstance(existing, InfoMetricFamily) or existing.factory is not factory:
+        existing_type = (
+            "info" if isinstance(existing, InfoMetricFamily) else _FACTORY_TO_PROMETHEUS_TYPE[existing.factory]
         )
-        return None
-    if existing.factory is not factory:
         _logger.warning(
             "Metric type conflict for %s: keeping %s, dropping %s",
             conflict_name,
-            _FACTORY_TO_PROMETHEUS_TYPE[existing.factory],
+            existing_type,
             _FACTORY_TO_PROMETHEUS_TYPE[factory],
         )
         return None
@@ -439,7 +443,8 @@ class _CustomCollector:
         if self._callback is not None:
             self._callback()
 
-        pending_families: dict[str, _PendingFamilyEntry] = {}
+        pending_families: dict[_MetricFamilyKey, _PendingMetricFamily] = {}
+        reserved_families: dict[str, _PendingFamilyEntry] = {}
 
         if len(self._metrics_datas):
             if not self._disable_target_info:
@@ -453,21 +458,25 @@ class _CustomCollector:
                             _TARGET_INFO_NAME, _TARGET_INFO_DESCRIPTION, attributes
                         )
                 if self._target_info is not None:
-                    pending_families[_TARGET_INFO_NAME] = self._target_info
-                    pending_families[f"{_TARGET_INFO_NAME}_info"] = self._target_info
+                    reserved_families[_TARGET_INFO_NAME] = self._target_info
+                    reserved_families[f"{_TARGET_INFO_NAME}_info"] = self._target_info
                     yield self._target_info
 
         while self._metrics_datas:
-            self._translate_to_prometheus(self._metrics_datas.popleft(), pending_families)
+            self._translate_to_prometheus(
+                self._metrics_datas.popleft(),
+                pending_families,
+                reserved_families,
+            )
 
-        for name, pending in pending_families.items():
-            if isinstance(pending, _PendingMetricFamily) and name == pending.name:
-                yield pending.build()
+        for pending in pending_families.values():
+            yield pending.build()
 
     def _translate_to_prometheus(
         self,
         metrics_data: MetricsData,
-        pending_families: dict[str, _PendingFamilyEntry],
+        pending_families: dict[_MetricFamilyKey, _PendingMetricFamily],
+        reserved_families: dict[str, _PendingFamilyEntry],
     ) -> None:
         for rm in metrics_data.resource_metrics:
             resource_attrs = self._build_resource_attrs(rm.resource)
@@ -479,6 +488,7 @@ class _CustomCollector:
                         scope_attrs=scope_attrs,
                         resource_attrs=resource_attrs,
                         pending_families=pending_families,
+                        reserved_families=reserved_families,
                     )
 
     def _translate_metric(
@@ -486,7 +496,8 @@ class _CustomCollector:
         metric: Metric,
         scope_attrs: dict[str, AnyValue],
         resource_attrs: dict[str, AnyValue],
-        pending_families: dict[str, _PendingFamilyEntry],
+        pending_families: dict[_MetricFamilyKey, _PendingMetricFamily],
+        reserved_families: dict[str, _PendingFamilyEntry],
     ) -> None:
         convert_sum_to_gauge = _should_convert_sum_to_gauge(metric)
 
@@ -507,6 +518,7 @@ class _CustomCollector:
 
         pending = _get_or_create_pending_family(
             pending_families=pending_families,
+            reserved_families=reserved_families,
             factory=factory,
             metric_name=metric_name,
             description=description,
