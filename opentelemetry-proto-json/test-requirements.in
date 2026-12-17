@@ -1,6 +1,7 @@
 colorama>=0.4.6
 iniconfig>=2.0.0
 packaging>=24.0
+pygments>=2.20.0
 pytest>=9.0.3
 pluggy>=1.6.0
 -e opentelemetry-proto-json

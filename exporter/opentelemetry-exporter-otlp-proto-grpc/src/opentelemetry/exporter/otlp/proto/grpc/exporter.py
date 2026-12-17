@@ -148,6 +148,9 @@ ExportStubT = TypeVar("ExportStubT", TraceServiceStub, MetricsServiceStub, LogsS
 
 _ENVIRON_TO_COMPRESSION = {
     None: None,
+    # An empty value is treated as unset, as the spec asks for every env var.
+    "": None,
+    "none": Compression.NoCompression,
     "gzip": Compression.Gzip,
 }
 
@@ -175,16 +178,16 @@ def get_resource_data(
     return _get_resource_data(sdk_resource_scope_data, resource_class, name)
 
 
-def _read_file(file_path: str) -> bytes | None:
+def _read_file(file_path: str) -> bytes:
     try:
         with open(file_path, "rb") as file:
             return file.read()
     except FileNotFoundError as e:
-        logger.exception(
+        logger.error(
             "Failed to read file: %s. Please check if the file exists and is accessible.",
             e.filename,
         )
-        return None
+        raise
 
 
 def _load_credentials(
@@ -260,7 +263,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         insecure: Connection type
         credentials: ChannelCredentials object for server authentication
         headers: Headers to send when exporting
-        timeout: Backend request timeout in seconds; ``math.inf`` disables the deadline
+        timeout: Backend request timeout in seconds. Zero or ``math.inf`` disables the deadline.
         compression: gRPC compression method to use
         channel_options: gRPC channel options
     """
@@ -289,7 +292,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
 
         parsed_url = urlparse(self._endpoint)
 
-        if parsed_url.scheme == "https":
+        if parsed_url.scheme in ("https", "grpcs", "tls"):
             insecure = False
         insecure_exporter = environ.get(OTEL_EXPORTER_OTLP_INSECURE)
         if insecure is None:
@@ -331,7 +334,9 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         else:
             self._channel_options = tuple(_OTLP_GRPC_CHANNEL_OPTIONS)
 
-        self._timeout = timeout or _timeout_from_env(OTEL_EXPORTER_OTLP_TIMEOUT, default=10)
+        if timeout is None:
+            timeout = _timeout_from_env(OTEL_EXPORTER_OTLP_TIMEOUT, default=10)
+        self._timeout = math.inf if timeout == 0 else timeout
         self._collector_kwargs = None
 
         self._compression = (

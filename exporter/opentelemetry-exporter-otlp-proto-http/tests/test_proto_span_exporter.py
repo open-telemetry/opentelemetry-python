@@ -4,6 +4,7 @@
 # pylint: disable=protected-access,too-many-public-methods
 
 import gzip
+import math
 import os
 import threading
 import time
@@ -364,6 +365,18 @@ class TestOTLPSpanExporter(unittest.TestCase):
                 headers = Mocket.last_request().headers
                 self.assertEqual(headers["x-api-key"], "secret")
 
+    def test_zero_timeout_precedence(self):
+        for timeout, env, expected in (
+            (0, {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "5"}, math.inf),
+            (None, {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "0", OTEL_EXPORTER_OTLP_TIMEOUT: "5"}, math.inf),
+            (None, {OTEL_EXPORTER_OTLP_TIMEOUT: "0"}, math.inf),
+            (5, {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "0"}, 5),
+        ):
+            with self.subTest(timeout=timeout, env=env), patch.dict(os.environ, env, clear=True):
+                exporter = OTLPSpanExporter(timeout=timeout)
+                self.addCleanup(exporter.shutdown)
+                self.assertEqual(exporter._client._timeout, expected)
+
     def test_configuration_precedence(self):
         common_env = {
             OTEL_EXPORTER_OTLP_ENDPOINT: "http://common.example:4318",
@@ -683,6 +696,7 @@ class TestOTLPSpanExporter(unittest.TestCase):
         metrics = sorted(scope_metrics.metrics, key=lambda m: m.name)
         self.assertEqual(len(metrics), 3)
         self.assertEqual(metrics[0].name, "otel.sdk.exporter.operation.duration")
+        self.assertEqual(metrics[0].data.data_points[0].explicit_bounds, ())
         self.assert_standard_metric_attrs(metrics[0].data.data_points[0].attributes)
         self.assertEqual(
             metrics[0].data.data_points[0].attributes["http.response.status_code"],
@@ -716,6 +730,7 @@ class TestOTLPSpanExporter(unittest.TestCase):
         scope_metrics = metrics_data.resource_metrics[0].scope_metrics[0]
         metrics = sorted(scope_metrics.metrics, key=lambda m: m.name)
         self.assertEqual(metrics[0].name, "otel.sdk.exporter.operation.duration")
+        self.assertEqual(metrics[0].data.data_points[0].explicit_bounds, ())
         self.assertIn("error.type", metrics[0].data.data_points[0].attributes)
         self.assertNotIn(
             "http.response.status_code",
