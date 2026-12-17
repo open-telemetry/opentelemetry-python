@@ -15,15 +15,19 @@ _T = TypeVar("_T")
 _S = TypeVar("_S", bound=str)
 
 
-def _resolve_env_var(names: tuple[str, ...], parse_value: Callable[[str, str], _T]) -> _T | None:
-    """Return the first value among ``names`` that is set, non-blank and parses, else ``None``."""
+def _resolve_env_var(names: tuple[str, ...], parse_value: Callable[[str, str], _T], *, strip: bool = True) -> _T | None:
+    """Return the first value among ``names`` that is set, non-blank and parses, else ``None``.
+
+    ``strip`` controls whether surrounding whitespace is removed before parsing.
+    """
     if not names:
         raise ValueError("At least one environment variable name is required.")
 
     for name in names:
-        value = environ.get(name, "").strip()
-        if not value:
+        raw_value = environ.get(name, "")
+        if not raw_value.strip():
             continue
+        value = raw_value.strip() if strip else raw_value
         try:
             return parse_value(name, value)
         except ValueError:
@@ -175,10 +179,10 @@ def parse_string_env_var(*names: str, default: str | None = None) -> str | None:
 
 
 def parse_string_env_var(*names: str, default: str | None = None) -> str | None:
-    """Return the first set, stripped string among ``names``, else ``default``."""
+    """Return the first non-blank string among ``names``, unstripped, else ``default``."""
 
     def parse_string(_name: str, value: str) -> str:
         return value
 
-    result = _resolve_env_var(names, parse_string)
+    result = _resolve_env_var(names, parse_string, strip=False)
     return default if result is None else result

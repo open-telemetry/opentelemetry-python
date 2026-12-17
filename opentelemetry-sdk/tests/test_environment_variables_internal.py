@@ -222,7 +222,16 @@ class TestParseEnumEnvVar(TestCase):
 
 class TestParseStringEnvVar(TestCase):
     @patch.dict("os.environ", {"SIGNAL": "  /path/to/ca.pem  ", "GENERIC": "/other.pem"}, clear=True)
-    def test_returns_stripped_value_in_priority_order(self):
-        self.assertEqual(parse_string_env_var("SIGNAL", "GENERIC"), "/path/to/ca.pem")
+    def test_returns_unstripped_value_in_priority_order(self):
+        self.assertEqual(parse_string_env_var("SIGNAL", "GENERIC"), "  /path/to/ca.pem  ")
         self.assertEqual(parse_string_env_var("MISSING", "GENERIC"), "/other.pem")
         self.assertIsNone(parse_string_env_var("MISSING"))
+
+    def test_whitespace_only_value_is_treated_as_unset(self):
+        for blank in (" ", "\t\n"):
+            with self.subTest(blank=blank):
+                with patch.dict("os.environ", {"SIGNAL": blank, "GENERIC": " /other.pem "}, clear=True):
+                    with self.assertNoLogs(_LOGGER_NAME, level="WARNING"):
+                        self.assertEqual(parse_string_env_var("SIGNAL", "GENERIC"), " /other.pem ")
+                        self.assertEqual(parse_string_env_var("SIGNAL", default="fallback"), "fallback")
+                        self.assertIsNone(parse_string_env_var("SIGNAL"))
