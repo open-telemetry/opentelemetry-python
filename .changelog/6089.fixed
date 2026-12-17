@@ -1,0 +1,1 @@
+﻿`opentelemetry-sdk`: sync `MeterProvider._metric_readers` in add/remove
