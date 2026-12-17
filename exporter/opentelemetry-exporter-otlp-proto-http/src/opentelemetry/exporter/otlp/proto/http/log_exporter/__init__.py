@@ -53,6 +53,7 @@ from opentelemetry.semconv.attributes.http_attributes import (
 
 if TYPE_CHECKING:
     import requests
+    from typing_extensions import Never
 
     from opentelemetry.exporter.http.transport._base import BaseHTTPTransport
 
@@ -126,7 +127,7 @@ class OTLPLogExporter(LogRecordExporter):
             client_key_file: Path to the client key file for mTLS.
             client_certificate_file: Path to the client certificate file for mTLS.
             headers: Headers to send with each export request.
-            timeout: Timeout in seconds for each export request.
+            timeout: Timeout in seconds for each export request. Zero disables the deadline.
             compression: Compression to use; one of none, gzip, deflate.
             session: Requests session to use at export.
             max_request_size: Maximum size in bytes of a serialized request,
@@ -215,7 +216,7 @@ class OTLPLogExporter(LogRecordExporter):
         """Nothing is buffered in this exporter, so this method does nothing."""
         return True
 
-    def shutdown(self):
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         if self._shutdown:
             _logger.warning("Exporter already shutdown, ignoring call")
             return

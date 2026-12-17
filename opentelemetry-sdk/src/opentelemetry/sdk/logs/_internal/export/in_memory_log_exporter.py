@@ -4,6 +4,8 @@
 import collections.abc
 import threading
 
+from typing_extensions import Never
+
 from opentelemetry.sdk.logs import ReadableLogRecord
 from opentelemetry.sdk.logs._internal.export import (
     LogRecordExporter,
@@ -39,7 +41,7 @@ class InMemoryLogRecordExporter(LogRecordExporter):
             self._logs.extend(batch)
         return LogRecordExportResult.SUCCESS
 
-    def shutdown(self) -> None:
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         self._stopped = True
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:

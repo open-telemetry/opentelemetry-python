@@ -11,6 +11,8 @@ from collections.abc import Callable, Sequence
 from os import environ, linesep
 from typing import IO
 
+from typing_extensions import Never
+
 from opentelemetry.context import (
     _ON_EMIT_RECURSION_COUNT_KEY,
     _SUPPRESS_INSTRUMENTATION_KEY,
@@ -101,10 +103,14 @@ class LogRecordExporter(abc.ABC):
         """
 
     @abc.abstractmethod
-    def shutdown(self):
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         """Shuts down the exporter.
 
         Called when the SDK is shut down.
+
+        Args:
+            timeout_millis: The maximum amount of time to wait for the shutdown
+                to complete, in milliseconds.
         """
 
     @abc.abstractmethod
@@ -145,7 +151,7 @@ class ConsoleLogRecordExporter(LogRecordExporter):
         self.out.flush()
         return LogRecordExportResult.SUCCESS
 
-    def shutdown(self):
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         pass
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
@@ -221,9 +227,9 @@ class SimpleLogRecordProcessor(LogRecordProcessor):
         finally:
             detach(token)
 
-    def shutdown(self):
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         self._shutdown = True
-        self._exporter.shutdown()
+        self._exporter.shutdown(timeout_millis=timeout_millis)
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:  # pylint: disable=no-self-use
         return True
@@ -241,17 +247,19 @@ class BatchLogRecordProcessor(LogRecordProcessor):
     - :envvar:`OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`
     - :envvar:`OTEL_BLRP_EXPORT_TIMEOUT`
 
+    An ``export_timeout_millis`` value of zero means no time limit.
+
     All the logic for emitting logs, shutting down etc. resides in the BatchProcessor class.
     """
 
     def __init__(
         self,
         exporter: LogRecordExporter,
+        *,
         schedule_delay_millis: float | None = None,
         max_export_batch_size: int | None = None,
         export_timeout_millis: float | None = None,
         max_queue_size: int | None = None,
-        *,
         meter_provider: MeterProvider | None = None,
     ):
         if max_queue_size is None:
@@ -307,8 +315,8 @@ class BatchLogRecordProcessor(LogRecordProcessor):
         )
         return self._batch_processor.emit(readable_log_record)
 
-    def shutdown(self):
-        return self._batch_processor.shutdown()
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
+        return self._batch_processor.shutdown(timeout_millis=timeout_millis)
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         return self._batch_processor.force_flush(timeout_millis)
@@ -385,5 +393,5 @@ class BatchLogRecordProcessor(LogRecordProcessor):
         if max_export_batch_size > max_queue_size:
             raise ValueError("max_export_batch_size must be less than or equal to max_queue_size.")
 
-        if export_timeout_millis is not None and export_timeout_millis <= 0:
-            raise ValueError("export_timeout_millis must be positive.")
+        if export_timeout_millis is not None and export_timeout_millis < 0:
+            raise ValueError("export_timeout_millis must be non-negative.")

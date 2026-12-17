@@ -3,6 +3,7 @@
 
 # pylint: disable=protected-access,too-many-lines
 import logging
+import math
 import os
 import threading
 import time
@@ -61,7 +62,7 @@ class TestSimpleLogRecordProcessor(unittest.TestCase):
         logger_provider = LoggerProvider()
 
         class Exporter(LogRecordExporter):
-            def shutdown(self):
+            def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
                 pass
 
             def force_flush(self, timeout_millis: int = 10_000) -> bool:
@@ -88,7 +89,7 @@ class TestSimpleLogRecordProcessor(unittest.TestCase):
         logger_provider = LoggerProvider()
 
         class Exporter(LogRecordExporter):
-            def shutdown(self):
+            def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
                 pass
 
             def force_flush(self, timeout_millis: int = 10_000) -> bool:
@@ -218,6 +219,16 @@ class TestSimpleLogRecordProcessor(unittest.TestCase):
         finished_logs = exporter.get_finished_logs()
         self.assertEqual(len(finished_logs), 0)
 
+    def test_shutdown_forwards_timeout_to_exporter(self):  # pylint: disable=no-self-use
+        exporter = Mock(spec=LogRecordExporter)
+        SimpleLogRecordProcessor(exporter).shutdown(timeout_millis=1234)
+        exporter.shutdown.assert_called_once_with(timeout_millis=1234)
+
+    def test_shutdown_default_timeout(self):  # pylint: disable=no-self-use
+        exporter = Mock(spec=LogRecordExporter)
+        SimpleLogRecordProcessor(exporter).shutdown()
+        exporter.shutdown.assert_called_once_with(timeout_millis=30_000)
+
     @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
     def test_metrics(self):  # pylint: disable=too-many-locals
         metric_reader = InMemoryMetricReader()
@@ -303,9 +314,14 @@ class TestSimpleLogRecordProcessor(unittest.TestCase):
 # before the end of the test, otherwise the worker thread will continue
 # to run after the end of the test.
 class TestBatchLogRecordProcessor(unittest.TestCase):
+    def test_zero_export_timeout_millis(self):
+        for argument, env, expected in ((0, "5000", math.inf), (None, "0", math.inf), (5000, "0", 5000)):
+            with self.subTest(argument=argument, env=env), mock.patch.dict(os.environ, {OTEL_BLRP_EXPORT_TIMEOUT: env}):
+                processor = BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=argument)
+                self.addCleanup(processor.shutdown)
+                self.assertEqual(processor._batch_processor._export_timeout_millis, expected)
+
     def test_invalid_export_timeout_millis(self):
-        with self.assertRaises(ValueError):
-            BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=0)
         with self.assertRaises(ValueError):
             BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=-500)
 
@@ -490,6 +506,19 @@ class TestBatchLogRecordProcessor(unittest.TestCase):
             max_export_batch_size=101,
         )
         BatchLogRecordProcessor(exporter, schedule_delay_millis=0).shutdown()
+
+    def test_shutdown_forwards_timeout_to_exporter(self):
+        exporter = mock.create_autospec(LogRecordExporter, instance=True)
+        processor = BatchLogRecordProcessor(exporter)
+        with patch.object(
+            processor._batch_processor, "shutdown", wraps=processor._batch_processor.shutdown
+        ) as shutdown:
+            processor.shutdown(timeout_millis=5000)
+        shutdown.assert_called_once_with(timeout_millis=5000)
+        exporter.shutdown.assert_called_once()
+        timeout_millis = exporter.shutdown.call_args.kwargs["timeout_millis"]
+        self.assertGreater(timeout_millis, 0)
+        self.assertLessEqual(timeout_millis, 5000)
 
     @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
     def test_metrics_already_shutdown(self):

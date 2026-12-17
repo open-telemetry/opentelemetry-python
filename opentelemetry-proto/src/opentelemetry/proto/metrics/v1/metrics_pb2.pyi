@@ -446,7 +446,7 @@ class Metric(google.protobuf.message.Message):
     """A description of the metric, which can be used in documentation."""
     unit: builtins.str
     """The unit in which the metric value is reported. Follows the format
-    described by https://unitsofmeasure.org/ucum.html.
+    described by https://ucum.org/ucum and https://units-of-measurement.org/
     """
     @property
     def gauge(self) -> global___Gauge: ...
@@ -468,6 +468,8 @@ class Metric(google.protobuf.message.Message):
         Attribute keys MUST be unique (it is not allowed to have more than one
         attribute with the same key).
         The behavior of software that receives duplicated keys can be unpredictable.
+
+        [Since v1.2.0]
         """
     def __init__(
         self,

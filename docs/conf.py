@@ -13,28 +13,19 @@
 # add these directories to sys.path here. If the directory is relative to the
 # documentation root, use os.path.abspath to make it absolute, like shown here.
 
-import os
-import sys
-from os import listdir
-from os.path import isdir, join
-
-# configure django to avoid the following exception:
-# django.core.exceptions.ImproperlyConfigured: Requested settings, but settings
-# are not configured. You must either define the environment variable
-# DJANGO_SETTINGS_MODULE or call settings.configure() before accessing settings.
-from django.conf import settings
-
-settings.configure()
-
 # Docs-only: resolves the "AnyValue" forward reference wherever
 # get_type_hints() evaluates it. AnyValue is a recursive alias, so
 # modules that import it only under TYPE_CHECKING hit a NameError.
 # TODO: https://github.com/open-telemetry/opentelemetry-python/issues/5304
 # this can be removed by importing AnyValue at runtime in the
 # modules that annotate with it
-import builtins  # noqa: E402
+import builtins
+import os
+import sys
+from os import listdir
+from os.path import isdir, join
 
-from opentelemetry.util.types import AnyValue  # noqa: E402
+from opentelemetry.util.types import AnyValue
 
 builtins.AnyValue = AnyValue
 

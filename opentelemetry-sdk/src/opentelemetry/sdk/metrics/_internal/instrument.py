@@ -180,7 +180,7 @@ class _Asynchronous(_Instrument, Asynchronous):
                         api_measurement.value,
                         time_unix_nano=time_ns(),
                         instrument=self,
-                        context=api_measurement.context or get_current(),
+                        context=(api_measurement.context if api_measurement.context is not None else get_current()),
                         attributes=api_measurement.attributes,
                     )
             except Exception:  # pylint: disable=broad-exception-caught
@@ -219,7 +219,7 @@ class Counter(_Synchronous, APICounter):
                 amount,
                 time_unix_nano,
                 self,
-                context or get_current(),
+                context if context is not None else get_current(),
                 attributes,
             )
         )
@@ -254,7 +254,7 @@ class UpDownCounter(_Synchronous, APIUpDownCounter):
                 amount,
                 time_unix_nano,
                 self,
-                context or get_current(),
+                context if context is not None else get_current(),
                 attributes,
             )
         )
@@ -309,7 +309,7 @@ class Histogram(_Synchronous, APIHistogram):
                 amount,
                 time_unix_nano,
                 self,
-                context or get_current(),
+                context if context is not None else get_current(),
                 attributes,
             )
         )
@@ -344,7 +344,7 @@ class Gauge(_Synchronous, APIGauge):
                 amount,
                 time_unix_nano,
                 self,
-                context or get_current(),
+                context if context is not None else get_current(),
                 attributes,
             )
         )

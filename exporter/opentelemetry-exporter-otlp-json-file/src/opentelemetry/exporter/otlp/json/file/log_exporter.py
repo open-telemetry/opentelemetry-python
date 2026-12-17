@@ -1,10 +1,12 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+from __future__ import annotations
+
 import logging
 import os
 from collections.abc import Sequence
-from typing import IO, Any, overload
+from typing import IO, TYPE_CHECKING, Any, overload
 
 from opentelemetry.exporter.otlp.json.common.log_encoder import encode_logs
 from opentelemetry.exporter.otlp.json.file._internal import _FileExporter
@@ -14,6 +16,9 @@ from opentelemetry.sdk.logs.export import (
     LogRecordExporter,
     LogRecordExportResult,
 )
+
+if TYPE_CHECKING:
+    from typing_extensions import Never
 
 _logger = logging.getLogger(__name__)
 _logger.addFilter(DuplicateFilter())
@@ -62,7 +67,7 @@ class FileLogExporter(LogRecordExporter):
     def export(self, batch: Sequence[ReadableLogRecord]) -> LogRecordExportResult:
         return LogRecordExportResult.SUCCESS if self._exporter.export(batch) else LogRecordExportResult.FAILURE
 
-    def shutdown(self) -> None:
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         self._exporter.shutdown()
 
     # pylint: disable-next=no-self-use
