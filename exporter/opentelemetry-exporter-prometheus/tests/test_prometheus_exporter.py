@@ -19,10 +19,10 @@ from opentelemetry.exporter.prometheus import (
     _OTEL_SCOPE_NAME_LABEL,
     _OTEL_SCOPE_SCHEMA_URL_LABEL,
     _OTEL_SCOPE_VERSION_LABEL,
+    HttpServerPrometheusMetricReader,
     PrometheusMetricReader,
     _AutoPrometheusMetricReader,
     _CustomCollector,
-    _HttpServerPrometheusMetricReader,
 )
 from opentelemetry.metrics import NoOpMeterProvider
 from opentelemetry.sdk.metrics import Counter as CounterInstrument
@@ -1169,7 +1169,7 @@ class TestHttpServerPrometheusMetricReader(TestCase):
     @patch("opentelemetry.exporter.prometheus.start_http_server")
     def test_shutdown_stops_http_server(self, mock_start_http_server: Mock) -> None:
         for reader_factory in (
-            lambda: _HttpServerPrometheusMetricReader(port=9464, addr="localhost"),
+            lambda: HttpServerPrometheusMetricReader(port=9464, addr="localhost"),
             _AutoPrometheusMetricReader,
         ):
             with self.subTest(reader_factory=reader_factory):
@@ -1185,6 +1185,16 @@ class TestHttpServerPrometheusMetricReader(TestCase):
                 server.server_close.assert_called_once_with()
                 thread.join.assert_called_once_with()
 
+    @patch("opentelemetry.exporter.prometheus.start_http_server", return_value=(Mock(), Mock()))
+    def test_serves_reader_registry(self, mock_start_http_server: Mock) -> None:
+        registry = CollectorRegistry()
+        reader = HttpServerPrometheusMetricReader(port=9090, addr="0.0.0.0", registry=registry, prefix="app")
+
+        mock_start_http_server.assert_called_once_with(port=9090, addr="0.0.0.0", registry=registry)
+        self.assertIn(reader._collector, registry._collector_to_names)
+        self.assertEqual(reader._collector._prefix, "app")
+        reader.shutdown()
+
     @patch(
         "opentelemetry.exporter.prometheus.start_http_server",
         side_effect=OSError("Address already in use"),
@@ -1192,14 +1202,14 @@ class TestHttpServerPrometheusMetricReader(TestCase):
     def test_failed_http_server_start_unregisters_collector(self, _mock_start_http_server: Mock) -> None:
         collectors = set(REGISTRY._collector_to_names)
         with self.assertRaises(OSError):
-            _HttpServerPrometheusMetricReader(port=9464, addr="localhost")
+            HttpServerPrometheusMetricReader(port=9464, addr="localhost")
         self.assertEqual(set(REGISTRY._collector_to_names), collectors)
 
     def test_meter_provider_shutdown_releases_port(self) -> None:
         port = 0
         for iteration in range(3):
             with self.subTest(iteration=iteration):
-                reader = _HttpServerPrometheusMetricReader(port=port, addr="127.0.0.1", disable_target_info=True)
+                reader = HttpServerPrometheusMetricReader(port=port, addr="127.0.0.1", disable_target_info=True)
                 port = reader._server.server_port
                 provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
                 provider.get_meter("test").create_counter("requests").add(1)

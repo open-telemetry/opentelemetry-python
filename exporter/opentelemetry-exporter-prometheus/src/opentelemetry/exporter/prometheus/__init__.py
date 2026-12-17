@@ -541,30 +541,21 @@ class _CustomCollector:
         return info
 
 
-class _HttpServerPrometheusMetricReader(PrometheusMetricReader):
+class HttpServerPrometheusMetricReader(PrometheusMetricReader):
     """PrometheusMetricReader that serves its registry over HTTP.
 
-    The HTTP server is stopped and its thread joined on shutdown.
+    The HTTP server is started on construction and stopped on shutdown.
+
+    Args:
+        port: The port the HTTP server listens on.
+        addr: The address the HTTP server binds to.
+        **kwargs: Passed through to :class:`PrometheusMetricReader`.
     """
 
-    def __init__(
-        self,
-        *,
-        port: int,
-        addr: str,
-        disable_target_info: bool = False,
-        scope_info_enabled: bool = True,
-        resource_attribute_filter: Callable[[str], bool] | None = None,
-        cardinality_limits: CardinalityLimits | None = None,
-    ) -> None:
-        super().__init__(
-            disable_target_info=disable_target_info,
-            scope_info_enabled=scope_info_enabled,
-            resource_attribute_filter=resource_attribute_filter,
-            cardinality_limits=cardinality_limits,
-        )
+    def __init__(self, *, port: int = 9464, addr: str = "localhost", **kwargs: Any) -> None:
+        super().__init__(**kwargs)
         try:
-            self._server, self._server_thread = start_http_server(port=port, addr=addr)
+            self._server, self._server_thread = start_http_server(port=port, addr=addr, registry=self._registry)
         except Exception:
             self._registry.unregister(self._collector)
             raise
@@ -576,7 +567,7 @@ class _HttpServerPrometheusMetricReader(PrometheusMetricReader):
         self._server_thread.join()
 
 
-class _AutoPrometheusMetricReader(_HttpServerPrometheusMetricReader):
+class _AutoPrometheusMetricReader(HttpServerPrometheusMetricReader):
     """Thin wrapper around PrometheusMetricReader used for the opentelemetry_metrics_exporter entry point.
 
     This allows users to use the prometheus exporter with opentelemetry-instrument. It handles

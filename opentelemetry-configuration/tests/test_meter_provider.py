@@ -777,7 +777,7 @@ class TestCreatePullMetricReaders(unittest.TestCase):
     def test_pull_prometheus_creates_reader(self):
         mock_reader_cls = MagicMock()
         mock_module = MagicMock()
-        mock_module._HttpServerPrometheusMetricReader = mock_reader_cls
+        mock_module.HttpServerPrometheusMetricReader = mock_reader_cls
 
         with patch.dict(
             sys.modules,
@@ -813,7 +813,7 @@ class TestCreatePullMetricReaders(unittest.TestCase):
     def test_pull_prometheus_defaults(self):
         mock_reader_cls = MagicMock()
         mock_module = MagicMock()
-        mock_module._HttpServerPrometheusMetricReader = mock_reader_cls
+        mock_module.HttpServerPrometheusMetricReader = mock_reader_cls
 
         with patch.dict(
             sys.modules,
@@ -840,6 +840,41 @@ class TestCreatePullMetricReaders(unittest.TestCase):
         )
         self.assertEqual(len(provider._metric_readers), 1)
 
+    def test_pull_prometheus_falls_back_without_http_server_reader(self):
+        legacy_module = SimpleNamespace(PrometheusMetricReader=MagicMock())
+        prometheus_client = SimpleNamespace(start_http_server=MagicMock())
+
+        with (
+            patch.dict(
+                sys.modules,
+                {"opentelemetry.exporter.prometheus": legacy_module, "prometheus_client": prometheus_client},
+            ),
+            self.assertLogs("opentelemetry.configuration._meter_provider", level="WARNING") as logs,
+        ):
+            provider = create_meter_provider(
+                MeterProviderConfig(
+                    readers=[
+                        MetricReaderConfig(
+                            pull=PullMetricReaderConfig(
+                                exporter=PullMetricExporterConfig(
+                                    prometheus_development=PrometheusMetricExporterConfig(host="0.0.0.0", port=9090)
+                                )
+                            )
+                        )
+                    ]
+                )
+            )
+
+        self.assertTrue(any("HttpServerPrometheusMetricReader" in message for message in logs.output), logs.output)
+        legacy_module.PrometheusMetricReader.assert_called_once_with(
+            disable_target_info=False,
+            scope_info_enabled=True,
+            resource_attribute_filter=None,
+            cardinality_limits=None,
+        )
+        prometheus_client.start_http_server.assert_called_once_with(port=9090, addr="0.0.0.0")
+        self.assertEqual(provider._metric_readers, [legacy_module.PrometheusMetricReader.return_value])
+
     @staticmethod
     def _create_prometheus_reader_kwargs(exporter_config):
         mock_module = MagicMock()
@@ -858,8 +893,8 @@ class TestCreatePullMetricReaders(unittest.TestCase):
                     ]
                 )
             )
-        mock_module._HttpServerPrometheusMetricReader.assert_called_once()
-        return mock_module._HttpServerPrometheusMetricReader.call_args.kwargs
+        mock_module.HttpServerPrometheusMetricReader.assert_called_once()
+        return mock_module.HttpServerPrometheusMetricReader.call_args.kwargs
 
     def test_pull_prometheus_scope_info_enabled(self):
         for configured, expected in ((None, True), (True, True), (False, False)):
@@ -1033,7 +1068,7 @@ class TestCreatePullMetricReaders(unittest.TestCase):
             )
             create_meter_provider(config)
 
-        limits = mock_module._HttpServerPrometheusMetricReader.call_args.kwargs["cardinality_limits"]
+        limits = mock_module.HttpServerPrometheusMetricReader.call_args.kwargs["cardinality_limits"]
         self.assertEqual(limits[Counter], 7)
         self.assertEqual(limits[Histogram], 5)
 
@@ -1055,7 +1090,7 @@ class TestCreatePullMetricReaders(unittest.TestCase):
             )
             create_meter_provider(config)
 
-        self.assertIsNone(mock_module._HttpServerPrometheusMetricReader.call_args.kwargs["cardinality_limits"])
+        self.assertIsNone(mock_module.HttpServerPrometheusMetricReader.call_args.kwargs["cardinality_limits"])
 
 
 class TestCreateMetricReadersGeneral(unittest.TestCase):
