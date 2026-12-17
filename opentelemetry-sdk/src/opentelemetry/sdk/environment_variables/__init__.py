@@ -115,8 +115,9 @@ OTEL_BLRP_EXPORT_TIMEOUT = "OTEL_BLRP_EXPORT_TIMEOUT"
 """
 .. envvar:: OTEL_BLRP_EXPORT_TIMEOUT
 
-The :envvar:`OTEL_BLRP_EXPORT_TIMEOUT` represents the maximum allowed time to export data from the BatchLogRecordProcessor.
-This environment variable currently does nothing, see https://github.com/open-telemetry/opentelemetry-python/issues/4555.
+The maximum time in milliseconds for the BatchLogRecordProcessor to export a batch.
+A value of 0 means no time limit. The SDK does not currently enforce this timeout
+(see https://github.com/open-telemetry/opentelemetry-python/issues/4555).
 Default: 30000
 """
 
@@ -148,7 +149,9 @@ OTEL_BSP_EXPORT_TIMEOUT = "OTEL_BSP_EXPORT_TIMEOUT"
 """
 .. envvar:: OTEL_BSP_EXPORT_TIMEOUT
 
-The :envvar:`OTEL_BSP_EXPORT_TIMEOUT` represents the maximum allowed time to export data from the BatchSpanProcessor.
+The maximum time in milliseconds for the BatchSpanProcessor to export a batch.
+A value of 0 means no time limit. The SDK does not currently enforce this timeout
+(see https://github.com/open-telemetry/opentelemetry-python/issues/4555).
 Default: 30000
 """
 
@@ -332,6 +335,7 @@ OTEL_EXPORTER_OTLP_TIMEOUT = "OTEL_EXPORTER_OTLP_TIMEOUT"
 .. envvar:: OTEL_EXPORTER_OTLP_TIMEOUT
 
 The :envvar:`OTEL_EXPORTER_OTLP_TIMEOUT` is the maximum time (in seconds) the OTLP exporter will wait for each batch export.
+A value of 0 means no time limit.
 Default: 10
 """
 
@@ -670,6 +674,7 @@ OTEL_EXPORTER_OTLP_TRACES_TIMEOUT = "OTEL_EXPORTER_OTLP_TRACES_TIMEOUT"
 
 The :envvar:`OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` is the maximum time (in seconds) the OTLP exporter will
 wait for each batch export for spans.
+A value of 0 means no time limit.
 Default: 10
 """
 
@@ -679,6 +684,7 @@ OTEL_EXPORTER_OTLP_METRICS_TIMEOUT = "OTEL_EXPORTER_OTLP_METRICS_TIMEOUT"
 
 The :envvar:`OTEL_EXPORTER_OTLP_METRICS_TIMEOUT` is the maximum time (in seconds) the OTLP exporter will
 wait for each batch export for metrics.
+A value of 0 means no time limit.
 Default: 10
 """
 
@@ -714,6 +720,7 @@ OTEL_EXPORTER_OTLP_LOGS_TIMEOUT = "OTEL_EXPORTER_OTLP_LOGS_TIMEOUT"
 
 The :envvar:`OTEL_EXPORTER_OTLP_LOGS_TIMEOUT` is the maximum time (in seconds) the OTLP exporter will
 wait for each batch export for logs.
+A value of 0 means no time limit.
 Default: 10
 """
 

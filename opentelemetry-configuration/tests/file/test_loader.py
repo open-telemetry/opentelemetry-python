@@ -1,6 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import math
 import os
 import tempfile
 import unittest
@@ -9,7 +10,11 @@ from unittest.mock import patch
 
 import yaml
 
+from opentelemetry.configuration._logger_provider import (
+    _create_log_record_processor,
+)
 from opentelemetry.configuration._tracer_provider import (
+    _create_span_processor,
     create_tracer_provider,
 )
 from opentelemetry.configuration.file import (
@@ -277,6 +282,28 @@ tracer_provider:
             return load_config_file(path)
         finally:
             os.unlink(path)
+
+    @patch.dict(os.environ, {"OTEL_BSP_EXPORT_TIMEOUT": "42", "OTEL_BLRP_EXPORT_TIMEOUT": "42"})
+    def test_batch_export_timeout(self):
+        # pylint: disable=protected-access
+        for settings, expected in (
+            ({}, 30000),
+            ({"export_timeout": None}, 30000),
+            ({"export_timeout": 0}, math.inf),
+            ({"export_timeout": 1250}, 1250),
+        ):
+            for signal, factory in (
+                ("tracer_provider", _create_span_processor),
+                ("logger_provider", _create_log_record_processor),
+            ):
+                with self.subTest(signal=signal, settings=settings):
+                    batch = {"exporter": {"console": {}}, **settings}
+                    config = self._load(
+                        yaml.safe_dump({"file_format": "1.0", signal: {"processors": [{"batch": batch}]}})
+                    )
+                    processor = factory(getattr(config, signal).processors[0])
+                    self.addCleanup(processor.shutdown)
+                    self.assertEqual(processor._batch_processor._export_timeout_millis, expected)
 
     def test_nested_fields_are_typed_dataclasses(self):
         config = self._load()
