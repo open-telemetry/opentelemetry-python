@@ -49,6 +49,9 @@ except ImportError as exc:
 _SUPPORTED_SCHEMA_MAJOR = 1
 _SUPPORTED_SCHEMA_MINOR = 2
 
+# MAJOR.MINOR with an optional SemVer pre-release meta tag, e.g. "1.0-rc.2".
+_FILE_FORMAT_PATTERN = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
+
 _schema_cache: list[dict] = []
 
 
@@ -327,14 +330,13 @@ def _validate_file_format(data: dict) -> None:
     if not isinstance(file_format, str):
         raise ConfigurationError(f"Invalid file_format: expected a version string, got {file_format!r}")
 
-    # Drop any pre-release / meta tag, e.g. "1.0-rc.2" -> "1.0".
-    version = file_format.split("-", 1)[0]
-    parts = version.split(".")
-    try:
-        major = int(parts[0])
-        minor = int(parts[1]) if len(parts) > 1 else 0
-    except ValueError as exc:
-        raise ConfigurationError(f"Invalid file_format '{file_format}': expected MAJOR.MINOR version numbers") from exc
+    match = _FILE_FORMAT_PATTERN.fullmatch(file_format)
+    if match is None:
+        raise ConfigurationError(
+            f"Invalid file_format '{file_format}': expected MAJOR.MINOR with an optional meta tag, e.g. '1.0' or '1.0-rc.2'"
+        )
+    major = int(match.group(1))
+    minor = int(match.group(2))
 
     if major != _SUPPORTED_SCHEMA_MAJOR:
         raise ConfigurationError(

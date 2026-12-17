@@ -1,0 +1,13 @@
+description: >
+  A `file_format` version with trailing components fails configuration.
+until:
+  - exited: {}
+expect:
+  - output:
+      stream: stderr
+      pattern: Failed to auto initialize OpenTelemetry
+  - output:
+      stream: stderr
+      pattern: "Invalid file_format '1.1.bogus'"
+  - spans:
+      count: 0
