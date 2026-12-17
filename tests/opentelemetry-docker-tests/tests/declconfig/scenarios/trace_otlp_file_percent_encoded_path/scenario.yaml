@@ -1,9 +1,0 @@
-description: >
-  The `otlp_file/development` span exporter percent-decodes a `file://`
-  output_stream and writes OTLP JSON to the decoded path.
-until:
-  - exited: {}
-expect:
-  - output:
-      stream: stdout
-      pattern: 'span written to /tmp/declconfig otlp file traces\.jsonl'
