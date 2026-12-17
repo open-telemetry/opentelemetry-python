@@ -1,0 +1,1 @@
+`opentelemetry-sdk`, `opentelemetry-exporter-otlp-common`, `opentelemetry-exporter-otlp-proto-grpc`: treat zero batch and OTLP export timeouts as unlimited
