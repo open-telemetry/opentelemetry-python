@@ -20,6 +20,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 <!-- changelog start -->
 
+## Version 1.46.2/0.67b2 (2026-12-17)
+
+### Fixed
+
+- `opentelemetry-api`: bound raw baggage header scanning and deduplicate
+  warning logs
+  ([#6029](https://github.com/open-telemetry/opentelemetry-python/pull/6029))
+- `opentelemetry-api`: accept 1.45 keyword arguments in deprecated
+  `opentelemetry._logs.get_logger`
+  ([#6068](https://github.com/open-telemetry/opentelemetry-python/pull/6068))
+- `opentelemetry-exporter-otlp-proto-grpc`: fail closed on `grpcs`/`tls`
+  endpoints and missing certificate files
+  ([#6070](https://github.com/open-telemetry/opentelemetry-python/pull/6070))
+
 ## Version 1.46.1/0.67b1 (2026-12-04)
 
 ### Fixed

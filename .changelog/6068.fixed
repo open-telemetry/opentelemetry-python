@@ -1,1 +1,0 @@
-`opentelemetry-api`: accept 1.45 keyword arguments in deprecated `opentelemetry._logs.get_logger`
