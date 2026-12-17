@@ -185,7 +185,7 @@ class MetricReaderStorage:
                         view_instrument_match._aggregation,
                         _LastValueAggregation,
                     ):
-                        data = Gauge(data_points=cast(Sequence[NumberDataPoint], data_points))
+                        data = Gauge(data_points=cast("Sequence[NumberDataPoint]", data_points))
                     elif isinstance(
                         # pylint: disable=protected-access
                         view_instrument_match._aggregation,
