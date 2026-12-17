@@ -14,14 +14,9 @@ See the [OpenTelemetry Instrumentation for Python](https://opentelemetry.io/docs
 | ------- | ------------ | ------- |
 | Traces  | Stable       | N/A     |
 | Metrics | Stable       | N/A     |
-| Logs    | Development* | N/A     |
+| Logs    | Stable       | N/A     |
 
 Project versioning information and stability guarantees can be found [here](./rationale.md#versioning-and-releasing).
-
-***Breaking Changes**
-
-> [!IMPORTANT]
-> We are working on stabilizing the Log signal which would require making deprecations and breaking changes. We will try to reduce the releases that may require an update to your code, especially for instrumentations or for SDK developers.
 
 ## Getting started
 
@@ -91,6 +86,15 @@ pip install -e ./opentelemetry-api -e ./opentelemetry-sdk -e ./opentelemetry-sem
 
 For additional exporter and instrumentation packages, see the
 [`opentelemetry-python-contrib`](https://github.com/open-telemetry/opentelemetry-python-contrib) repository.
+
+Release artifacts can be verified using [GitHub Artifact Attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations):
+
+```sh
+gh attestation verify <wheel-or-sdist-file> \
+  --repo open-telemetry/opentelemetry-python \
+  --signer-workflow open-telemetry/opentelemetry-python/.github/workflows/release.yml \
+  --source-digest "$(git rev-parse v<version>^{commit})"
+```
 
 ## Contributing
 

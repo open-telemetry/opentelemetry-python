@@ -125,7 +125,7 @@ class TestSampler(unittest.TestCase):
                 )
 
                 self.assertTrue(sample_result.decision.is_sampled())
-                self.assertEqual(sample_result.attributes, {"sampled.expect": "true"})
+                self.assertEqual(sample_result.attributes, {})
                 if context is not None:
                     self.assertEqual(sample_result.trace_state, trace_state)
                 else:
@@ -174,7 +174,7 @@ class TestSampler(unittest.TestCase):
             attributes={"sampled.expect": "true"},
         )
         self.assertTrue(sample_result.decision.is_sampled())
-        self.assertEqual(sample_result.attributes, {"sampled.expect": "true"})
+        self.assertEqual(sample_result.attributes, {})
         self.assertEqual(sample_result.trace_state, trace_state)
 
         sample_result = sampling.DEFAULT_ON.should_sample(
@@ -185,7 +185,7 @@ class TestSampler(unittest.TestCase):
             attributes={"sampled.expect": "true"},
         )
         self.assertTrue(sample_result.decision.is_sampled())
-        self.assertEqual(sample_result.attributes, {"sampled.expect": "true"})
+        self.assertEqual(sample_result.attributes, {})
         self.assertIsNone(sample_result.trace_state)
 
     def test_default_off(self):
@@ -211,7 +211,7 @@ class TestSampler(unittest.TestCase):
             attributes={"sampled.expect": "true"},
         )
         self.assertTrue(sample_result.decision.is_sampled())
-        self.assertEqual(sample_result.attributes, {"sampled.expect": "true"})
+        self.assertEqual(sample_result.attributes, {})
         self.assertEqual(sample_result.trace_state, trace_state)
 
         default_off = sampling.DEFAULT_OFF.should_sample(
@@ -239,7 +239,7 @@ class TestSampler(unittest.TestCase):
             attributes={"sampled.expect": "true"},
         )
         self.assertTrue(sampled_result.decision.is_sampled())
-        self.assertEqual(sampled_result.attributes, {"sampled.expect": "true"})
+        self.assertEqual(sampled_result.attributes, {})
         self.assertIsNone(sampled_result.trace_state)
 
         not_sampled_result = sampler.should_sample(
@@ -363,7 +363,7 @@ class TestSampler(unittest.TestCase):
                 attributes={"sampled": "false"},
             )
             self.assertTrue(sampled_result.decision.is_sampled())
-            self.assertEqual(sampled_result.attributes, {"sampled": "false"})
+            self.assertEqual(sampled_result.attributes, {})
             self.assertEqual(sampled_result.trace_state, trace_state)
 
         with parent_sampling_context(
@@ -383,7 +383,7 @@ class TestSampler(unittest.TestCase):
                 trace_state=trace_state,
             )
             self.assertTrue(sampled_result.decision.is_sampled())
-            self.assertEqual(sampled_result.attributes, {"sampled": "true"})
+            self.assertEqual(sampled_result.attributes, {})
             self.assertEqual(sampled_result.trace_state, trace_state)
 
         with parent_sampling_context(
@@ -450,7 +450,7 @@ class TestSampler(unittest.TestCase):
                 attributes={"sampled": "false"},
             )
             self.assertTrue(sampled_result.decision.is_sampled())
-            self.assertEqual(sampled_result.attributes, {"sampled": "false"})
+            self.assertEqual(sampled_result.attributes, {})
             self.assertEqual(sampled_result.trace_state, trace_state)
 
         with parent_sampling_context(
@@ -470,7 +470,7 @@ class TestSampler(unittest.TestCase):
                 attributes={"sampled": "true"},
             )
             self.assertTrue(sampled_result.decision.is_sampled())
-            self.assertEqual(sampled_result.attributes, {"sampled": "true"})
+            self.assertEqual(sampled_result.attributes, {})
             self.assertEqual(sampled_result.trace_state, trace_state)
 
         with parent_sampling_context(
@@ -521,7 +521,7 @@ class TestSampler(unittest.TestCase):
                 trace_state=trace_state,
             )
             self.assertTrue(sampled_result.decision.is_sampled())
-            self.assertEqual(sampled_result.attributes, {"sampled": "true"})
+            self.assertEqual(sampled_result.attributes, {})
             self.assertIsNone(sampled_result.trace_state)
 
     def test_parent_based_explicit_parent_context(self):

@@ -21,8 +21,7 @@ components the file enables (e.g. resource detectors) and via
 ``${env:VAR}`` substitution inside the file.
 
 Python-implementation extensions outside the spec (``OTEL_PYTHON_*``
-variables such as ``OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED`` or
-:envvar:`OTEL_PYTHON_TRACER_CONFIGURATOR`) are also bypassed when
+variables such as :envvar:`OTEL_PYTHON_TRACER_CONFIGURATOR`) are also bypassed when
 :envvar:`OTEL_CONFIG_FILE` is set, because the env-var initialisation path
 is skipped entirely in favour of the declarative file. Honouring these
 alongside a config file is tracked separately.
@@ -96,8 +95,9 @@ OTEL_BLRP_EXPORT_TIMEOUT = "OTEL_BLRP_EXPORT_TIMEOUT"
 """
 .. envvar:: OTEL_BLRP_EXPORT_TIMEOUT
 
-The :envvar:`OTEL_BLRP_EXPORT_TIMEOUT` represents the maximum allowed time to export data from the BatchLogRecordProcessor.
-This environment variable currently does nothing, see https://github.com/open-telemetry/opentelemetry-python/issues/4555.
+The maximum time in milliseconds for the BatchLogRecordProcessor to export a batch.
+A value of 0 means no time limit. The SDK does not currently enforce this timeout
+(see https://github.com/open-telemetry/opentelemetry-python/issues/4555).
 Default: 30000
 """
 
@@ -129,7 +129,9 @@ OTEL_BSP_EXPORT_TIMEOUT = "OTEL_BSP_EXPORT_TIMEOUT"
 """
 .. envvar:: OTEL_BSP_EXPORT_TIMEOUT
 
-The :envvar:`OTEL_BSP_EXPORT_TIMEOUT` represents the maximum allowed time to export data from the BatchSpanProcessor.
+The maximum time in milliseconds for the BatchSpanProcessor to export a batch.
+A value of 0 means no time limit. The SDK does not currently enforce this timeout
+(see https://github.com/open-telemetry/opentelemetry-python/issues/4555).
 Default: 30000
 """
 
@@ -313,6 +315,7 @@ OTEL_EXPORTER_OTLP_TIMEOUT = "OTEL_EXPORTER_OTLP_TIMEOUT"
 .. envvar:: OTEL_EXPORTER_OTLP_TIMEOUT
 
 The :envvar:`OTEL_EXPORTER_OTLP_TIMEOUT` is the maximum time (in seconds) the OTLP exporter will wait for each batch export.
+A value of 0 means no time limit.
 Default: 10
 """
 
@@ -651,6 +654,7 @@ OTEL_EXPORTER_OTLP_TRACES_TIMEOUT = "OTEL_EXPORTER_OTLP_TRACES_TIMEOUT"
 
 The :envvar:`OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` is the maximum time (in seconds) the OTLP exporter will
 wait for each batch export for spans.
+A value of 0 means no time limit.
 Default: 10
 """
 
@@ -660,6 +664,7 @@ OTEL_EXPORTER_OTLP_METRICS_TIMEOUT = "OTEL_EXPORTER_OTLP_METRICS_TIMEOUT"
 
 The :envvar:`OTEL_EXPORTER_OTLP_METRICS_TIMEOUT` is the maximum time (in seconds) the OTLP exporter will
 wait for each batch export for metrics.
+A value of 0 means no time limit.
 Default: 10
 """
 
@@ -695,6 +700,7 @@ OTEL_EXPORTER_OTLP_LOGS_TIMEOUT = "OTEL_EXPORTER_OTLP_LOGS_TIMEOUT"
 
 The :envvar:`OTEL_EXPORTER_OTLP_LOGS_TIMEOUT` is the maximum time (in seconds) the OTLP exporter will
 wait for each batch export for logs.
+A value of 0 means no time limit.
 Default: 10
 """
 
@@ -713,22 +719,6 @@ The following two environment variables have the same effect
 
 
 If both are set, :envvar:`OTEL_SERVICE_NAME` takes precedence.
-"""
-
-
-_OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED = "OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED"
-"""
-.. envvar:: OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED
-
-The :envvar:`OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED` environment variable allows users to
-enable/disable the auto instrumentation for the python logging module.
-Default: False
-
-Note: Logs SDK and its related settings are experimental.
-
-.. warning::
-
-    This option is deprecated, instead you should install `opentelemetry-instrumentation-logging`.
 """
 
 
@@ -847,7 +837,7 @@ OTEL_PYTHON_LOGGER_CONFIGURATOR = "OTEL_PYTHON_LOGGER_CONFIGURATOR"
 
 The :envvar:`OTEL_PYTHON_LOGGER_CONFIGURATOR` environment variable allows users to set a
 custom Logger Configurator function.
-Default: opentelemetry.sdk._logs._internal._default_logger_configurator
+Default: opentelemetry.sdk.logs._internal._default_logger_configurator
 
 This is an experimental environment variable and the name of this variable and its behavior can
 change in a non-backwards compatible way.

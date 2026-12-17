@@ -1,7 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
-# pylint: disable=protected-access
+# pylint: disable=protected-access,too-many-lines
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
@@ -10,6 +10,7 @@ from unittest import TestCase
 from unittest.mock import MagicMock, Mock, patch
 
 from opentelemetry.context import Context
+from opentelemetry.metrics._internal.instrument import _HistogramAdvisory, _InstrumentAdvisory
 from opentelemetry.sdk.metrics._internal._view_instrument_match import (
     _hash_attributes,
     _ViewInstrumentMatch,
@@ -25,7 +26,15 @@ from opentelemetry.sdk.metrics._internal.exemplar import (
     ExemplarReservoirBuilder,
     SimpleFixedSizeExemplarReservoir,
 )
-from opentelemetry.sdk.metrics._internal.instrument import _Counter, _Histogram
+from opentelemetry.sdk.metrics._internal.instrument import (
+    _Counter,
+    _Gauge,
+    _Histogram,
+    _ObservableCounter,
+    _ObservableGauge,
+    _ObservableUpDownCounter,
+    _UpDownCounter,
+)
 from opentelemetry.sdk.metrics._internal.measurement import Measurement
 from opentelemetry.sdk.metrics._internal.sdk_configuration import (
     SdkConfiguration,
@@ -171,8 +180,8 @@ class Test_ViewInstrumentMatch(TestCase):  # pylint: disable=invalid-name
             {_hash_attributes({}): self.mock_created_aggregation},
         )
 
-        # Test that a drop aggregation is handled in the same way as any
-        # other aggregation.
+        # Test that a drop aggregation short-circuits without creating
+        # per-attribute aggregations.
         drop_aggregation = DropAggregation()
 
         view_instrument_match = _ViewInstrumentMatch(
@@ -185,6 +194,7 @@ class Test_ViewInstrumentMatch(TestCase):  # pylint: disable=invalid-name
             instrument=instrument1,
             instrument_class_aggregation=MagicMock(**{"__getitem__.return_value": DefaultAggregation()}),
         )
+        self.assertIsInstance(view_instrument_match._aggregation, _DropAggregation)
         view_instrument_match.consume_measurement(
             Measurement(
                 value=0,
@@ -194,10 +204,139 @@ class Test_ViewInstrumentMatch(TestCase):  # pylint: disable=invalid-name
                 attributes=None,
             )
         )
-        self.assertIsInstance(
-            view_instrument_match._attributes_aggregation[_hash_attributes({})],
-            _DropAggregation,
+        self.assertEqual(view_instrument_match._attributes_aggregation, {})
+        self.assertIsNone(view_instrument_match.collect(AggregationTemporality.CUMULATIVE, 0))
+
+    def test_attributes_advisory(self):
+        for instrument_class in (
+            _Counter,
+            _UpDownCounter,
+            _Histogram,
+            _Gauge,
+            _ObservableCounter,
+            _ObservableUpDownCounter,
+            _ObservableGauge,
+        ):
+            for view_attribute_keys, advisory_attributes, expected_attributes in (
+                (None, {"a"}, {"a": 1}),
+                (None, None, {"a": 1, "b": 2}),
+                (None, (), {}),
+                ({"b"}, {"a"}, {"b": 2}),
+                (set(), {"a"}, {}),
+            ):
+                with self.subTest(
+                    instrument_class=instrument_class,
+                    view_attribute_keys=view_attribute_keys,
+                    advisory_attributes=advisory_attributes,
+                ):
+                    advisory_class = _HistogramAdvisory if instrument_class is _Histogram else _InstrumentAdvisory
+                    instrument = instrument_class(
+                        "instrument",
+                        self.mock_instrumentation_scope,
+                        Mock(),
+                        _advisory=advisory_class(
+                            attributes=None if advisory_attributes is None else frozenset(advisory_attributes)
+                        ),
+                    )
+                    view_instrument_match = _ViewInstrumentMatch(
+                        view=View(
+                            instrument_name="instrument",
+                            name="name",
+                            aggregation=Mock(),
+                            attribute_keys=view_attribute_keys,
+                        ),
+                        instrument=instrument,
+                        instrument_class_aggregation=MagicMock(**{"__getitem__.return_value": DefaultAggregation()}),
+                    )
+
+                    view_instrument_match.consume_measurement(
+                        Measurement(
+                            value=0,
+                            time_unix_nano=time_ns(),
+                            instrument=instrument,
+                            context=Context(),
+                            attributes={"a": 1, "b": 2},
+                        )
+                    )
+
+                    self.assertEqual(
+                        list(view_instrument_match._attributes_aggregation),
+                        [_hash_attributes(expected_attributes)],
+                    )
+
+    def test_attributes_advisory_missing(self):
+        instrument = Mock(name="instrument")
+        instrument.instrumentation_scope = self.mock_instrumentation_scope
+        view_instrument_match = _ViewInstrumentMatch(
+            view=View(
+                instrument_name="instrument",
+                name="name",
+                aggregation=Mock(),
+            ),
+            instrument=instrument,
+            instrument_class_aggregation=MagicMock(**{"__getitem__.return_value": DefaultAggregation()}),
         )
+
+        view_instrument_match.consume_measurement(
+            Measurement(
+                value=0,
+                time_unix_nano=time_ns(),
+                instrument=instrument,
+                context=Context(),
+                attributes={"a": 1, "b": 2},
+            )
+        )
+
+        self.assertEqual(
+            list(view_instrument_match._attributes_aggregation),
+            [_hash_attributes({"a": 1, "b": 2})],
+        )
+
+    def test_disabled_stream_uses_drop_aggregation(self):
+        cases = (
+            (
+                "view_enabled_false",
+                View(instrument_name="instrument", _enabled=False),
+                _Counter(
+                    name="instrument",
+                    instrumentation_scope=Mock(),
+                    measurement_consumer=Mock(),
+                ),
+            ),
+            (
+                "opt_in_default_disabled",
+                View(instrument_name="instrument"),
+                _Counter(
+                    name="instrument",
+                    instrumentation_scope=Mock(),
+                    measurement_consumer=Mock(),
+                    _advisory=_InstrumentAdvisory(opt_in=True),
+                ),
+            ),
+        )
+        for case_name, view, instrument in cases:
+            with self.subTest(case=case_name):
+                match = _ViewInstrumentMatch(
+                    view=view,
+                    instrument=instrument,
+                    instrument_class_aggregation={_Counter: DefaultAggregation()},
+                )
+                self.assertIsInstance(match._aggregation, _DropAggregation)
+
+                for idx in range(5):
+                    match.consume_measurement(
+                        Measurement(
+                            value=1,
+                            time_unix_nano=time_ns(),
+                            instrument=instrument,
+                            context=Context(),
+                            attributes={"key": f"val_{idx}"},
+                        )
+                    )
+
+                self.assertEqual(match._attributes_aggregation, {})
+                self.assertIsNone(match.collect(AggregationTemporality.CUMULATIVE, 0))
+                self.assertIsNone(match.collect(AggregationTemporality.DELTA, 0))
 
     def test_collect(self):
         instrument1 = _Counter(
