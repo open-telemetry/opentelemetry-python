@@ -184,13 +184,13 @@ def _resolve_metric_names(
     unit: str,
     factory: _MetricFamilyFactory,
 ) -> tuple[str, tuple[str, ...]]:
+    name_suffix = "_total" if factory is CounterMetricFamily else ""
+    unit_suffix = f"_{unit}" if unit else ""
     base_name = (
-        metric_name[:-6]
-        if factory is CounterMetricFamily and len(metric_name) > 6 and metric_name.endswith("_total")
-        else metric_name
-    )
-    family_name = f"{base_name}_{unit}" if unit and not base_name.endswith(f"_{unit}") else base_name
-    prometheus_name = f"{family_name}_total" if factory is CounterMetricFamily else family_name
+        metric_name.removesuffix(name_suffix) if name_suffix and metric_name != name_suffix else metric_name
+    ).removesuffix(unit_suffix)
+    family_name = f"{base_name}{unit_suffix}"
+    prometheus_name = f"{family_name}{name_suffix}"
     reserved_names = (
         prometheus_name,
         *(

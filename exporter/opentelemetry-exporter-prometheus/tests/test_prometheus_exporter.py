@@ -591,6 +591,16 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
                 """
             ),
         )
+        self.verify_text_format(
+            _generate_sum(name="_total", value=1, unit=""),
+            dedent(
+                """\
+                # HELP _total_total foo
+                # TYPE _total_total counter
+                _total_total{a="1",b="true"} 1.0
+                """
+            ),
+        )
 
     def test_metric_name_with_unit(self):
         self.verify_text_format(
