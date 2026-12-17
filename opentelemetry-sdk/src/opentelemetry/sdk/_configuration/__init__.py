@@ -365,13 +365,14 @@ def _import_exporters(
 def _import_sampler_factory(
     sampler_name: str,
 ) -> Callable[[float | str | None], Sampler]:
-    _, sampler_impl = _import_config_components([sampler_name.strip()], _OTEL_SAMPLER_ENTRY_POINT_GROUP)[0]
+    _, sampler_impl = _import_config_components([sampler_name], _OTEL_SAMPLER_ENTRY_POINT_GROUP)[0]
     return sampler_impl
 
 
 def _import_sampler(sampler_name: str | None) -> Sampler | None:
     if not sampler_name:
         return None
+    sampler_name = sampler_name.strip()
     try:
         sampler_factory = _import_sampler_factory(sampler_name)
         arg = (

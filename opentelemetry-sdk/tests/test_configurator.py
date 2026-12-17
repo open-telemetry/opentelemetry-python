@@ -551,6 +551,18 @@ class TestTraceInit(TestCase):
         provider = self.set_provider_mock.call_args[0][0]
         self.assertIsNone(provider.sampler)
 
+    def test_trace_init_ratio_sampler_with_padded_name(self):
+        for name in ("traceidratio", "parentbased_traceidratio"):
+            env = {OTEL_TRACES_SAMPLER: f" {name} ", OTEL_TRACES_SAMPLER_ARG: "0.25"}
+            with self.subTest(name=name), patch.dict(environ, env):
+                with self.assertNoLogs("opentelemetry.sdk._configuration", level=WARNING):
+                    sampler = _import_sampler(parse_string_env_var(OTEL_TRACES_SAMPLER))
+                if name == "parentbased_traceidratio":
+                    self.assertIsInstance(sampler, ParentBased)
+                    sampler = sampler._root
+                self.assertIsInstance(sampler, TraceIdRatioBased)
+                self.assertEqual(sampler.rate, 0.25)
+
     @patch("opentelemetry.sdk._configuration.entry_points")
     def test_trace_init_ratio_sampler_with_out_of_range_env_arg(self, mock_entry_points):
         mock_entry_points.configure_mock(return_value=[IterEntryPoint("traceidratio", TraceIdRatioBased)])
