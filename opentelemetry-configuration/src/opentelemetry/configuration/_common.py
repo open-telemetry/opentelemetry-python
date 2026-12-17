@@ -422,6 +422,11 @@ def _parse_otlp_file_output_stream(output_stream: str | None) -> str | None:
     is_local_file_uri = parsed.scheme == "file" and parsed.netloc in ("", "localhost") and bool(parsed.path)
     has_extra_components = parsed.params or parsed.query or parsed.fragment
     if is_local_file_uri and not has_extra_components:
+        if not parsed.path.startswith("/"):
+            raise ConfigurationError(
+                f"Unsupported output_stream '{output_stream}' for "
+                "otlp_file_development exporter. Path must be absolute."
+            )
         try:
             path = unquote(parsed.path, errors="strict")
         except UnicodeDecodeError as exc:
@@ -435,11 +440,6 @@ def _parse_otlp_file_output_stream(output_stream: str | None) -> str | None:
                 f"Unsupported output_stream '{output_stream}' for "
                 "otlp_file_development exporter. Path must not contain NUL "
                 "characters."
-            )
-        if not path.startswith("/"):
-            raise ConfigurationError(
-                f"Unsupported output_stream '{output_stream}' for "
-                "otlp_file_development exporter. Path must be absolute."
             )
         if path.endswith("/"):
             raise ConfigurationError(

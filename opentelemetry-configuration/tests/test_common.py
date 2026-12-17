@@ -385,6 +385,7 @@ class TestParseOtlpFileOutputStream(unittest.TestCase):
             "file:///tmp/a%00b.jsonl": "Path must not contain NUL characters.",
             "file:///tmp/a%FFb.jsonl": "Percent-encoded path must be valid UTF-8.",
             "file:///tmp/output%2f": "Path must be a file, not a directory.",
+            "file:%2Ftmp/logs.jsonl": "Path must be absolute.",
         }
         for output_stream, reason in cases.items():
             with self.subTest(output_stream=output_stream):
