@@ -1120,7 +1120,10 @@ class Span(trace_api.Span, ReadableSpan):
         exc_tb: TracebackType | None,
     ) -> None:
         """Ends context manager and calls `end` on the `Span`."""
-        if exc_val is not None and self.is_recording():
+        # Record only exceptions that inherit Exception class but not BaseException, because
+        # classes that directly inherit BaseException are not technically errors, e.g. GeneratorExit.
+        # See https://github.com/open-telemetry/opentelemetry-python/issues/4484
+        if isinstance(exc_val, Exception) and self.is_recording():
             # Record the exception as an event
             # pylint:disable=protected-access
             if self._record_exception:

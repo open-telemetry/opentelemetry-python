@@ -1767,6 +1767,51 @@ RuntimeError: example error"""
         finally:
             self.assertEqual(len(span.events), 0)
 
+    def test_start_span_context_manager_exceptions(self):
+        with self.assertRaises(RuntimeError):
+            with self.tracer.start_span("span") as span:
+                raise RuntimeError("example error")
+
+        self.assertEqual(len(span.events), 1)
+        self.assertEqual(span.status.status_code, trace_api.StatusCode.ERROR)
+        self.assertEqual(span.status.description, "RuntimeError: example error")
+        self.assertIsNotNone(span.end_time)
+
+        base_exception_classes = [
+            BaseException,
+            GeneratorExit,
+            SystemExit,
+            KeyboardInterrupt,
+        ]
+        for exc_cls in base_exception_classes:
+            with self.subTest(exc=exc_cls.__name__):
+                with self.assertRaises(exc_cls):
+                    with self.tracer.start_span("span") as span:
+                        raise exc_cls()
+
+                self.assertEqual(len(span.events), 0)
+                self.assertEqual(span.status.status_code, trace_api.StatusCode.UNSET)
+                self.assertIsNone(span.status.description)
+                self.assertIsNotNone(span.end_time)
+
+        captured_span = None
+
+        def gen():
+            nonlocal captured_span
+            with self.tracer.start_span("stream") as stream_span:
+                captured_span = stream_span
+                yield 1
+                yield 2
+
+        stream = gen()
+        self.assertEqual(next(stream), 1)
+        stream.close()
+        self.assertIsNotNone(captured_span)
+        self.assertEqual(len(captured_span.events), 0)
+        self.assertEqual(captured_span.status.status_code, trace_api.StatusCode.UNSET)
+        self.assertIsNone(captured_span.status.description)
+        self.assertIsNotNone(captured_span.end_time)
+
     def test_record_exception_out_of_scope(self):
         span = trace._Span("name", mock.Mock(spec=trace_api.SpanContext))
         out_of_scope_exception = ValueError("invalid")
