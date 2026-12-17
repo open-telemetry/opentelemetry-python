@@ -519,10 +519,10 @@ class MeterProvider(APIMeterProvider):
             resource=resource,
             views=views,
         )
-        self._metric_readers = metric_readers
+        self._metric_readers = list(metric_readers)
         self._measurement_consumer = SynchronousMeasurementConsumer(
             sdk_config=self._sdk_config,
-            metric_readers=metric_readers,
+            metric_readers=self._metric_readers,
         )
         disabled = environ.get(OTEL_SDK_DISABLED, "")
         self._disabled = disabled.lower().strip() == "true"
@@ -596,7 +596,10 @@ class MeterProvider(APIMeterProvider):
 
         metric_reader_error = {}
 
-        for metric_reader in self._metric_readers:
+        with self._all_metric_readers_lock:
+            metric_readers = list(self._metric_readers)
+
+        for metric_reader in metric_readers:
             current_ts = time_ns()
             try:
                 if current_ts >= deadline_ns:
@@ -637,7 +640,10 @@ class MeterProvider(APIMeterProvider):
 
         metric_reader_error = {}
 
-        for metric_reader in self._metric_readers:
+        with self._all_metric_readers_lock:
+            metric_readers = list(self._metric_readers)
+
+        for metric_reader in metric_readers:
             current_ts = time_ns()
             try:
                 if current_ts >= deadline_ns:
@@ -710,6 +716,7 @@ class MeterProvider(APIMeterProvider):
             self._measurement_consumer.add_metric_reader(metric_reader)
             # pylint: disable-next=protected-access
             metric_reader._set_collect_callback(self._measurement_consumer.collect)
+            self._metric_readers.append(metric_reader)
             self._all_metric_readers.add(metric_reader)
 
     def remove_metric_reader(
@@ -717,11 +724,12 @@ class MeterProvider(APIMeterProvider):
         metric_reader: opentelemetry.sdk.metrics.export.MetricReader,
     ) -> None:
         with self._all_metric_readers_lock:
-            if metric_reader not in self._all_metric_readers:
+            if metric_reader not in self._metric_readers:
                 _logger.warning("MetricReader '%s' has not been registered!", metric_reader)
                 return
             self._measurement_consumer.remove_metric_reader(metric_reader)
             # pylint: disable-next=protected-access
             metric_reader._set_collect_callback(None)
-            metric_reader.shutdown()
-            self._all_metric_readers.remove(metric_reader)
+            self._metric_readers.remove(metric_reader)
+            self._all_metric_readers.discard(metric_reader)
+        metric_reader.shutdown()
