@@ -7,6 +7,7 @@ import collections
 import enum
 import inspect
 import logging
+import math
 import os
 import threading
 import time
@@ -99,7 +100,7 @@ class BatchProcessor(Generic[Telemetry]):
         self._max_export_batch_size = max_export_batch_size
         # Not used. No way currently to pass timeout to export.
         # TODO(https://github.com/open-telemetry/opentelemetry-python/issues/4555): figure out what this should do.
-        self._export_timeout_millis = export_timeout_millis
+        self._export_timeout_millis = math.inf if export_timeout_millis == 0 else export_timeout_millis
         # Deque is thread safe.
         self._queue = collections.deque([], max_queue_size)
         self._worker_thread = threading.Thread(
