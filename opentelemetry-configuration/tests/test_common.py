@@ -374,17 +374,17 @@ class TestParseOtlpFileOutputStream(unittest.TestCase):
             "file:///tmp/caf%C3%A9/%E6%97%A5%E5%BF%97.jsonl": "/tmp/café/日志.jsonl",
             "file:///tmp/100%25.jsonl": "/tmp/100%.jsonl",
             "file:///tmp/100%2520.jsonl": "/tmp/100%20.jsonl",
+            "file:///tmp/a%2Fb.jsonl": "/tmp/a/b.jsonl",
         }
         for output_stream, expected in cases.items():
             with self.subTest(output_stream=output_stream):
                 self.assertEqual(_parse_otlp_file_output_stream(output_stream), expected)
 
-    def test_file_uri_unsafe_percent_encoding_raises(self):
+    def test_file_uri_invalid_percent_encoded_path_raises(self):
         cases = {
-            "file:///tmp/a%2Fb.jsonl": "Path must not contain percent-encoded '/' or NUL characters.",
-            "file:///tmp/output%2f": "Path must not contain percent-encoded '/' or NUL characters.",
-            "file:///tmp/a%00b.jsonl": "Path must not contain percent-encoded '/' or NUL characters.",
+            "file:///tmp/a%00b.jsonl": "Path must not contain NUL characters.",
             "file:///tmp/a%FFb.jsonl": "Percent-encoded path must be valid UTF-8.",
+            "file:///tmp/output%2f": "Path must be a file, not a directory.",
         }
         for output_stream, reason in cases.items():
             with self.subTest(output_stream=output_stream):
