@@ -13,7 +13,6 @@ import threading
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from os import environ
 from threading import Lock
 from time import time_ns
 from typing import (  # noqa
@@ -45,9 +44,8 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_LOGRECORD_ATTRIBUTE_VALUE_LENGTH_LIMIT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
     OTEL_SDK_DISABLED,
-)
-from opentelemetry.sdk.environment_variables._internal import (
-    parse_boolean_environment_variable,
+    parse_boolean_env_var,
+    parse_integer_env_var,
 )
 from opentelemetry.sdk.logs._internal._exceptions import (
     _copy_log_record_with_exception,
@@ -77,7 +75,6 @@ from opentelemetry.util.types import AnyValue, Attributes
 # pylint: disable=too-many-lines
 
 _DEFAULT_OTEL_ATTRIBUTE_COUNT_LIMIT = 128
-_ENV_VALUE_UNSET = ""
 
 _logger = logging.getLogger(__name__)
 
@@ -147,6 +144,15 @@ class LogRecordLimits:
         max_log_record_attributes: int | None = None,
         max_log_record_attribute_length: int | None = None,
     ):
+        for name, value in (
+            ("max_attributes", max_attributes),
+            ("max_attribute_length", max_attribute_length),
+            ("max_log_record_attributes", max_log_record_attributes),
+            ("max_log_record_attribute_length", max_log_record_attribute_length),
+        ):
+            if value is not None and value != self.UNSET and value < 0:
+                raise ValueError(f"{name} must be a non-negative integer but got {value}")
+
         # global attribute count
         global_max_attributes = self._from_env_if_absent(max_attributes, OTEL_ATTRIBUTE_COUNT_LIMIT)
         self.max_attributes = (
@@ -184,26 +190,8 @@ class LogRecordLimits:
     def _from_env_if_absent(cls, value: int | None, env_var: str, default: int | None = None) -> int | None:
         if value == cls.UNSET:
             return None
-
-        err_msg = "{} must be a non-negative integer but got {}"
-
-        # if no value is provided for the limit, try to load it from env
         if value is None:
-            # return default value if env var is not set
-            if env_var not in environ:
-                return default
-
-            str_value = environ.get(env_var, "").strip().lower()
-            if str_value == _ENV_VALUE_UNSET:
-                return None
-
-            try:
-                value = int(str_value)
-            except ValueError:
-                raise ValueError(err_msg.format(env_var, str_value))
-
-        if value < 0:
-            raise ValueError(err_msg.format(env_var, value))
+            return parse_integer_env_var(env_var, default=default)
         return value
 
 
@@ -793,10 +781,9 @@ class LoggerProvider(APILoggerProvider):
         self._multi_log_record_processor = multi_log_record_processor or SynchronousMultiLogRecordProcessor()
         self._logger_metrics = create_logger_metrics(
             meter_provider or get_meter_provider(),
-            parse_boolean_environment_variable(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
+            parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
         )
-        disabled = environ.get(OTEL_SDK_DISABLED, "")
-        self._disabled = disabled.lower().strip() == "true"
+        self._disabled = parse_boolean_env_var(OTEL_SDK_DISABLED)
         self._logger_configurator = _logger_configurator or _default_logger_configurator
         self._log_record_limits = log_record_limits or LogRecordLimits()
         self._at_exit_handler = None
