@@ -3,6 +3,7 @@
 
 # pylint: disable=protected-access,too-many-lines
 import logging
+import math
 import os
 import threading
 import time
@@ -313,9 +314,14 @@ class TestSimpleLogRecordProcessor(unittest.TestCase):
 # before the end of the test, otherwise the worker thread will continue
 # to run after the end of the test.
 class TestBatchLogRecordProcessor(unittest.TestCase):
+    def test_zero_export_timeout_millis(self):
+        for argument, env, expected in ((0, "5000", math.inf), (None, "0", math.inf), (5000, "0", 5000)):
+            with self.subTest(argument=argument, env=env), mock.patch.dict(os.environ, {OTEL_BLRP_EXPORT_TIMEOUT: env}):
+                processor = BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=argument)
+                self.addCleanup(processor.shutdown)
+                self.assertEqual(processor._batch_processor._export_timeout_millis, expected)
+
     def test_invalid_export_timeout_millis(self):
-        with self.assertRaises(ValueError):
-            BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=0)
         with self.assertRaises(ValueError):
             BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=-500)
 
