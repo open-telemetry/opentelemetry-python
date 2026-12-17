@@ -371,7 +371,7 @@ class TestParseOtlpFileOutputStream(unittest.TestCase):
         cases = {
             "file:///tmp/audit%20file.jsonl": "/tmp/audit file.jsonl",
             "file://localhost/tmp/audit%20file.jsonl": "/tmp/audit file.jsonl",
-            "file:///tmp/caf%C3%A9/%E6%97%A5%E5%BF%97.jsonl": "/tmp/café/日志.jsonl",
+            "file:///tmp/r%C3%A9sum%C3%A9/%E6%97%A5%E5%BF%97.jsonl": "/tmp/résumé/日志.jsonl",
             "file:///tmp/100%25.jsonl": "/tmp/100%.jsonl",
             "file:///tmp/100%2520.jsonl": "/tmp/100%20.jsonl",
             "file:///tmp/a%2Fb.jsonl": "/tmp/a/b.jsonl",
