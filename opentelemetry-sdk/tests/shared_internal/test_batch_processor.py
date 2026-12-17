@@ -334,9 +334,7 @@ class TestBatchProcessor:
 
     def test_repeated_fork_fallback_reinitializes(self, batch_processor_class, telemetry):
         exporter = Mock()
-        with unittest.mock.patch(
-            "opentelemetry.sdk._shared_internal.threading.Thread"
-        ) as mock_thread:
+        with unittest.mock.patch("opentelemetry.sdk._shared_internal.threading.Thread") as mock_thread:
             processor = batch_processor_class(
                 exporter,
                 max_queue_size=200,
@@ -363,13 +361,9 @@ class TestBatchProcessor:
             finally:
                 processor.shutdown()
 
-    def test_fork_fallback_concurrent_emit_race_does_not_duplicate_reinit(
-        self, batch_processor_class, telemetry
-    ):
+    def test_fork_fallback_concurrent_emit_race_does_not_duplicate_reinit(self, batch_processor_class, telemetry):
         exporter = Mock()
-        with unittest.mock.patch(
-            "opentelemetry.sdk._shared_internal.threading.Thread"
-        ) as mock_thread:
+        with unittest.mock.patch("opentelemetry.sdk._shared_internal.threading.Thread") as mock_thread:
             processor = batch_processor_class(
                 exporter,
                 max_queue_size=200,

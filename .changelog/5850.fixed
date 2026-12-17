@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: re-initialize `BatchProcessor` after repeated forks that bypass `os.register_at_fork`
