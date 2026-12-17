@@ -134,7 +134,7 @@ class Encoder(abc.ABC):
         if self.max_tag_value_length and self.max_tag_value_length == 1:
             return None
 
-        tag_value_elements = []
+        serialized_elements = []
         running_string_length = 2  # accounts for array brackets in output string
         defined_max_tag_value_length = self.max_tag_value_length is not None and self.max_tag_value_length > 0
 
@@ -148,21 +148,24 @@ class Encoder(abc.ABC):
             else:
                 continue
 
-            if defined_max_tag_value_length:
-                # measure the element as serialized, so that quotation
-                # marks, escape sequences and null are all accounted for
-                running_string_length += len(json.dumps(tag_value_element))
+            # Serialize each element once and reuse it both for the length
+            # budget and for the output, so quotation marks, escape sequences
+            # and null are accounted for without serializing twice.
+            serialized_element = json.dumps(tag_value_element, separators=(",", ":"))
 
-                if tag_value_elements:
+            if defined_max_tag_value_length:
+                running_string_length += len(serialized_element)
+
+                if serialized_elements:
                     # accounts for ',' item separator
                     running_string_length += 1
 
                 if running_string_length > self.max_tag_value_length:
                     break
 
-            tag_value_elements.append(tag_value_element)
+            serialized_elements.append(serialized_element)
 
-        return json.dumps(tag_value_elements, separators=(",", ":"))
+        return "[" + ",".join(serialized_elements) + "]"
 
     def _extract_tags_from_span(self, span: Span) -> dict[str, str]:
         tags = self._extract_tags_from_dict(span.attributes)
