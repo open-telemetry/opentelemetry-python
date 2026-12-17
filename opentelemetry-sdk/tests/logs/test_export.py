@@ -450,6 +450,21 @@ class TestBatchLogRecordProcessor(unittest.TestCase):
                 self.assertEqual(processor._batch_processor._export_timeout_millis, 30000)
                 processor.shutdown()
 
+    def test_max_export_batch_size_env_var_bounded_by_queue_size(self):
+        for env, kwargs, expected_batch_size in (
+            ({OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "2048"}, {}, 2048),
+            ({OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "2049"}, {}, 512),
+            ({OTEL_BLRP_MAX_QUEUE_SIZE: "256"}, {}, 256),
+            ({OTEL_BLRP_MAX_QUEUE_SIZE: "256", OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "-1"}, {}, 256),
+            ({OTEL_BLRP_MAX_QUEUE_SIZE: "256", OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "128"}, {}, 128),
+            ({}, {"max_queue_size": 256}, 256),
+            ({OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "300"}, {"max_queue_size": 256}, 256),
+        ):
+            with self.subTest(env=env, kwargs=kwargs), patch.dict("os.environ", env, clear=True):
+                processor = BatchLogRecordProcessor(InMemoryLogRecordExporter(), **kwargs)
+                self.assertEqual(processor._batch_processor._max_export_batch_size, expected_batch_size)
+                processor.shutdown()
+
     def test_args_none_defaults(self):
         exporter = InMemoryLogRecordExporter()
         log_record_processor = BatchLogRecordProcessor(

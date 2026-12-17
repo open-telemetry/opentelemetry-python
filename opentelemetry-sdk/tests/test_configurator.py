@@ -18,6 +18,7 @@ from opentelemetry.context import Context
 from opentelemetry.environment_variables import OTEL_PYTHON_ID_GENERATOR
 from opentelemetry.sdk._configuration import (
     _EXPORTER_OTLP,
+    _EXPORTER_OTLP_JSON_HTTP,
     _EXPORTER_OTLP_PROTO_GRPC,
     _EXPORTER_OTLP_PROTO_HTTP,
     _get_exporter_names,
@@ -1181,6 +1182,15 @@ class TestExporterNames(TestCase):
                 {"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "grpc", "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf"},
                 _EXPORTER_OTLP_PROTO_GRPC,
             ),
+            ({"OTEL_EXPORTER_OTLP_PROTOCOL": "http/json"}, _EXPORTER_OTLP_JSON_HTTP),
+            (
+                {"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/json", "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc"},
+                _EXPORTER_OTLP_JSON_HTTP,
+            ),
+            (
+                {"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "grpc", "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json"},
+                _EXPORTER_OTLP_PROTO_GRPC,
+            ),
         ):
             with self.subTest(env=env), patch.dict(environ, {"OTEL_LOGS_EXPORTER": _EXPORTER_OTLP, **env}, clear=True):
                 self.assertEqual(_get_exporter_names("logs"), [expected])
@@ -1190,6 +1200,7 @@ class TestExporterNames(TestCase):
         {
             "OTEL_TRACES_EXPORTER": _EXPORTER_OTLP_PROTO_HTTP,
             "OTEL_METRICS_EXPORTER": _EXPORTER_OTLP_PROTO_GRPC,
+            "OTEL_LOGS_EXPORTER": _EXPORTER_OTLP_JSON_HTTP,
             "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",
             "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL": "http/protobuf",
         },
@@ -1202,6 +1213,10 @@ class TestExporterNames(TestCase):
 
         with self.assertLogs(level="WARNING") as logs_context:
             self.assertEqual(_get_exporter_names("metrics"), [_EXPORTER_OTLP_PROTO_GRPC])
+        assert len(logs_context.output) == 1
+
+        with self.assertLogs(level="WARNING") as logs_context:
+            self.assertEqual(_get_exporter_names("logs"), [_EXPORTER_OTLP_JSON_HTTP])
         assert len(logs_context.output) == 1
 
     @patch.dict(environ, {"OTEL_TRACES_EXPORTER": "zipkin, otlp"})

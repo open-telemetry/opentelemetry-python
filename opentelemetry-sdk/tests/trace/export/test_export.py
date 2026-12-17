@@ -283,6 +283,21 @@ class TestBatchSpanProcessor(unittest.TestCase):
                 self.assertEqual(processor._batch_processor._export_timeout_millis, 30000)
                 processor.shutdown()
 
+    def test_max_export_batch_size_env_var_bounded_by_queue_size(self):
+        for env, kwargs, expected_batch_size in (
+            ({OTEL_BSP_MAX_EXPORT_BATCH_SIZE: "2048"}, {}, 2048),
+            ({OTEL_BSP_MAX_EXPORT_BATCH_SIZE: "2049"}, {}, 512),
+            ({OTEL_BSP_MAX_QUEUE_SIZE: "256"}, {}, 256),
+            ({OTEL_BSP_MAX_QUEUE_SIZE: "256", OTEL_BSP_MAX_EXPORT_BATCH_SIZE: "-1"}, {}, 256),
+            ({OTEL_BSP_MAX_QUEUE_SIZE: "256", OTEL_BSP_MAX_EXPORT_BATCH_SIZE: "128"}, {}, 128),
+            ({}, {"max_queue_size": 256}, 256),
+            ({OTEL_BSP_MAX_EXPORT_BATCH_SIZE: "300"}, {"max_queue_size": 256}, 256),
+        ):
+            with self.subTest(env=env, kwargs=kwargs), mock.patch.dict("os.environ", env, clear=True):
+                processor = export.BatchSpanProcessor(MySpanExporter(destination=[]), **kwargs)
+                self.assertEqual(processor._batch_processor._max_export_batch_size, expected_batch_size)
+                processor.shutdown()
+
     def test_on_start_accepts_parent_context(self):
         # pylint: disable=no-self-use
         my_exporter = MySpanExporter(destination=[])

@@ -179,7 +179,10 @@ class BatchSpanProcessor(SpanProcessor):
 
         if max_export_batch_size is None:
             max_export_batch_size = parse_integer_env_var(
-                OTEL_BSP_MAX_EXPORT_BATCH_SIZE, default=_DEFAULT_MAX_EXPORT_BATCH_SIZE, min_value=1
+                OTEL_BSP_MAX_EXPORT_BATCH_SIZE,
+                default=min(_DEFAULT_MAX_EXPORT_BATCH_SIZE, max_queue_size),
+                min_value=1,
+                max_value=max_queue_size,
             )
 
         # Not used. No way currently to pass timeout to export.
