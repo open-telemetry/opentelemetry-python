@@ -119,15 +119,15 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
         counter.add(1)
 
         provider.force_flush()
+        counter.add(1)
         output = generate_latest(registry).decode("utf-8")
         provider.shutdown()
 
         self.assertEqual(output.count("# HELP requests_total"), 1)
         self.assertEqual(output.count("# TYPE requests_total"), 1)
-        self.assertEqual(
-            len([line for line in output.splitlines() if line.startswith("requests_total{")]),
-            1,
-        )
+        sample_lines = [line for line in output.splitlines() if line.startswith("requests_total{")]
+        self.assertEqual(len(sample_lines), 1)
+        self.assertTrue(sample_lines[0].endswith(" 2.0"))
 
     def test_cardinality_limits(self):
         registry = CollectorRegistry()

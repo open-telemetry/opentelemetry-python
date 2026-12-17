@@ -51,7 +51,6 @@ API
 ---
 """
 
-from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain
 from json import dumps
@@ -335,6 +334,9 @@ class PrometheusMetricReader(MetricReader):
             return
         self._collector.add_metrics_data(metrics_data)
 
+    def force_flush(self, timeout_millis: float = 10_000) -> bool:
+        return True
+
     def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
         self._registry.unregister(self._collector)
 
@@ -354,7 +356,7 @@ class _CustomCollector:
         resource_attribute_filter: Callable[[str], bool] | None = None,
     ):
         self._callback = None
-        self._metrics_datas: deque[MetricsData] = deque()
+        self._metrics_data: MetricsData | None = None
         self._disable_target_info = disable_target_info
         self._target_info = None
         self._prefix = prefix
@@ -363,8 +365,7 @@ class _CustomCollector:
 
     def add_metrics_data(self, metrics_data: MetricsData) -> None:
         """Add metrics to Prometheus data"""
-        self._metrics_datas.clear()
-        self._metrics_datas.append(metrics_data)
+        self._metrics_data = metrics_data
 
     def collect(self) -> Iterable[PrometheusMetric]:
         """Collect fetches the metrics from OpenTelemetry
@@ -376,12 +377,14 @@ class _CustomCollector:
             self._callback()
 
         metric_family_id_metric_family = {}
+        metrics_data = self._metrics_data
+        self._metrics_data = None
 
-        if len(self._metrics_datas):
+        if metrics_data is not None:
             if not self._disable_target_info:
                 if self._target_info is None:
                     attributes: Attributes = {}
-                    for res in self._metrics_datas[0].resource_metrics:
+                    for res in metrics_data.resource_metrics:
                         attributes = {**attributes, **res.resource.attributes}
 
                     if attributes:
@@ -391,8 +394,7 @@ class _CustomCollector:
                 if self._target_info is not None:
                     metric_family_id_metric_family[_TARGET_INFO_NAME] = self._target_info
 
-        while self._metrics_datas:
-            self._translate_to_prometheus(self._metrics_datas.popleft(), metric_family_id_metric_family)
+            self._translate_to_prometheus(metrics_data, metric_family_id_metric_family)
 
             if metric_family_id_metric_family:
                 yield from metric_family_id_metric_family.values()
