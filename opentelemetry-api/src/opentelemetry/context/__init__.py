@@ -7,7 +7,7 @@ import logging
 import os
 from collections.abc import Iterator, Mapping
 from contextvars import Token
-from typing import Any, Generic, TypeVar, cast, overload
+from typing import Any, Generic, TypeVar, overload
 from uuid import uuid4
 
 # pylint: disable=wrong-import-position
@@ -19,7 +19,6 @@ from opentelemetry.util._decorator import _agnosticcontextmanager
 logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
-_U = TypeVar("_U")
 
 
 def _load_runtime_context() -> _RuntimeContext:
@@ -62,50 +61,15 @@ def create_key(keyname: str) -> str:
     return keyname + "-" + str(uuid4())
 
 
-def get_value(key: str, context: Context | None = None) -> object:
-    """To access the local state of a concern, the RuntimeContext API
-    provides a function which takes a context and a key as input,
-    and returns a value.
-
-    Args:
-        key: The key of the value to retrieve.
-        context: The context from which to retrieve the value, if None, the current context is used.
-
-    Returns:
-        The value associated with the key.
-    """
-    return context.get(key) if context is not None else get_current().get(key)
-
-
-def set_value(key: str, value: object, context: Context | None = None) -> Context:
-    """To record the local state of a cross-cutting concern, the
-    RuntimeContext API provides a function which takes a context, a
-    key, and a value as input, and returns an updated context
-    which contains the new value.
-
-    Args:
-        key: The key of the entry to set.
-        value: The value of the entry to set.
-        context: The context to copy, if None, the current context is used.
-
-    Returns:
-        A new `Context` containing the value set.
-    """
-    if context is None:
-        context = get_current()
-    new_values = context.copy()
-    new_values[key] = value
-    return Context(new_values)
-
-
 class ContextKey(Generic[_T]):
     """A typed key for storing and retrieving values in an OpenTelemetry ``Context``.
 
-    Provides ``ContextVar``-like typed ergonomics (``.get()``, ``.set()``,
-    ``.delete()``, ``.use()``) while keeping state inside OpenTelemetry's
-    immutable ``Context`` so it propagates automatically with ``get_current()``,
-    explicit ``context=...`` APIs (such as ``start_span`` and
-    ``SpanProcessor.on_start``), and ``contextvars.copy_context()``.
+    Pass a ``ContextKey`` to :func:`get_value`, :func:`set_value`, or
+    :func:`set_values` for static type safety, default values, and clear
+    absent-vs-``None`` semantics while keeping state inside OpenTelemetry's
+    immutable ``Context`` so it propagates automatically with
+    :func:`get_current`, explicit ``context=...`` APIs (such as ``start_span``
+    and ``SpanProcessor.on_start``), and ``contextvars.copy_context()``.
 
     By default (``unique=True``), each instance allocates a unique underlying
     key via :func:`create_key` to prevent accidental collisions. Pass
@@ -129,29 +93,11 @@ class ContextKey(Generic[_T]):
 
     __slots__ = ("_default", "_key", "_name")
 
-    @overload
     def __init__(
         self,
         name: str,
         *,
-        default: _T,
-        unique: bool = True,
-    ) -> None: ...
-
-    @overload
-    def __init__(
-        self: ContextKey[_U | None],
-        name: str,
-        *,
-        default: None = None,
-        unique: bool = True,
-    ) -> None: ...
-
-    def __init__(
-        self,
-        name: str,
-        *,
-        default: Any = None,
+        default: _T = None,  # type: ignore[assignment]
         unique: bool = True,
     ) -> None:
         self._name = name
@@ -173,70 +119,6 @@ class ContextKey(Generic[_T]):
         """The default value returned when this key is absent from a ``Context``."""
         return self._default
 
-    def get(self, context: Context | None = None) -> _T:
-        """Retrieve this key's value from ``context`` (or the current Context).
-
-        Args:
-            context: Context to read from; if None, reads :func:`get_current`.
-
-        Returns:
-            The stored value if present, otherwise :attr:`default`.
-        """
-        target = get_current() if context is None else context
-        if self._key in target:
-            return cast("_T", target[self._key])
-        return self._default
-
-    def set(self, value: _T, context: Context | None = None) -> Context:
-        """Return a new ``Context`` with this key set to ``value``.
-
-        Args:
-            value: The value to associate with this key.
-            context: Context to copy; if None, copies :func:`get_current`.
-
-        Returns:
-            A new immutable ``Context`` containing ``value``.
-        """
-        return set_value(self._key, value, context=context)
-
-    def delete(self, context: Context | None = None) -> Context:
-        """Return a ``Context`` with this key removed (falling back to :attr:`default`).
-
-        Args:
-            context: Context to copy; if None, uses :func:`get_current`.
-
-        Returns:
-            A ``Context`` without this key (or ``context`` unchanged if absent).
-        """
-        target = get_current() if context is None else context
-        if self._key not in target:
-            return target
-        new_values = target.copy()
-        del new_values[self._key]
-        return Context(new_values)
-
-    @_agnosticcontextmanager
-    def use(self, value: _T, context: Context | None = None) -> Iterator[Context]:
-        """Activate a ``Context`` with this key set to ``value`` for a ``with`` block or decorated function.
-
-        Supports both synchronous and ``async def`` functions when used as a
-        decorator. Do not hold open across a ``yield`` in a generator or async
-        generator.
-
-        Args:
-            value: The value to associate with this key while active.
-            context: Base context to copy; if None, copies :func:`get_current`.
-
-        Yields:
-            The newly activated ``Context``.
-        """
-        ctx = self.set(value, context=context)
-        token = attach(ctx)
-        try:
-            yield ctx
-        finally:
-            detach(token)
-
     def __eq__(self, other: object) -> bool:
         if isinstance(other, ContextKey):
             return self._key == other._key
@@ -247,6 +129,82 @@ class ContextKey(Generic[_T]):
 
     def __repr__(self) -> str:
         return f"ContextKey(name={self._name!r}, key={self._key!r})"
+
+
+@overload
+def get_value(key: ContextKey[_T], context: Context | None = None) -> _T: ...
+
+
+@overload
+def get_value(key: str, context: Context | None = None) -> object: ...
+
+
+def get_value(
+    key: str | ContextKey[Any],
+    context: Context | None = None,
+) -> object:
+    """To access the local state of a concern, the RuntimeContext API
+    provides a function which takes a context and a key as input,
+    and returns a value.
+
+    When ``key`` is a :class:`ContextKey`, returns the stored value if present
+    (preserving explicit ``None`` values) or ``key.default`` if absent.
+
+    Args:
+        key: The key of the value to retrieve (a string key or :class:`ContextKey`).
+        context: The context from which to retrieve the value, if None, the current context is used.
+
+    Returns:
+        The value associated with the key.
+    """
+    target = get_current() if context is None else context
+    if isinstance(key, ContextKey):
+        if key.key in target:
+            return target[key.key]
+        return key.default
+    return target.get(key)
+
+
+@overload
+def set_value(
+    key: ContextKey[_T],
+    value: _T,
+    context: Context | None = None,
+) -> Context: ...
+
+
+@overload
+def set_value(
+    key: str,
+    value: object,
+    context: Context | None = None,
+) -> Context: ...
+
+
+def set_value(
+    key: str | ContextKey[Any],
+    value: object,
+    context: Context | None = None,
+) -> Context:
+    """To record the local state of a cross-cutting concern, the
+    RuntimeContext API provides a function which takes a context, a
+    key, and a value as input, and returns an updated context
+    which contains the new value.
+
+    Args:
+        key: The key of the entry to set (a string key or :class:`ContextKey`).
+        value: The value of the entry to set.
+        context: The context to copy, if None, the current context is used.
+
+    Returns:
+        A new `Context` containing the value set.
+    """
+    if context is None:
+        context = get_current()
+    new_values = context.copy()
+    raw_key = key.key if isinstance(key, ContextKey) else key
+    new_values[raw_key] = value
+    return Context(new_values)
 
 
 def set_values(
@@ -324,6 +282,28 @@ def detach(token: Token[Context]) -> None:
         logger.exception("Failed to detach context")
 
 
+@_agnosticcontextmanager
+def use_context(context: Context) -> Iterator[Context]:
+    """Activate ``context`` for the duration of a ``with`` block or decorated function.
+
+    Supports both synchronous and ``async def`` functions when used as a
+    decorator. Do not hold this context manager open across a ``yield`` in a
+    generator or async generator, as detaching after ``yield`` can leak context
+    to the consumer or fail when finalized in another task.
+
+    Args:
+        context: The Context to activate.
+
+    Yields:
+        The activated ``context``.
+    """
+    token = attach(context)
+    try:
+        yield context
+    finally:
+        detach(token)
+
+
 # FIXME This is a temporary location for the suppress instrumentation key.
 # Once the decision around how to suppress instrumentation is made in the
 # spec, this key should be moved accordingly.
@@ -341,4 +321,5 @@ __all__ = [
     "get_value",
     "set_value",
     "set_values",
+    "use_context",
 ]

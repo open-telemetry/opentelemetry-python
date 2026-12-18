@@ -31,8 +31,8 @@ For example:
        context.detach(token)
 
 For typed access with default values and scoped activation, use
-:class:`~opentelemetry.context.ContextKey` (and :func:`~opentelemetry.context.set_values`
-to update multiple keys in a single copy):
+:class:`~opentelemetry.context.ContextKey`, :func:`~opentelemetry.context.use_context`,
+and :func:`~opentelemetry.context.set_values` (to update multiple keys in a single copy):
 
 .. code-block:: python
 
@@ -40,8 +40,8 @@ to update multiple keys in a single copy):
 
    INCLUDE_CONTENT = context.ContextKey("include_content", default=False)
 
-   with INCLUDE_CONTENT.use(True):
-       print(INCLUDE_CONTENT.get())
+   with context.use_context(context.set_value(INCLUDE_CONTENT, True)):
+       print(context.get_value(INCLUDE_CONTENT))
        # True
 
 Module contents
