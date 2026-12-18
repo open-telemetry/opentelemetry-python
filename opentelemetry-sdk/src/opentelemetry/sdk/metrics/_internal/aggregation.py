@@ -28,6 +28,7 @@ from opentelemetry.metrics import (
     UpDownCounter,
     _Gauge,
 )
+from opentelemetry.metrics._internal.instrument import _HistogramAdvisory
 from opentelemetry.sdk.metrics._internal.exemplar import (
     Exemplar,
     ExemplarReservoirBuilder,
@@ -337,6 +338,8 @@ class _SumAggregation(_Aggregation[Sum]):
             if value is None:
                 # This happens when the corresponding instrument callback
                 # does not produce measurements.
+                if collection_aggregation_temporality is AggregationTemporality.DELTA:
+                    self._previous_collection_start_nano = collection_start_nano
                 return None
 
             if collection_aggregation_temporality is AggregationTemporality.DELTA:
@@ -370,9 +373,11 @@ class _LastValueAggregation(_Aggregation[GaugePoint]):
         attributes: Attributes,
         reservoir_builder: ExemplarReservoirBuilder,
         instrument_is_synchronous: bool,
+        start_time_unix_nano: int = 0,
     ):
         super().__init__(attributes, reservoir_builder)
         self._instrument_is_synchronous = instrument_is_synchronous
+        self._start_time_unix_nano = start_time_unix_nano
         self._value = None
 
     def aggregate(self, measurement: Measurement, should_sample_exemplar: bool = True):
@@ -390,6 +395,9 @@ class _LastValueAggregation(_Aggregation[GaugePoint]):
         Atomically return a point for the current value of the metric.
         """
         with self._lock:
+            start_time_unix_nano = self._start_time_unix_nano
+            if collection_aggregation_temporality is AggregationTemporality.DELTA:
+                self._start_time_unix_nano = collection_start_nano
             if self._value is None:
                 return None
             value = self._value
@@ -404,7 +412,7 @@ class _LastValueAggregation(_Aggregation[GaugePoint]):
         return NumberDataPoint(
             attributes=self._attributes,
             exemplars=exemplars,
-            start_time_unix_nano=None,
+            start_time_unix_nano=start_time_unix_nano,
             time_unix_nano=collection_start_nano,
             value=value,
         )
@@ -427,6 +435,16 @@ _DEFAULT_EXPLICIT_BUCKET_HISTOGRAM_AGGREGATION_BOUNDARIES: Sequence[float] = (
     7500.0,
     10000.0,
 )
+
+
+def _explicit_bucket_boundaries_from_advisory(
+    instrument: _Instrument,
+) -> Sequence[float] | None:
+    """Returns the advised boundaries, or `None` for instruments without a
+    histogram advisory, such as non-histogram instruments selected by a view."""
+
+    advisory = getattr(instrument, "_advisory", None)
+    return advisory.explicit_bucket_boundaries if isinstance(advisory, _HistogramAdvisory) else None
 
 
 class _ExplicitBucketHistogramAggregation(_Aggregation[HistogramPoint]):
@@ -1164,7 +1182,7 @@ class DefaultAggregation(Aggregation):
             )
 
         if isinstance(instrument, Histogram):
-            boundaries = instrument._advisory.explicit_bucket_boundaries
+            boundaries = _explicit_bucket_boundaries_from_advisory(instrument)
             return _ExplicitBucketHistogramAggregation(
                 attributes,
                 reservoir_builder=reservoir_factory(_ExplicitBucketHistogramAggregation),
@@ -1178,6 +1196,7 @@ class DefaultAggregation(Aggregation):
                 attributes,
                 reservoir_builder=reservoir_factory(_LastValueAggregation),
                 instrument_is_synchronous=False,
+                start_time_unix_nano=start_time_unix_nano,
             )
 
         if isinstance(instrument, _Gauge):
@@ -1185,6 +1204,7 @@ class DefaultAggregation(Aggregation):
                 attributes,
                 reservoir_builder=reservoir_factory(_LastValueAggregation),
                 instrument_is_synchronous=True,
+                start_time_unix_nano=start_time_unix_nano,
             )
 
         # pylint: disable=broad-exception-raised
@@ -1277,9 +1297,7 @@ class ExplicitBucketHistogramAggregation(Aggregation):
         if self._boundaries is not None:
             boundaries = self._boundaries
         else:
-            # guard for usage with instruments without advisory
-            advisory = getattr(instrument, "_advisory", None)
-            boundaries = advisory.explicit_bucket_boundaries if advisory is not None else None
+            boundaries = _explicit_bucket_boundaries_from_advisory(instrument)
 
         return _ExplicitBucketHistogramAggregation(
             attributes,
@@ -1338,6 +1356,7 @@ class LastValueAggregation(Aggregation):
             attributes,
             reservoir_builder=reservoir_factory(_LastValueAggregation),
             instrument_is_synchronous=isinstance(instrument, Synchronous),
+            start_time_unix_nano=start_time_unix_nano,
         )
 
 

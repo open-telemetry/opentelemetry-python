@@ -16,6 +16,8 @@ from unittest.mock import Mock, patch
 import pytest
 
 from opentelemetry.sdk.environment_variables import (
+    OTEL_METRIC_EXPORT_INTERVAL,
+    OTEL_METRIC_EXPORT_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
 )
 from opentelemetry.sdk.metrics import (
@@ -151,6 +153,29 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
         with self.assertLogs(level=WARNING):
             pmr.shutdown()
 
+    def test_env_vars(self):
+        for env, expected_interval, expected_timeout in (
+            ({OTEL_METRIC_EXPORT_INTERVAL: "1000", OTEL_METRIC_EXPORT_TIMEOUT: " 500 "}, 1000, 500),
+            ({OTEL_METRIC_EXPORT_INTERVAL: "", OTEL_METRIC_EXPORT_TIMEOUT: "  "}, 60000, 30000),
+        ):
+            with self.subTest(env=env), patch.dict("os.environ", env, clear=True):
+                with self.assertNoLogs("opentelemetry.sdk.environment_variables._internal", level=WARNING):
+                    pmr = PeriodicExportingMetricReader(FakeMetricsExporter())
+                self.assertEqual(pmr._export_interval_millis, expected_interval)
+                self.assertEqual(pmr._export_timeout_millis, expected_timeout)
+                pmr.shutdown()
+
+    def test_invalid_env_vars_warn_and_use_defaults(self):
+        for bad_value in ("abc", "-100", "nan", "0", "1.5"):
+            env = {OTEL_METRIC_EXPORT_INTERVAL: bad_value, OTEL_METRIC_EXPORT_TIMEOUT: bad_value}
+            with self.subTest(bad_value=bad_value), patch.dict("os.environ", env, clear=True):
+                with self.assertLogs("opentelemetry.sdk.environment_variables._internal", level=WARNING) as logs:
+                    pmr = PeriodicExportingMetricReader(FakeMetricsExporter())
+                self.assertEqual(len(logs.records), 2)
+                self.assertEqual(pmr._export_interval_millis, 60000)
+                self.assertEqual(pmr._export_timeout_millis, 30000)
+                pmr.shutdown()
+
     def _create_periodic_reader(
         self,
         metrics_data: MetricsData,
@@ -195,22 +220,38 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
     def test_ticker_value_exception_on_zero(self):
         exporter = FakeMetricsExporter()
         exporter.export = Mock()
-        self.assertRaises(
-            ValueError,
-            PeriodicExportingMetricReader,
-            exporter,
-            export_interval_millis=0,
-        )
+        with self.assertRaisesRegex(ValueError, r"interval value 0.* is invalid and needs to be larger than zero\."):
+            PeriodicExportingMetricReader(
+                exporter,
+                export_interval_millis=0,
+            )
 
     def test_ticker_value_exception_on_negative(self):
         exporter = FakeMetricsExporter()
         exporter.export = Mock()
-        self.assertRaises(
-            ValueError,
-            PeriodicExportingMetricReader,
-            exporter,
-            export_interval_millis=-100,
-        )
+        with self.assertRaisesRegex(ValueError, r"interval value -100.* is invalid and needs to be larger than zero\."):
+            PeriodicExportingMetricReader(
+                exporter,
+                export_interval_millis=-100,
+            )
+
+    def test_timeout_value_exception_on_zero(self):
+        exporter = FakeMetricsExporter()
+        exporter.export = Mock()
+        with self.assertRaisesRegex(ValueError, r"timeout value 0.* is invalid and needs to be larger than zero\."):
+            PeriodicExportingMetricReader(
+                exporter,
+                export_timeout_millis=0,
+            )
+
+    def test_timeout_value_exception_on_negative(self):
+        exporter = FakeMetricsExporter()
+        exporter.export = Mock()
+        with self.assertRaisesRegex(ValueError, r"timeout value -100.* is invalid and needs to be larger than zero\."):
+            PeriodicExportingMetricReader(
+                exporter,
+                export_timeout_millis=-100,
+            )
 
     @pytest.mark.flaky(max_runs=3, min_passes=1)
     def test_ticker_collects_metrics(self):
@@ -389,6 +430,7 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
         point = metric.data.data_points[0]
         histogram = cast(HistogramDataPoint, point)
         self.assertEqual(histogram.count, 1)
+        self.assertEqual(histogram.explicit_bounds, ())
         attrs = histogram.attributes
         assert attrs is not None
         self.assertEqual(attrs["otel.component.type"], "periodic_metric_reader")

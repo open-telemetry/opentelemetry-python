@@ -122,7 +122,7 @@ class OTLPSpanExporter(SpanExporter):
             client_key_file: Path to the client key file for mTLS.
             client_certificate_file: Path to the client certificate file for mTLS.
             headers: Headers to send with each export request.
-            timeout: Timeout in seconds for each export request.
+            timeout: Timeout in seconds for each export request. Zero disables the deadline.
             compression: Compression to use; one of none, gzip, deflate.
             session: Requests session to use at export.
             max_request_size: Maximum size in bytes of a serialized request,
