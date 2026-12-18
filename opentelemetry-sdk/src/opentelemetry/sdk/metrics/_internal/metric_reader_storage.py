@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections import defaultdict
-from collections.abc import Sequence  # pylint: disable-next=unused-import
+from collections.abc import Sequence  # pylint: disable=unused-import
 from logging import getLogger
 from threading import RLock
 from time import time_ns
@@ -34,15 +34,17 @@ from opentelemetry.sdk.metrics._internal.instrument import (
     _Instrument,
 )
 from opentelemetry.sdk.metrics._internal.measurement import Measurement
+
+# pylint: disable=unused-import
 from opentelemetry.sdk.metrics._internal.point import (
     ExponentialHistogram,
-    ExponentialHistogramDataPoint,  # pylint: disable-next=unused-import
+    ExponentialHistogramDataPoint,
     Gauge,
     Histogram,
-    HistogramDataPoint,  # pylint: disable-next=unused-import
+    HistogramDataPoint,
     Metric,
     MetricsData,
-    NumberDataPoint,  # pylint: disable-next=unused-import
+    NumberDataPoint,
     ResourceMetrics,
     ScopeMetrics,
     Sum,
