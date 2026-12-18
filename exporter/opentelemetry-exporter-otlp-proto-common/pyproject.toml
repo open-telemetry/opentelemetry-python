@@ -28,6 +28,7 @@ classifiers = [
 ]
 dependencies = [
   "opentelemetry-proto == 1.47.0.dev",
+  "opentelemetry-sdk ~= 1.47.0.dev",
 ]
 
 [project.urls]

@@ -30,7 +30,6 @@ from opentelemetry.exporter.otlp.proto.common.trace_encoder import (
 )
 from opentelemetry.exporter.otlp.proto.grpc.exporter import (
     _RETRYABLE_ERROR_CODES,
-    InvalidCompressionValueException,
     OTLPExporterMixin,
     environ_to_compression,
 )
@@ -357,8 +356,13 @@ class TestOTLPExporterMixin(TestCase):
             self.assertIsNone(
                 environ_to_compression("missing_key"),
             )
-            with self.assertRaises(InvalidCompressionValueException):
-                environ_to_compression("test_invalid")
+            self.assertEqual(environ_to_compression("test_empty", "test_gzip"), Compression.Gzip)
+            self.assertEqual(environ_to_compression(environ_key="test_gzip"), Compression.Gzip)
+            with self.assertLogs(level=WARNING) as logs:
+                self.assertIsNone(environ_to_compression("test_invalid"))
+            self.assertIn("test_invalid", logs.records[0].getMessage())
+            with self.assertLogs(level=WARNING):
+                self.assertEqual(environ_to_compression("test_invalid", "test_gzip"), Compression.Gzip)
 
     # pylint: disable=no-self-use
     @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.insecure_channel")
