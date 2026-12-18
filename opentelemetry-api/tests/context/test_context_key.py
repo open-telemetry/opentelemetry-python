@@ -57,6 +57,42 @@ class TestContextKeyAndSetValues(unittest.TestCase):
         # Interoperates with raw get_value / set_value via .key
         self.assertEqual(context.get_value(key_a.key, ctx), "secret")
 
+    def test_context_key_raw_string_unique_false(self) -> None:
+        shared_a = ContextKey[str | None]("shared.key", unique=False)
+        shared_b = ContextKey[str | None]("shared.key", unique=False)
+        shared_flag = ContextKey("shared.flag", default=False, unique=False)
+
+        self.assertEqual(shared_a.name, "shared.key")
+        self.assertEqual(shared_a.key, "shared.key")
+        self.assertEqual(shared_a, shared_b)
+        self.assertEqual(hash(shared_a), hash(shared_b))
+        self.assertIs(shared_flag.get(), False)
+
+        # Two instances with unique=False share the same Context slot
+        ctx = shared_a.set("from-a")
+        self.assertEqual(shared_b.get(ctx), "from-a")
+        self.assertEqual(context.get_value("shared.key", ctx), "from-a")
+
+        # Interoperates with raw string set_value / set_values
+        raw_ctx = context.set_value("shared.key", "from-raw")
+        self.assertEqual(shared_a.get(raw_ctx), "from-raw")
+        batch_ctx = set_values({"shared.flag": True}, context=raw_ctx)
+        self.assertIs(shared_flag.get(batch_ctx), True)
+
+        # Can wrap an existing key created with create_key()
+        existing = context.create_key("legacy_flag")
+        wrapped = ContextKey(existing, default=False, unique=False)
+        self.assertEqual(wrapped.key, existing)
+        with wrapped.use(True):
+            self.assertIs(context.get_value(existing), True)
+            self.assertIs(wrapped.get(), True)
+        self.assertIs(wrapped.get(), False)
+
+        # delete() removes the raw key and falls back to default
+        deleted = shared_flag.delete(batch_ctx)
+        self.assertNotIn("shared.flag", deleted)
+        self.assertIs(shared_flag.get(deleted), False)
+
     def test_context_key_use_block_and_decorators(self) -> None:
         agent = ContextKey[str | None]("agent")
 

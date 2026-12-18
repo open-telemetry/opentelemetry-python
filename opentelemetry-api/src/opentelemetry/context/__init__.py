@@ -107,7 +107,11 @@ class ContextKey(Generic[_T]):
     explicit ``context=...`` APIs (such as ``start_span`` and
     ``SpanProcessor.on_start``), and ``contextvars.copy_context()``.
 
-    Each instance allocates a unique underlying key via :func:`create_key`.
+    By default (``unique=True``), each instance allocates a unique underlying
+    key via :func:`create_key` to prevent accidental collisions. Pass
+    ``unique=False`` to use ``name`` verbatim as the underlying ``Context``
+    string key (for example, to share a well-known string key across decoupled
+    packages or to wrap an existing key created with :func:`create_key`).
 
     When to use ``ContextKey`` vs. :class:`contextvars.ContextVar`:
         OpenTelemetry's ``Context`` is a single immutable snapshot restored as
@@ -126,7 +130,13 @@ class ContextKey(Generic[_T]):
     __slots__ = ("_default", "_key", "_name")
 
     @overload
-    def __init__(self, name: str, *, default: _T) -> None: ...
+    def __init__(
+        self,
+        name: str,
+        *,
+        default: _T,
+        unique: bool = True,
+    ) -> None: ...
 
     @overload
     def __init__(
@@ -134,6 +144,7 @@ class ContextKey(Generic[_T]):
         name: str,
         *,
         default: None = None,
+        unique: bool = True,
     ) -> None: ...
 
     def __init__(
@@ -141,9 +152,10 @@ class ContextKey(Generic[_T]):
         name: str,
         *,
         default: Any = None,
+        unique: bool = True,
     ) -> None:
         self._name = name
-        self._key = create_key(name)
+        self._key = create_key(name) if unique else name
         self._default: _T = default
 
     @property
