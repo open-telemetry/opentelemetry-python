@@ -4,6 +4,7 @@
 # pylint: disable=protected-access,too-many-public-methods
 
 import gzip
+import math
 import os
 import threading
 import time
@@ -364,6 +365,18 @@ class TestOTLPSpanExporter(unittest.TestCase):
                 headers = Mocket.last_request().headers
                 self.assertEqual(headers["x-api-key"], "secret")
 
+    def test_zero_timeout_precedence(self):
+        for timeout, env, expected in (
+            (0, {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "5"}, math.inf),
+            (None, {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "0", OTEL_EXPORTER_OTLP_TIMEOUT: "5"}, math.inf),
+            (None, {OTEL_EXPORTER_OTLP_TIMEOUT: "0"}, math.inf),
+            (5, {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "0"}, 5),
+        ):
+            with self.subTest(timeout=timeout, env=env), patch.dict(os.environ, env, clear=True):
+                exporter = OTLPSpanExporter(timeout=timeout)
+                self.addCleanup(exporter.shutdown)
+                self.assertEqual(exporter._client._timeout, expected)
+
     def test_configuration_precedence(self):
         common_env = {
             OTEL_EXPORTER_OTLP_ENDPOINT: "http://common.example:4318",
@@ -543,7 +556,7 @@ class TestOTLPSpanExporter(unittest.TestCase):
                 self.assertEqual(len(Mocket.request_list()), 2)
 
     def test_export_non_retryable_status_codes(self):
-        for status_code in (400, 401, 403, 404, 408, 500, 501):
+        for status_code in (302, 308, 400, 401, 403, 404, 408, 500, 501):
             with self.subTest(status_code=status_code), Mocketizer():
                 Entry.single_register(Entry.POST, _TEST_ENDPOINT, status=status_code)
                 exporter = OTLPSpanExporter(endpoint=_TEST_ENDPOINT)
