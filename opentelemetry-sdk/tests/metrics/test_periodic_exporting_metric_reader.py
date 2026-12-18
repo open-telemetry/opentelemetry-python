@@ -239,7 +239,9 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
     def test_zero_export_timeout_millis(self):
         for argument, env, expected in ((0, "5000", math.inf), (None, "0", math.inf), (5000, "0", 5000)):
             with self.subTest(argument=argument, env=env), patch.dict(os.environ, {OTEL_METRIC_EXPORT_TIMEOUT: env}):
-                pmr = PeriodicExportingMetricReader(FakeMetricsExporter(), export_timeout_millis=argument)
+                pmr = PeriodicExportingMetricReader(
+                    FakeMetricsExporter(), export_interval_millis=math.inf, export_timeout_millis=argument
+                )
                 self.addCleanup(pmr.shutdown)
                 self.assertEqual(pmr._export_timeout_millis, expected)
 
