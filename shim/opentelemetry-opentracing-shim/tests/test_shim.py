@@ -6,6 +6,8 @@
 
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest import TestCase
 from unittest.mock import Mock
 
@@ -13,6 +15,7 @@ import opentracing
 
 from opentelemetry import context as context_api
 from opentelemetry import trace
+from opentelemetry.baggage import get_all
 from opentelemetry.propagate import get_global_textmap, set_global_textmap
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.shim.opentracing_shim import (
@@ -571,6 +574,41 @@ class TestShim(TestCase):
         span_shim.set_baggage_item(1, 2)
 
         self.assertTrue(span_shim.get_baggage_item(1), 2)
+
+    def test_set_baggage_item_preserves_context_snapshots(self):
+        with self.shim.start_span("baggage snapshots") as span:
+            original = span.context
+
+            span.set_baggage_item("key", "first")
+            first = span.context
+            span.set_baggage_item("key", "second")
+            span.set_baggage_item("other", "value")
+            current = span.context
+
+            self.assertEqual(get_all(original.baggage), {})
+            self.assertEqual(get_all(first.baggage), {"key": "first"})
+            self.assertIsNot(first, original)
+            self.assertIsNot(current, first)
+            self.assertIs(current.unwrap(), original.unwrap())
+            self.assertEqual(get_all(current.baggage), {"key": "second", "other": "value"})
+            self.assertEqual(span.get_baggage_item("key"), "second")
+
+    def test_concurrent_baggage_updates_preserve_each_item(self):
+        items = {f"key-{index}": f"value-{index}" for index in range(8)}
+        barrier = Barrier(len(items), timeout=5)
+
+        with self.shim.start_span("concurrent baggage") as span:
+
+            def set_item(item):
+                key, value = item
+                barrier.wait()
+                span.set_baggage_item(key, value)
+                self.assertEqual(span.get_baggage_item(key), value)
+
+            with ThreadPoolExecutor(max_workers=len(items)) as executor:
+                list(executor.map(set_item, items.items()))
+
+            self.assertEqual(get_all(span.context.baggage), items)
 
     def test_active(self):
         """Test that the active property and start_active_span return the same
