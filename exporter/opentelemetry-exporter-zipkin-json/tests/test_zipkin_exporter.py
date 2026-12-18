@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import ipaddress
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -49,6 +50,27 @@ class TestZipkinExporter(unittest.TestCase):
         self.assertEqual(exporter.local_node.ipv6, None)
         self.assertEqual(exporter.local_node.port, None)
 
+    def test_constructor_v1_default_endpoint(self):
+        with patch.dict(os.environ):
+            os.environ.pop(OTEL_EXPORTER_ZIPKIN_ENDPOINT, None)
+            exporter = ZipkinExporter(version=Protocol.V1)
+
+        self.assertEqual(exporter.endpoint, "http://localhost:9411/api/v1/spans")
+
+    def test_constructor_v1_endpoint_env_var_takes_precedence(self):
+        os_endpoint = "https://foo:9911/path"
+        with patch.dict(os.environ, {OTEL_EXPORTER_ZIPKIN_ENDPOINT: os_endpoint}):
+            exporter = ZipkinExporter(version=Protocol.V1)
+
+        self.assertEqual(exporter.endpoint, os_endpoint)
+
+    def test_constructor_v1_explicit_endpoint_takes_precedence(self):
+        endpoint = "https://foo:9911/path"
+        with patch.dict(os.environ, {OTEL_EXPORTER_ZIPKIN_ENDPOINT: "https://env:9911/path"}):
+            exporter = ZipkinExporter(version=Protocol.V1, endpoint=endpoint)
+
+        self.assertEqual(exporter.endpoint, endpoint)
+
     def test_constructor_env_vars(self):
         os_endpoint = "https://foo:9911/path"
         os.environ[OTEL_EXPORTER_ZIPKIN_ENDPOINT] = os_endpoint
@@ -62,6 +84,52 @@ class TestZipkinExporter(unittest.TestCase):
         self.assertEqual(exporter.local_node.ipv6, None)
         self.assertEqual(exporter.local_node.port, None)
         self.assertEqual(exporter.timeout, 15)
+
+    def test_constructor_invalid_timeout_env_var_falls_back(self):
+        with patch.dict(os.environ, {OTEL_EXPORTER_ZIPKIN_TIMEOUT: "10s"}):
+            with self.assertLogs("opentelemetry.exporter.zipkin.json", level="WARNING") as cm:
+                exporter = ZipkinExporter()
+
+            self.assertEqual(exporter.timeout, 10)
+            self.assertEqual(len(cm.records), 1)
+            self.assertTrue(
+                any("Invalid value" in message for message in cm.output),
+                cm.output,
+            )
+
+    def test_constructor_empty_timeout_env_var_falls_back(self):
+        for value in ("", " ", "\t\n"):
+            with self.subTest(value=value), patch.dict(os.environ, {OTEL_EXPORTER_ZIPKIN_TIMEOUT: value}):
+                with self.assertNoLogs("opentelemetry.exporter.zipkin.json", level="WARNING"):
+                    exporter = ZipkinExporter()
+                self.assertEqual(exporter.timeout, 10)
+
+    def test_constructor_unset_timeout_env_var_uses_default(self):
+        with patch.dict(os.environ):
+            os.environ.pop(OTEL_EXPORTER_ZIPKIN_TIMEOUT, None)
+            with self.assertNoLogs("opentelemetry.exporter.zipkin.json", level="WARNING"):
+                exporter = ZipkinExporter()
+            self.assertEqual(exporter.timeout, 10)
+
+    def test_constructor_numeric_timeout_env_var_preserves_values(self):
+        for value, expected in (("15", 15), (" 15 ", 15), ("0", 0), ("-1", -1)):
+            with self.subTest(value=value), patch.dict(os.environ, {OTEL_EXPORTER_ZIPKIN_TIMEOUT: value}):
+                with self.assertNoLogs("opentelemetry.exporter.zipkin.json", level="WARNING"):
+                    exporter = ZipkinExporter()
+                self.assertEqual(exporter.timeout, expected)
+
+    def test_constructor_explicit_timeout_ignores_invalid_env_var(self):
+        for value in ("10s", "", "\t\n"):
+            with self.subTest(value=value), patch.dict(os.environ, {OTEL_EXPORTER_ZIPKIN_TIMEOUT: value}):
+                with self.assertNoLogs("opentelemetry.exporter.zipkin.json", level="WARNING"):
+                    exporter = ZipkinExporter(timeout=7)
+                self.assertEqual(exporter.timeout, 7)
+
+    def test_constructor_explicit_timeout_preserves_truthiness(self):
+        with patch.dict(os.environ, {OTEL_EXPORTER_ZIPKIN_TIMEOUT: "15"}):
+            with self.assertNoLogs("opentelemetry.exporter.zipkin.json", level="WARNING"):
+                self.assertEqual(ZipkinExporter(timeout=0).timeout, 15)
+                self.assertEqual(ZipkinExporter(timeout=-1).timeout, -1)
 
     def test_constructor_protocol_endpoint(self):
         """Test the constructor for the common usage of providing the
@@ -148,6 +216,42 @@ class TestZipkinExporter(unittest.TestCase):
         exporter = ZipkinExporter()
         exporter.export([span])
         self.assertEqual(exporter.local_node.service_name, "test")
+
+    @patch("requests.Session.post")
+    def test_export_v1_with_default_max_tag_value_length(self, mock_post):
+        mock_post.return_value = MockResponse(200)
+        resource = Resource.create({SERVICE_NAME: "test"})
+        context = trace.SpanContext(
+            trace_id=0x000000000000000000000000DEADBEEF,
+            span_id=0x00000000DEADBEF0,
+            is_remote=False,
+        )
+        tag_value = "x" * 200
+        span = _Span(
+            "test_span",
+            context=context,
+            resource=resource,
+            attributes={"tag": tag_value},
+        )
+        span.start()
+        span.end()
+
+        with patch.dict(os.environ):
+            os.environ.pop(OTEL_EXPORTER_ZIPKIN_ENDPOINT, None)
+            exporter = ZipkinExporter(version=Protocol.V1)
+        status = exporter.export([span])
+
+        self.assertEqual(SpanExportResult.SUCCESS, status)
+        self.assertEqual(
+            mock_post.call_args.kwargs["url"],
+            "http://localhost:9411/api/v1/spans",
+        )
+        payload = json.loads(mock_post.call_args.kwargs["data"])
+        binary_annotations = payload[0]["binaryAnnotations"]
+        self.assertIn(
+            tag_value,
+            [annotation["value"] for annotation in binary_annotations],
+        )
 
     @patch("requests.Session.post")
     def test_export_shutdown(self, mock_post):

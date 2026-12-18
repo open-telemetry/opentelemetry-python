@@ -80,9 +80,27 @@ from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.trace import Span
 
 DEFAULT_ENDPOINT = "http://localhost:9411/api/v2/spans"
+DEFAULT_V1_ENDPOINT = "http://localhost:9411/api/v1/spans"
 REQUESTS_SUCCESS_STATUS_CODES = (200, 202)
+_DEFAULT_TIMEOUT = 10
 
 logger = logging.getLogger(__name__)
+
+
+def _timeout_from_env() -> int:
+    value = environ.get(OTEL_EXPORTER_ZIPKIN_TIMEOUT)
+    if value is None or not value.strip():
+        return _DEFAULT_TIMEOUT
+    try:
+        return int(value)
+    except ValueError:
+        logger.warning(
+            "Invalid value %r for %s, using default of %s seconds",
+            value,
+            OTEL_EXPORTER_ZIPKIN_TIMEOUT,
+            _DEFAULT_TIMEOUT,
+        )
+        return _DEFAULT_TIMEOUT
 
 
 class ZipkinExporter(SpanExporter):
@@ -117,7 +135,8 @@ class ZipkinExporter(SpanExporter):
         self.local_node = NodeEndpoint(local_node_ipv4, local_node_ipv6, local_node_port)
 
         if endpoint is None:
-            endpoint = environ.get(OTEL_EXPORTER_ZIPKIN_ENDPOINT) or DEFAULT_ENDPOINT
+            default_endpoint = DEFAULT_V1_ENDPOINT if version == Protocol.V1 else DEFAULT_ENDPOINT
+            endpoint = environ.get(OTEL_EXPORTER_ZIPKIN_ENDPOINT) or default_endpoint
         self.endpoint = endpoint
 
         if version == Protocol.V1:
@@ -128,7 +147,7 @@ class ZipkinExporter(SpanExporter):
         self.session = session or requests.Session()
         self.session.headers.update({"Content-Type": self.encoder.content_type()})
         self._closed = False
-        self.timeout = timeout or int(environ.get(OTEL_EXPORTER_ZIPKIN_TIMEOUT, 10))
+        self.timeout = timeout or _timeout_from_env()
 
     def export(self, spans: Sequence[Span]) -> SpanExportResult:
         # After the call to Shutdown subsequent calls to Export are
