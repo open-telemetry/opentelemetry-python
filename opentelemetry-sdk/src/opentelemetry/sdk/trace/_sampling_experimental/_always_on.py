@@ -38,7 +38,7 @@ def composable_always_on() -> ComposableSampler:
     """Returns a composable sampler that samples all spans.
 
     - Always returns a SamplingIntent with threshold set to sample all spans (threshold = 0)
-    - Sets threshold_reliable to true
+    - Sets adjusted_count_reliable to true
     - Does not add any attributes
     """
     return _always_on

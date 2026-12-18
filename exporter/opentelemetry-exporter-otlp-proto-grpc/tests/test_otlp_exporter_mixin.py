@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import math
+import os
 import threading
 import time
 import unittest
@@ -33,6 +34,9 @@ from opentelemetry.exporter.otlp.proto.grpc.exporter import (
     OTLPExporterMixin,
     environ_to_compression,
 )
+from opentelemetry.exporter.otlp.proto.grpc.log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.otlp.proto.grpc.version import __version__
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
@@ -45,8 +49,15 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2_grpc import (
 )
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
+    OTEL_EXPORTER_OTLP_CERTIFICATE,
+    OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE,
+    OTEL_EXPORTER_OTLP_CLIENT_KEY,
     OTEL_EXPORTER_OTLP_COMPRESSION,
+    OTEL_EXPORTER_OTLP_INSECURE,
+    OTEL_EXPORTER_OTLP_LOGS_TIMEOUT,
+    OTEL_EXPORTER_OTLP_METRICS_TIMEOUT,
     OTEL_EXPORTER_OTLP_TIMEOUT,
+    OTEL_EXPORTER_OTLP_TRACES_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
 )
 from opentelemetry.sdk.metrics import MeterProvider
@@ -62,6 +73,8 @@ from opentelemetry.semconv._incubating.attributes.otel_attributes import (
 from opentelemetry.test.mock_test_classes import IterEntryPoint
 
 logger = getLogger(__name__)
+
+FIXTURES_DIR = os.path.join(os.path.dirname(__file__), "fixtures")
 
 
 # The below tests use this test SpanExporter and Spans, but are testing the
@@ -235,6 +248,36 @@ class TestOTLPExporterMixin(TestCase):
                 True,
                 mock_secure,
             ),
+            (
+                "grpcs://localhost:4317",
+                None,
+                mock_secure,
+            ),
+            (
+                "grpcs://localhost:4317",
+                False,
+                mock_secure,
+            ),
+            (
+                "grpcs://localhost:4317",
+                True,
+                mock_secure,
+            ),
+            (
+                "tls://localhost:4317",
+                None,
+                mock_secure,
+            ),
+            (
+                "tls://localhost:4317",
+                False,
+                mock_secure,
+            ),
+            (
+                "tls://localhost:4317",
+                True,
+                mock_secure,
+            ),
         ]
         for endpoint, insecure, mock_method in endpoints:
             OTLPSpanExporterForTesting(endpoint=endpoint, insecure=insecure)
@@ -250,6 +293,44 @@ class TestOTLPExporterMixin(TestCase):
             )
             mock_method.reset_mock()
 
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.insecure_channel")
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.secure_channel")
+    @patch.dict("os.environ", {OTEL_EXPORTER_OTLP_INSECURE: "true"})
+    def test_secure_scheme_overrides_insecure_env(self, mock_secure, mock_insecure):
+        for scheme in ("https", "grpcs", "tls"):
+            with self.subTest(scheme=scheme):
+                OTLPSpanExporterForTesting(endpoint=f"{scheme}://localhost:4317")
+                mock_secure.assert_called_once()
+                self.assertEqual("localhost:4317", mock_secure.call_args[0][0])
+                mock_insecure.assert_not_called()
+                mock_secure.reset_mock()
+
+    @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.secure_channel")
+    # The module logger's DuplicateFilter would drop the repeated error message across subtests.
+    @patch.object(getLogger("opentelemetry.exporter.otlp.proto.grpc.exporter"), "filters", [])
+    def test_missing_certificate_files_raise(self, mock_secure):
+        missing_file = os.path.join(FIXTURES_DIR, "does-not-exist.pem")
+        valid_files = {
+            OTEL_EXPORTER_OTLP_CERTIFICATE: os.path.join(FIXTURES_DIR, "test.cert"),
+            OTEL_EXPORTER_OTLP_CLIENT_KEY: os.path.join(FIXTURES_DIR, "test-client-key.pem"),
+            OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE: os.path.join(FIXTURES_DIR, "test-client-cert.pem"),
+        }
+        for env_var in valid_files:
+            with (
+                self.subTest(env_var=env_var),
+                patch.dict("os.environ", {**valid_files, env_var: missing_file}),
+                self.assertLogs("opentelemetry.exporter.otlp.proto.grpc.exporter", level="ERROR") as logs,
+                self.assertRaises(FileNotFoundError),
+            ):
+                OTLPSpanExporterForTesting(insecure=False)
+            self.assertEqual(
+                [
+                    f"Failed to read file: {missing_file}. Please check if the file exists and is accessible.",
+                ],
+                [record.getMessage() for record in logs.records],
+            )
+        mock_secure.assert_not_called()
+
     def test_environ_to_compression(self):
         with patch.dict(
             "os.environ",
@@ -257,8 +338,17 @@ class TestOTLPExporterMixin(TestCase):
                 "test_gzip": "gzip",
                 "test_gzip_caseinsensitive_with_whitespace": " GzIp ",
                 "test_invalid": "some invalid compression",
+                "test_none": "none",
+                "test_none_caseinsensitive": " None ",
+                "test_empty": "",
             },
         ):
+            self.assertEqual(environ_to_compression("test_none"), Compression.NoCompression)
+            self.assertEqual(
+                environ_to_compression("test_none_caseinsensitive"),
+                Compression.NoCompression,
+            )
+            self.assertIsNone(environ_to_compression("test_empty"))
             self.assertEqual(environ_to_compression("test_gzip"), Compression.Gzip)
             self.assertEqual(
                 environ_to_compression("test_gzip_caseinsensitive_with_whitespace"),
@@ -554,13 +644,44 @@ class TestOTLPExporterMixin(TestCase):
             self.assertEqual(mock_trace_service.num_requests, 2)
             self.assertAlmostEqual(after - before, 1.4, delta=0.5)
 
+    def test_zero_timeout_precedence(self):
+        # pylint: disable=protected-access
+        for cls, signal_timeout in (
+            (OTLPSpanExporter, OTEL_EXPORTER_OTLP_TRACES_TIMEOUT),
+            (OTLPLogExporter, OTEL_EXPORTER_OTLP_LOGS_TIMEOUT),
+            (OTLPMetricExporter, OTEL_EXPORTER_OTLP_METRICS_TIMEOUT),
+        ):
+            for timeout, env, expected in (
+                (0, {signal_timeout: "5"}, math.inf),
+                (None, {signal_timeout: "0", OTEL_EXPORTER_OTLP_TIMEOUT: "5"}, math.inf),
+                (None, {OTEL_EXPORTER_OTLP_TIMEOUT: "0"}, math.inf),
+                (5, {signal_timeout: "0"}, 5),
+            ):
+                with self.subTest(cls=cls, timeout=timeout, env=env), patch.dict("os.environ", env, clear=True):
+                    exporter = cls(insecure=True, timeout=timeout)
+                    self.addCleanup(exporter.shutdown)
+                    self.assertEqual(exporter._timeout, expected)
+
     def test_infinite_timeout_sets_no_deadline(self):
         # pylint: disable=protected-access
-        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=math.inf)
-        exporter._client = Mock()
+        service = TraceServiceServicerWithExportParams(StatusCode.RESOURCE_EXHAUSTED)
+        add_TraceServiceServicer_to_server(service, self.server)
 
-        self.assertEqual(exporter.export([self.span]), SpanExportResult.SUCCESS)
-        self.assertIsNone(exporter._client.Export.call_args.kwargs["timeout"])
+        def recover_during_backoff(_delay):
+            service.export_result = StatusCode.OK
+            return False
+
+        for timeout in (0, math.inf):
+            with self.subTest(timeout=timeout):
+                service.export_result = StatusCode.RESOURCE_EXHAUSTED
+                exporter = OTLPSpanExporterForTesting(insecure=True, timeout=timeout)
+                self.addCleanup(exporter.shutdown)
+                with (
+                    patch.object(exporter._shutdown_in_progress, "wait", side_effect=recover_during_backoff),
+                    patch.object(exporter._client, "Export", wraps=exporter._client.Export) as rpc,
+                ):
+                    self.assertEqual(exporter.export([self.span]), SpanExportResult.SUCCESS)
+                self.assertEqual([call.kwargs["timeout"] for call in rpc.call_args_list], [None, None])
 
     @patch.dict("os.environ", {OTEL_EXPORTER_OTLP_TIMEOUT: "invalid"})
     def test_invalid_timeout_from_env_uses_default(self):

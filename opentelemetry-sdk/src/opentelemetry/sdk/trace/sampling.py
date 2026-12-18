@@ -19,7 +19,7 @@ A `TraceIdRatioBased` sampler makes a random sampling result based on the sampli
 
 If the span being sampled has a parent, `ParentBased` will respect the parent delegate sampler. Otherwise, it returns the sampling result from the given root sampler.
 
-Currently, sampling results are always made during the creation of the span. However, this might not always be the case in the future (see `OTEP #115 <https://github.com/open-telemetry/oteps/pull/115>`_).
+Currently, sampling results are always made during the creation of the span. However, this might not always be the case in the future (see the Sampling section of the SDK specification: <https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/trace/sdk.md#sampling>).
 
 Custom samplers can be created by subclassing `Sampler` and implementing `Sampler.should_sample` as well as `Sampler.get_description`.
 
@@ -127,7 +127,6 @@ from __future__ import annotations
 import abc
 import enum
 import math
-import os
 from collections.abc import Sequence
 from logging import getLogger
 from types import MappingProxyType
@@ -137,6 +136,8 @@ from opentelemetry.context import Context
 from opentelemetry.sdk.environment_variables import (
     OTEL_TRACES_SAMPLER,
     OTEL_TRACES_SAMPLER_ARG,
+    parse_enum_env_var,
+    parse_float_env_var,
 )
 from opentelemetry.trace import Link, SpanKind, get_current_span
 from opentelemetry.trace.span import TraceState
@@ -460,18 +461,13 @@ _KNOWN_SAMPLERS = {
 
 
 def _get_from_env_or_default() -> Sampler:
-    trace_sampler = os.getenv(OTEL_TRACES_SAMPLER, "parentbased_always_on").lower()
-    if trace_sampler not in _KNOWN_SAMPLERS:
-        _logger.warning("Couldn't recognize sampler %s.", trace_sampler)
-        trace_sampler = "parentbased_always_on"
+    trace_sampler = parse_enum_env_var(
+        OTEL_TRACES_SAMPLER, choices=tuple(_KNOWN_SAMPLERS), default="parentbased_always_on"
+    )
 
     if trace_sampler in ("traceidratio", "parentbased_traceidratio"):
-        try:
-            rate = float(os.getenv(OTEL_TRACES_SAMPLER_ARG, ""))
-            return _KNOWN_SAMPLERS[trace_sampler](rate)
-        except (ValueError, TypeError):
-            _logger.warning("Could not convert TRACES_SAMPLER_ARG to float. Using default rate 1.0.")
-            return _KNOWN_SAMPLERS[trace_sampler](1.0)
+        rate = parse_float_env_var(OTEL_TRACES_SAMPLER_ARG, default=1.0, min_value=0.0, max_value=1.0)
+        return _KNOWN_SAMPLERS[trace_sampler](rate)
 
     return _KNOWN_SAMPLERS[trace_sampler]
 
