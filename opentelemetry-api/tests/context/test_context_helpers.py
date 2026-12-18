@@ -4,19 +4,29 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import unittest
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 from opentelemetry import context
 from opentelemetry.context import (
     Context,
     bind_callable,
-    use_context,
     wrap_async_generator,
     wrap_coroutine,
     wrap_generator,
 )
+
+
+@contextlib.contextmanager
+def _attach_ctx(ctx: Context) -> Iterator[Context]:
+    token = context.attach(ctx)
+    try:
+        yield ctx
+    finally:
+        context.detach(token)
 
 
 class TestContextHelpers(unittest.TestCase):
@@ -25,40 +35,6 @@ class TestContextHelpers(unittest.TestCase):
 
     def tearDown(self) -> None:
         context.detach(self._base_token)
-
-    def test_use_context_block_and_exception(self) -> None:
-        key = context.create_key("k")
-        ctx = context.set_value(key, "v1")
-        self.assertIsNone(context.get_value(key))
-
-        with use_context(ctx) as active:
-            self.assertIs(active, ctx)
-            self.assertEqual(context.get_value(key), "v1")
-        self.assertIsNone(context.get_value(key))
-
-        with self.assertRaises(RuntimeError):
-            with use_context(ctx):
-                self.assertEqual(context.get_value(key), "v1")
-                raise RuntimeError("boom")
-        self.assertIsNone(context.get_value(key))
-
-    def test_use_context_decorator_sync_and_async(self) -> None:
-        key = context.create_key("k")
-        ctx = context.set_value(key, "dec")
-
-        @use_context(ctx)
-        def sync_fn() -> object:
-            return context.get_value(key)
-
-        @use_context(ctx)
-        async def async_fn() -> object:
-            await asyncio.sleep(0)
-            return context.get_value(key)
-
-        self.assertEqual(sync_fn(), "dec")
-        self.assertIsNone(context.get_value(key))
-        self.assertEqual(asyncio.run(async_fn()), "dec")
-        self.assertIsNone(context.get_value(key))
 
     def test_wrap_coroutine_lifecycle_and_cancellation(self) -> None:
         key = context.create_key("k")
@@ -269,7 +245,7 @@ class TestContextHelpers(unittest.TestCase):
         async def agen_worker():
             yield context.get_value(key)
 
-        with use_context(context.set_value(key, "bound")):
+        with _attach_ctx(context.set_value(key, "bound")):
             b_sync = bind_callable(sync_worker)
             b_async = bind_callable(async_worker)
             b_gen = bind_callable(gen_worker)
@@ -346,7 +322,7 @@ class TestContextHelpers(unittest.TestCase):
             async def __call__(self, prefix: str):
                 yield (prefix, context.get_value(key))
 
-        with use_context(context.set_value(key, "inst-ctx")):
+        with _attach_ctx(context.set_value(key, "inst-ctx")):
             b_sync = bind_callable(SyncCallable())
             b_async = bind_callable(AsyncCallable())
             b_gen = bind_callable(GenCallable())
@@ -380,7 +356,7 @@ class TestContextHelpers(unittest.TestCase):
 
         def gen():
             yield (context.get_value(outer_key), context.get_value(inner_key))
-            with use_context(context.set_value(inner_key, "inner-val")):
+            with _attach_ctx(context.set_value(inner_key, "inner-val")):
                 try:
                     yield (context.get_value(outer_key), context.get_value(inner_key))
                     yield (context.get_value(outer_key), context.get_value(inner_key))
@@ -425,7 +401,7 @@ class TestContextHelpers(unittest.TestCase):
 
         async def agen():
             yield (context.get_value(outer_key), context.get_value(inner_key))
-            with use_context(context.set_value(inner_key, "inner-val")):
+            with _attach_ctx(context.set_value(inner_key, "inner-val")):
                 try:
                     yield (context.get_value(outer_key), context.get_value(inner_key))
                     yield (context.get_value(outer_key), context.get_value(inner_key))

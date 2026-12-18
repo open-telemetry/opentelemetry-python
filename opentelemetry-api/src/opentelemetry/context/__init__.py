@@ -25,7 +25,6 @@ from uuid import uuid4
 from opentelemetry.context.context import Context, _RuntimeContext
 from opentelemetry.context.contextvars_context import ContextVarsRuntimeContext
 from opentelemetry.environment_variables import OTEL_PYTHON_CONTEXT
-from opentelemetry.util._decorator import _agnosticcontextmanager
 
 logger = logging.getLogger(__name__)
 
@@ -157,29 +156,6 @@ def detach(token: Token[Context]) -> None:
         _RUNTIME_CONTEXT.detach(token)
     except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("Failed to detach context")
-
-
-@_agnosticcontextmanager
-def use_context(context: Context) -> Iterator[Context]:
-    """Activate ``context`` for the duration of a ``with`` block or decorated function.
-
-    Supports both synchronous and ``async def`` functions when used as a
-    decorator. Do not hold this context manager open across a ``yield`` in a
-    generator or async generator; use :func:`wrap_generator` or
-    :func:`wrap_async_generator` instead so context is detached before yielding
-    control back to the caller.
-
-    Args:
-        context: The Context to activate.
-
-    Yields:
-        The activated ``context``.
-    """
-    token = attach(context)
-    try:
-        yield context
-    finally:
-        detach(token)
 
 
 async def wrap_coroutine(coro: Awaitable[_T], context: Context) -> _T:
@@ -464,7 +440,6 @@ __all__ = [
     "get_current",
     "get_value",
     "set_value",
-    "use_context",
     "wrap_async_generator",
     "wrap_coroutine",
     "wrap_generator",
