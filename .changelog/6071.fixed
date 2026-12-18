@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: fall back to synchronous processor shutdown in `ConcurrentMultiSpanProcessor` and `ConcurrentMultiLogRecordProcessor` when the executor is already shut down

@@ -337,7 +337,24 @@ class ConcurrentMultiSpanProcessor(SpanProcessor):
 
     def shutdown(self) -> None:
         """Shuts down all underlying span processors in parallel."""
-        self._submit_and_await(lambda sp: sp.shutdown)
+        futures = []
+        for sp in self._span_processors:
+            try:
+                futures.append(self._executor.submit(sp.shutdown))
+            except RuntimeError:
+                # ThreadPoolExecutor refuses new submissions during interpreter exit
+                # because threading._shutdown() runs before atexit hooks.
+                try:
+                    sp.shutdown()
+                except Exception:  # pylint: disable=broad-exception-caught
+                    logger.exception("Exception while calling SpanProcessor.shutdown.")
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while submitting task to SpanProcessor executor.")
+        for future in futures:
+            try:
+                future.result()
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("Exception while executing SpanProcessor task.")
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         """Calls force_flush on all underlying span processors in parallel.
