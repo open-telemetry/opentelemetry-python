@@ -62,7 +62,7 @@ import subprocess
 import sys
 import threading
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from json import dumps
 from types import ModuleType
 from urllib import parse
@@ -207,9 +207,15 @@ class Resource:
         if not attributes:
             attributes = {}
 
-        resource = get_aggregated_resources(_build_resource_detectors(), _DEFAULT_RESOURCE).merge(
-            Resource(attributes, schema_url)
-        )
+        detectors: list[ResourceDetector] = []
+        fallback_detectors: list[ResourceDetector] = []
+        for detector in _build_resource_detectors():
+            if isinstance(detector, ServiceNameFallbackDetector):
+                fallback_detectors.append(detector)
+            else:
+                detectors.append(detector)
+        resource = get_aggregated_resources(detectors, _DEFAULT_RESOURCE).merge(Resource(attributes, schema_url))
+        resource = _apply_service_name_fallbacks(resource, fallback_detectors)
 
         if not resource.attributes.get(SERVICE_NAME, None):
             default_service_name = "unknown_service"
@@ -360,6 +366,27 @@ class ResourceDetector(abc.ABC):
             changes otherwise ``False``.
         """
         return False
+
+
+class ServiceNameFallbackDetector(ResourceDetector):
+    """A detector consulted only when nothing else has set ``service.name``.
+
+    Fallback detectors run after all other detectors and explicit attributes
+    have been merged, just before the ``unknown_service`` default is applied,
+    so they can never override a configured or detected name regardless of
+    their position in ``OTEL_EXPERIMENTAL_RESOURCE_DETECTORS``. They are tried
+    in configured order and stop at the first one that detects a name.
+
+    A fallback result is ignored unless it contains ``service.name``. When it
+    does, its attributes are added only where the resource does not already
+    have them, so a detected ``service.version`` or ``service.namespace`` is
+    only ever paired with a detected ``service.name``. An empty
+    ``service.name`` counts as unset; any other attribute that is present,
+    even with an empty value, is kept.
+
+    Fallback detectors are not refreshed after a fork, even if
+    `is_process_dependent` returns ``True``.
+    """
 
 
 class OTELResourceDetector(ResourceDetector):
@@ -670,6 +697,43 @@ class _HostResourceDetector(ResourceDetector):  # type: ignore[reportUnusedClass
         return Resource(resource_info)
 
 
+class _AppMetaResourceDetector(ServiceNameFallbackDetector):  # type: ignore[reportUnusedClass]
+    """
+    Experimental. Detects ``service.name`` and ``service.version`` from the
+    application's project metadata: ``[project]`` or ``[tool.poetry]`` in
+    ``pyproject.toml``, or ``[metadata]`` in ``setup.cfg``.
+
+    The nearest project file at or above the script's directory is used, or
+    above the working directory for ``-m``, ``-c`` and console scripts. A
+    version that is dynamic or resolved at build time is not reported.
+
+    On Python 3.10 ``pyproject.toml`` is not read, because ``tomllib`` was
+    added in 3.11; only ``setup.cfg`` is used there.
+
+    It runs only when named: ``*`` in
+    :envvar:`OTEL_EXPERIMENTAL_RESOURCE_DETECTORS` does not enable it.
+
+    It is a `ServiceNameFallbackDetector`: wherever it is listed, it applies
+    only when nothing else has set ``service.name``, so its
+    ``service.version`` is never paired with a name from another source.
+    """
+
+    def detect(self) -> "Resource":
+        # Imported here so that the SDK does not load the parsers unless this detector runs.
+        # pylint: disable=import-outside-toplevel
+        from opentelemetry.sdk.resources._app_meta import (  # noqa: PLC0415
+            detect_app_metadata,
+        )
+
+        name, version = detect_app_metadata()
+        if not name:
+            return _EMPTY_RESOURCE
+        attributes: dict[str, AnyValue] = {SERVICE_NAME: name}
+        if version:
+            attributes[SERVICE_VERSION] = version
+        return Resource(attributes)
+
+
 class ServiceInstanceIdResourceDetector(ResourceDetector):
     """Detects service.instance.id as a random UUID v4.
 
@@ -700,6 +764,11 @@ class ServiceInstanceIdResourceDetector(ResourceDetector):
                 _service_instance_id_pid = current_pid
             instance_id = _service_instance_id
         return Resource({SERVICE_INSTANCE_ID: instance_id})
+
+
+# "otel" is always appended last. "app_meta" is a fallback for an unnamed
+# service, so it runs only when named.
+_NOT_IN_WILDCARD = frozenset({"otel", "app_meta"})
 
 
 def _build_resource_detectors() -> list["ResourceDetector"]:
@@ -735,7 +804,7 @@ def _build_resource_detectors() -> list["ResourceDetector"]:
         registered = set(
             name
             for name in entry_points(group="opentelemetry_resource_detector").names  # type: ignore[reportUnknownArgumentType]
-            if name != "otel"
+            if name not in _NOT_IN_WILDCARD
         )
         expansion = sorted(registered - set(detector_names))
         idx = detector_names.index("*")
@@ -764,9 +833,40 @@ def _build_resource_detectors() -> list["ResourceDetector"]:
 
 def _get_process_dependent_resource() -> Resource:  # pyright: ignore[reportUnusedFunction]
     return get_aggregated_resources(
-        [detector for detector in _build_resource_detectors() if detector.is_process_dependent()],
+        [
+            detector
+            for detector in _build_resource_detectors()
+            if detector.is_process_dependent() and not isinstance(detector, ServiceNameFallbackDetector)
+        ],
         Resource.get_empty(),
     )
+
+
+def _apply_service_name_fallbacks(
+    resource: Resource,
+    detectors: Sequence["ResourceDetector"],
+    include_attribute: Callable[[str], bool] | None = None,
+) -> Resource:
+    """Fill ``service.name`` from fallback detectors if it is still unset.
+
+    See `ServiceNameFallbackDetector` for the merge rules.
+    """
+    if include_attribute is not None and not include_attribute(SERVICE_NAME):
+        return resource
+    for detector in detectors:
+        if resource.attributes.get(SERVICE_NAME):
+            break
+        detected = get_aggregated_resources([detector], _EMPTY_RESOURCE)
+        if not detected.attributes.get(SERVICE_NAME):
+            continue
+        missing = {
+            key: value
+            for key, value in detected.attributes.items()
+            if (key == SERVICE_NAME or key not in resource.attributes)
+            and (include_attribute is None or include_attribute(key))
+        }
+        resource = resource.merge(Resource(missing, detected.schema_url))
+    return resource
 
 
 def get_aggregated_resources(
