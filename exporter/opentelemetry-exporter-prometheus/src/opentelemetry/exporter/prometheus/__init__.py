@@ -541,7 +541,33 @@ class _CustomCollector:
         return info
 
 
-class _AutoPrometheusMetricReader(PrometheusMetricReader):
+class HttpServerPrometheusMetricReader(PrometheusMetricReader):
+    """PrometheusMetricReader that serves its registry over HTTP.
+
+    The HTTP server is started on construction and stopped on shutdown.
+
+    Args:
+        port: The port the HTTP server listens on.
+        addr: The address the HTTP server binds to.
+        **kwargs: Passed through to :class:`PrometheusMetricReader`.
+    """
+
+    def __init__(self, *, port: int = 9464, addr: str = "localhost", **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        try:
+            self._server, self._server_thread = start_http_server(port=port, addr=addr, registry=self._registry)
+        except Exception:
+            self._registry.unregister(self._collector)
+            raise
+
+    def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
+        super().shutdown(timeout_millis=timeout_millis, **kwargs)
+        self._server.shutdown()
+        self._server.server_close()
+        self._server_thread.join()
+
+
+class _AutoPrometheusMetricReader(HttpServerPrometheusMetricReader):
     """Thin wrapper around PrometheusMetricReader used for the opentelemetry_metrics_exporter entry point.
 
     This allows users to use the prometheus exporter with opentelemetry-instrument. It handles
@@ -549,11 +575,9 @@ class _AutoPrometheusMetricReader(PrometheusMetricReader):
     """
 
     def __init__(self) -> None:
-        super().__init__()
-
         # Default values are specified in
         # https://github.com/open-telemetry/opentelemetry-specification/blob/v1.24.0/specification/configuration/sdk-environment-variables.md#prometheus-exporter
-        start_http_server(
+        super().__init__(
             port=_port_from_env(),
             addr=environ.get(OTEL_EXPORTER_PROMETHEUS_HOST, "localhost"),
         )
