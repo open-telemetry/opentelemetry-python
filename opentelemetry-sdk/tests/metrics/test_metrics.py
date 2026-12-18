@@ -17,7 +17,7 @@ from typing import Any
 from unittest.mock import MagicMock, Mock, patch
 
 from opentelemetry.attributes import BoundedAttributes
-from opentelemetry.metrics import NoOpMeter
+from opentelemetry.metrics import NoOpMeter, Observation
 from opentelemetry.sdk.environment_variables import (
     OTEL_EXPERIMENTAL_RESOURCE_DETECTORS,
     OTEL_METRICS_EXEMPLAR_FILTER,
@@ -819,6 +819,81 @@ class TestMeter(TestCase):
         )
         self.assertIsInstance(observable_up_down_counter, ObservableUpDownCounter)
         self.assertEqual(observable_up_down_counter.name, "name")
+
+    def test_reregister_observable_instruments_aggregates_callbacks(self):
+        for method_name in (
+            "create_observable_counter",
+            "create_observable_gauge",
+            "create_observable_up_down_counter",
+        ):
+            with self.subTest(method_name=method_name):
+                reader = InMemoryMetricReader()
+                meter = MeterProvider(metric_readers=[reader]).get_meter("test")
+
+                def first(_options):
+                    return [Observation(1, {"who": "first"})]
+
+                def second(_options):
+                    return [Observation(2, {"who": "second"})]
+
+                create_fn = getattr(meter, method_name)
+                instr1 = create_fn("x.open", callbacks=[first], unit="{c}", description="d")
+                instr2 = create_fn("x.open", callbacks=[second], unit="{c}", description="d")
+                self.assertIs(instr1, instr2)
+
+                metrics_data = reader.get_metrics_data()
+                metric = metrics_data.resource_metrics[0].scope_metrics[0].metrics[0]
+                observed = {(dict(p.attributes)["who"], p.value) for p in metric.data.data_points}
+                self.assertEqual(observed, {("first", 1), ("second", 2)})
+
+    def test_reregister_observable_instrument_deduplicates_callbacks(self):
+        for method_name in (
+            "create_observable_counter",
+            "create_observable_gauge",
+            "create_observable_up_down_counter",
+        ):
+            with self.subTest(method_name=method_name):
+                reader = InMemoryMetricReader()
+                meter = MeterProvider(metric_readers=[reader]).get_meter("test")
+                call_count = 0
+
+                def cb(_options):
+                    nonlocal call_count
+                    call_count += 1
+                    return [Observation(5, {"k": "v"})]
+
+                create_fn = getattr(meter, method_name)
+                instr1 = create_fn("dup.metric", callbacks=[cb, cb])
+                instr2 = create_fn("dup.metric", callbacks=[cb])
+                self.assertIs(instr1, instr2)
+
+                metrics_data = reader.get_metrics_data()
+                metric = metrics_data.resource_metrics[0].scope_metrics[0].metrics[0]
+                self.assertEqual(call_count, 1)
+                self.assertEqual([p.value for p in metric.data.data_points], [5])
+
+    def test_reregister_observable_instrument_generator_callbacks(self):
+        reader = InMemoryMetricReader()
+        meter = MeterProvider(metric_readers=[reader]).get_meter("test")
+        calls = {"g1": 0, "g2": 0}
+
+        def gen_cb(key: str, val: int):
+            _options = yield
+            while True:
+                calls[key] += 1
+                _options = yield [Observation(val, {"who": key})]
+
+        g1 = gen_cb("g1", 3)
+        g2 = gen_cb("g2", 4)
+        instr1 = meter.create_observable_up_down_counter("gen.metric", callbacks=[g1])
+        instr2 = meter.create_observable_up_down_counter("gen.metric", callbacks=[g1, g2])
+        self.assertIs(instr1, instr2)
+
+        metrics_data = reader.get_metrics_data()
+        metric = metrics_data.resource_metrics[0].scope_metrics[0].metrics[0]
+        observed = {(dict(p.attributes)["who"], p.value) for p in metric.data.data_points}
+        self.assertEqual(observed, {("g1", 3), ("g2", 4)})
+        self.assertEqual(calls, {"g1": 1, "g2": 1})
 
     def test_create_methods_ignore_unknown_kwargs(self):
         # pylint: disable=unexpected-keyword-arg
