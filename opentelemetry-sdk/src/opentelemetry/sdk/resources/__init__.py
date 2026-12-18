@@ -64,7 +64,6 @@ import threading
 import uuid
 from collections.abc import Mapping, Sequence
 from json import dumps
-from os import environ
 from types import ModuleType
 from urllib import parse
 
@@ -73,6 +72,7 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPERIMENTAL_RESOURCE_DETECTORS,
     OTEL_RESOURCE_ATTRIBUTES,
     OTEL_SERVICE_NAME,
+    parse_string_env_var,
 )
 from opentelemetry.sdk.version import (
     __version__ as _OPENTELEMETRY_SDK_VERSION,
@@ -365,7 +365,7 @@ class ResourceDetector(abc.ABC):
 class OTELResourceDetector(ResourceDetector):
     # pylint: disable=no-self-use
     def detect(self) -> "Resource":
-        env_resources_items = environ.get(OTEL_RESOURCE_ATTRIBUTES)
+        env_resources_items = parse_string_env_var(OTEL_RESOURCE_ATTRIBUTES)
         env_resource_map: dict[str, AnyValue] = {}
 
         if env_resources_items:
@@ -385,7 +385,7 @@ class OTELResourceDetector(ResourceDetector):
                 value_url_decoded = parse.unquote(value.strip())
                 env_resource_map[key_url_decoded] = value_url_decoded
 
-        service_name = environ.get(OTEL_SERVICE_NAME)
+        service_name = parse_string_env_var(OTEL_SERVICE_NAME)
         if service_name:
             env_resource_map[SERVICE_NAME] = service_name
         return Resource(env_resource_map)
@@ -715,7 +715,9 @@ def _build_resource_detectors() -> list["ResourceDetector"]:
     OTEL_EXPERIMENTAL_RESOURCE_DETECTORS is respected for either name.
     """
     configured_detector_names = [
-        name.strip() for name in environ.get(OTEL_EXPERIMENTAL_RESOURCE_DETECTORS, "").split(",") if name.strip()
+        name.strip()
+        for name in parse_string_env_var(OTEL_EXPERIMENTAL_RESOURCE_DETECTORS, default="").split(",")
+        if name.strip()
     ]
     default_detector_names = [] if "service_instance" in configured_detector_names else ["service_instance"]
     detector_names: list[str] = list(dict.fromkeys(default_detector_names + configured_detector_names + ["otel"]))
