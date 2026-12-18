@@ -98,6 +98,8 @@ nitpick_ignore = [
     ("py:class", "ValueT"),
     ("py:class", "CarrierT"),
     ("py:obj", "opentelemetry.propagators.textmap.CarrierT"),
+    ("py:class", "opentelemetry.context._T"),
+    ("py:obj", "opentelemetry.context._T"),
     ("py:obj", "Union"),
     ("py:data", "typing.Union"),
     (
