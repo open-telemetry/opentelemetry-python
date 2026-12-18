@@ -10,6 +10,7 @@ logic to handle transient collector outages.
 """
 
 import math
+import os
 import random
 import threading
 from abc import ABC, abstractmethod
@@ -159,12 +160,12 @@ class InvalidCompressionValueException(Exception):
         super().__init__(f'Invalid value "{environ_value}" for compression envvar {environ_key}')
 
 
-def environ_to_compression(*environ_keys: str) -> Compression | None:
-    """Return the compression of the first valid value among ``environ_keys``, else ``None``.
+def environ_to_compression(environ_key: str, *fallback_environ_keys: str) -> Compression | None:
+    """Return the compression of the first valid value among ``environ_key`` and ``fallback_environ_keys``, else ``None``.
 
     Invalid values log a warning and are skipped.
     """
-    value = parse_enum_env_var(*environ_keys, choices=tuple(_ENVIRON_TO_COMPRESSION))
+    value = parse_enum_env_var(environ_key, *fallback_environ_keys, choices=tuple(_ENVIRON_TO_COMPRESSION))
     return None if value is None else _ENVIRON_TO_COMPRESSION[value]
 
 
@@ -227,6 +228,27 @@ def _resolve_endpoint_and_insecure(
     return endpoint, insecure
 
 
+def _load_credential_provider(name: str) -> ChannelCredentials:
+    try:
+        maybe_channel_creds = next(
+            iter(
+                entry_points(
+                    group="opentelemetry_otlp_credential_provider",
+                    name=name,
+                )
+            )
+        ).load()()
+    except StopIteration:
+        raise RuntimeError(
+            f"Requested component '{name}' not found in entry point 'opentelemetry_otlp_credential_provider'"
+        )
+    if isinstance(maybe_channel_creds, ChannelCredentials):
+        return maybe_channel_creds
+    raise RuntimeError(
+        f"Requested component '{name}' is of type {type(maybe_channel_creds)} must be of type `grpc.ChannelCredentials`."
+    )
+
+
 def _get_credentials(
     creds: ChannelCredentials | None,
     *,
@@ -235,36 +257,34 @@ def _get_credentials(
     client_key_env_vars: tuple[str, ...],
     client_certificate_env_vars: tuple[str, ...],
 ) -> ChannelCredentials:
+    """Resolve channel credentials from env vars, ordered from most to least specific.
+
+    At each level a credential provider wins, then any TLS file set there selects TLS files, each falling back to less specific levels.
+    """
     if creds is not None:
         return creds
-    _credential_env = parse_string_env_var(*credential_provider_env_vars)
-    if _credential_env:
-        try:
-            maybe_channel_creds = next(
-                iter(
-                    entry_points(
-                        group="opentelemetry_otlp_credential_provider",
-                        name=_credential_env,
-                    )
-                )
-            ).load()()
-        except StopIteration:
-            raise RuntimeError(
-                f"Requested component '{_credential_env}' not found in "
-                f"entry point 'opentelemetry_otlp_credential_provider'"
-            )
-        if isinstance(maybe_channel_creds, ChannelCredentials):
-            return maybe_channel_creds
-        else:
-            raise RuntimeError(
-                f"Requested component '{_credential_env}' is of type {type(maybe_channel_creds)}"
-                f" must be of type `grpc.ChannelCredentials`."
-            )
+    for credential_provider_env_var, *tls_file_env_vars in zip(
+        credential_provider_env_vars,
+        certificate_env_vars,
+        client_key_env_vars,
+        client_certificate_env_vars,
+        strict=True,
+    ):
+        if credential_provider := parse_string_env_var(credential_provider_env_var):
+            return _load_credential_provider(credential_provider)
+        if any(env_var in os.environ for env_var in tls_file_env_vars):
+            break
 
+    client_key_file = parse_string_env_var(*client_key_env_vars)
+    client_certificate_file = parse_string_env_var(*client_certificate_env_vars)
+    if client_key_file is None and client_certificate_file is not None:
+        raise ValueError(f"A client certificate requires a client key: set {' or '.join(client_key_env_vars)}")
+    if client_certificate_file is None and client_key_file is not None:
+        raise ValueError(f"A client key requires a client certificate: set {' or '.join(client_certificate_env_vars)}")
     return _load_credentials(
         parse_string_env_var(*certificate_env_vars),
-        parse_string_env_var(*client_key_env_vars),
-        parse_string_env_var(*client_certificate_env_vars),
+        client_key_file,
+        client_certificate_file,
     )
 
 

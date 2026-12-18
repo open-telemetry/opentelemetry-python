@@ -1406,10 +1406,14 @@ name = "opentelemetry-exporter-otlp-proto-common"
 source = { editable = "exporter/opentelemetry-exporter-otlp-proto-common" }
 dependencies = [
     { name = "opentelemetry-proto" },
+    { name = "opentelemetry-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "opentelemetry-proto", editable = "opentelemetry-proto" }]
+requires-dist = [
+    { name = "opentelemetry-proto", editable = "opentelemetry-proto" },
+    { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
+]
 
 [[package]]
 name = "opentelemetry-exporter-otlp-proto-grpc"

@@ -357,6 +357,7 @@ class TestOTLPExporterMixin(TestCase):
                 environ_to_compression("missing_key"),
             )
             self.assertEqual(environ_to_compression("test_empty", "test_gzip"), Compression.Gzip)
+            self.assertEqual(environ_to_compression(environ_key="test_gzip"), Compression.Gzip)
             with self.assertLogs(level=WARNING) as logs:
                 self.assertIsNone(environ_to_compression("test_invalid"))
             self.assertIn("test_invalid", logs.records[0].getMessage())
