@@ -35,15 +35,16 @@ class TestContextKeyAndHelpers(unittest.TestCase):
         self.assertIs(flag.default, False)
 
         # Explicit set on snapshot without mutating ambient context
-        ctx = context.set_value(flag, True)
+        ctx = flag.set(True)
+        self.assertIs(flag.get(ctx), True)
         self.assertIs(context.get_value(flag, ctx), True)
-        self.assertIs(context.get_value(flag), False)
+        self.assertIs(flag.get(), False)
 
         # Setting an explicit falsy / None value does not fall back to default
         ctx_false = context.set_value(flag, False, ctx)
-        self.assertIs(context.get_value(flag, ctx_false), False)
-        ctx_none = context.set_value(nullable_with_default, None)
-        self.assertIsNone(context.get_value(nullable_with_default, ctx_none))
+        self.assertIs(flag.get(ctx_false), False)
+        ctx_none = nullable_with_default.set(None)
+        self.assertIsNone(nullable_with_default.get(ctx_none))
 
     def test_context_key_uniqueness_and_interop(self) -> None:
         key_a = ContextKey[str | None]("token")
@@ -126,6 +127,40 @@ class TestContextKeyAndHelpers(unittest.TestCase):
         self.assertEqual(asyncio.run(async_fn()), "async-dec")
         self.assertEqual(asyncio.run(async_fn()), "async-dec")
         self.assertIsNone(context.get_value(agent))
+
+    def test_context_key_use_block_and_decorators_preserve_call_time_context(
+        self,
+    ) -> None:
+        agent = ContextKey[str | None]("agent")
+        tenant = ContextKey[str | None]("tenant")
+
+        with agent.use("outer") as outer_ctx:
+            self.assertEqual(agent.get(), "outer")
+            self.assertEqual(agent.get(outer_ctx), "outer")
+            with self.assertRaises(RuntimeError):
+                with agent.use("inner"):
+                    self.assertEqual(agent.get(), "inner")
+                    raise RuntimeError("boom")
+            self.assertEqual(agent.get(), "outer")
+        self.assertIsNone(agent.get())
+
+        @agent.use("sync-dec")
+        def sync_fn() -> tuple[str | None, str | None]:
+            return (agent.get(), tenant.get())
+
+        @agent.use("async-dec")
+        async def async_fn() -> tuple[str | None, str | None]:
+            await asyncio.sleep(0)
+            return (agent.get(), tenant.get())
+
+        # Decorators snapshot call-time ambient context (preserving outer keys)
+        with tenant.use("t1"):
+            self.assertEqual(sync_fn(), ("sync-dec", "t1"))
+        with tenant.use("t2"):
+            self.assertEqual(sync_fn(), ("sync-dec", "t2"))
+            self.assertEqual(asyncio.run(async_fn()), ("async-dec", "t2"))
+        self.assertIsNone(agent.get())
+        self.assertIsNone(tenant.get())
 
     def test_set_values_batch_and_propagation(self) -> None:
         agent = ContextKey[str | None]("gen_ai.agent.name")

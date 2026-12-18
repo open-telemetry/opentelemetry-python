@@ -64,8 +64,9 @@ def create_key(keyname: str) -> str:
 class ContextKey(Generic[_T]):
     """A typed key for storing and retrieving values in an OpenTelemetry ``Context``.
 
-    Pass a ``ContextKey`` to :func:`get_value`, :func:`set_value`, or
-    :func:`set_values` for static type safety, default values, and clear
+    Supports both method-style access (``.get()``, ``.set()``, ``.use()``) and
+    passing directly to :func:`get_value`, :func:`set_value`, or
+    :func:`set_values`, providing static type safety, default values, and clear
     absent-vs-``None`` semantics while keeping state inside OpenTelemetry's
     immutable ``Context`` so it propagates automatically with
     :func:`get_current`, explicit ``context=...`` APIs (such as ``start_span``
@@ -118,6 +119,50 @@ class ContextKey(Generic[_T]):
     def default(self) -> _T:
         """The default value returned when this key is absent from a ``Context``."""
         return self._default
+
+    def get(self, context: Context | None = None) -> _T:
+        """Retrieve this key's value from ``context`` (or the current Context).
+
+        Args:
+            context: Context to read from; if None, reads :func:`get_current`.
+
+        Returns:
+            The stored value if present, otherwise :attr:`default`.
+        """
+        return get_value(self, context=context)
+
+    def set(self, value: _T, context: Context | None = None) -> Context:
+        """Return a new ``Context`` with this key set to ``value``.
+
+        Does not attach the returned ``Context``; pass it to :func:`use_context`
+        or :func:`attach`, or use :meth:`use` for scoped activation.
+
+        Args:
+            value: The value to associate with this key.
+            context: Context to copy; if None, copies :func:`get_current`.
+
+        Returns:
+            A new immutable ``Context`` containing ``value``.
+        """
+        return set_value(self, value, context=context)
+
+    @_agnosticcontextmanager
+    def use(self, value: _T, context: Context | None = None) -> Iterator[Context]:
+        """Activate a ``Context`` with this key set to ``value`` for a ``with`` block or decorated function.
+
+        Supports both synchronous and ``async def`` functions when used as a
+        decorator. Do not hold this context manager open across a ``yield`` in
+        a generator or async generator.
+
+        Args:
+            value: The value to associate with this key while active.
+            context: Base context to copy; if None, copies :func:`get_current`.
+
+        Yields:
+            The newly activated ``Context``.
+        """
+        with use_context(set_value(self, value, context=context)) as ctx:
+            yield ctx
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, ContextKey):

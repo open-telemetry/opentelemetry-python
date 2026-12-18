@@ -40,8 +40,8 @@ and :func:`~opentelemetry.context.set_values` (to update multiple keys in a sing
 
    INCLUDE_CONTENT = context.ContextKey("include_content", default=False)
 
-   with context.use_context(context.set_value(INCLUDE_CONTENT, True)):
-       print(context.get_value(INCLUDE_CONTENT))
+   with INCLUDE_CONTENT.use(True):
+       print(INCLUDE_CONTENT.get())
        # True
 
 Module contents
