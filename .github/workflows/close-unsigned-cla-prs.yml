@@ -1,0 +1,33 @@
+name: Close pull requests with all authors missing CLA authorization
+
+on:
+  schedule:
+    - cron: "42 3 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Close qualifying pull requests older than one week. Leave unchecked to preview.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: read
+
+concurrency:
+  group: close-unsigned-cla-prs
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Review open pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+        run: python3 .github/scripts/close_unsigned_cla_prs.py
