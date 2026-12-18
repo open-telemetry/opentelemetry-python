@@ -1,0 +1,15 @@
+description: >
+  The bridge adds a span event and the following processor exports the original log.
+until:
+  - exited: {}
+  - logs: {body_pattern: "Order created"}
+expect:
+  - output:
+      stream: stdout
+      pattern: '"events":\s*\[\s*\{\s*"name": "order\.created"'
+  - logs:
+      event_name: order.created
+      body: Order created
+      attributes: {values: {order.id: 42}}
+      trace_context: true
+      count: 1

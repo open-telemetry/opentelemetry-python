@@ -1,0 +1,1 @@
+`opentelemetry-sdk`, `opentelemetry-configuration`: add the experimental event-to-span-event bridge processor
