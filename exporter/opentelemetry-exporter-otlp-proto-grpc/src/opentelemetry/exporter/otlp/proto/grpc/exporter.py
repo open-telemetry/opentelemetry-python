@@ -10,7 +10,6 @@ logic to handle transient collector outages.
 """
 
 import math
-import os
 import random
 import threading
 from abc import ABC, abstractmethod
@@ -272,7 +271,7 @@ def _get_credentials(
     ):
         if credential_provider := parse_string_env_var(credential_provider_env_var):
             return _load_credential_provider(credential_provider)
-        if any(env_var in os.environ for env_var in tls_file_env_vars):
+        if any(parse_string_env_var(env_var) for env_var in tls_file_env_vars):
             break
 
     client_key_file = parse_string_env_var(*client_key_env_vars)

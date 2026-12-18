@@ -297,6 +297,18 @@ class TestSignalCredentials(TestCase):
             },
             "generic-provider",
         )
+        for blank in ("", " "):
+            yield (
+                f"blank signal files {blank!r} do not override generic provider",
+                {
+                    **secure,
+                    _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER: "generic-provider",
+                    f"{prefix}_CERTIFICATE": blank,
+                    f"{prefix}_CLIENT_KEY": blank,
+                    f"{prefix}_CLIENT_CERTIFICATE": blank,
+                },
+                "generic-provider",
+            )
 
     @patch(f"{_EXPORTER_MODULE}.entry_points")
     def test_signal_settings_take_precedence_over_generic_provider(
