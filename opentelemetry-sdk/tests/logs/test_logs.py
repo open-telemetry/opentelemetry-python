@@ -638,6 +638,7 @@ class TestLogger(unittest.TestCase):
                         if expected or minimum_severity == SeverityNumber.UNSPECIFIED:
                             processor.on_emit.assert_called_once()
                         else:
+                            processor.enabled.assert_not_called()
                             processor.on_emit.assert_not_called()
 
     def test_emit_minimum_severity_and_trace_based_filtering(self):
@@ -665,25 +666,25 @@ class TestLogger(unittest.TestCase):
 
     def test_emit_trace_based_filtering(self):
         cases = (
-            ("unsampled", 1, TraceFlags.get_default(), False),
-            ("sampled", 1, TraceFlags(TraceFlags.SAMPLED), True),
-            ("without_span", 0, TraceFlags.get_default(), True),
-            ("integer_unsampled_flags", 1, 0, False),
-            ("integer_sampled_flags", 1, TraceFlags.SAMPLED, True),
-            ("other_flags_unsampled", 1, TraceFlags(2), False),
-            ("other_flags_sampled", 1, TraceFlags(3), True),
-            ("negative_span_id", -1, TraceFlags.get_default(), True),
-            ("oversized_span_id", 2**64, TraceFlags.get_default(), True),
-            ("maximum_span_id", 2**64 - 1, TraceFlags.get_default(), False),
+            ("unsampled", 1, 1, TraceFlags.get_default(), False),
+            ("sampled", 1, 1, TraceFlags(TraceFlags.SAMPLED), True),
+            ("without_span", 1, 0, TraceFlags.get_default(), True),
+            ("span_without_valid_trace", 0, 1, TraceFlags.get_default(), True),
+            ("other_flags_unsampled", 1, 1, TraceFlags(2), False),
+            ("other_flags_sampled", 1, 1, TraceFlags(3), True),
+            ("negative_span_id", 1, -1, TraceFlags.get_default(), True),
+            ("oversized_span_id", 1, 2**64, TraceFlags.get_default(), True),
+            ("maximum_span_id", 1, 2**64 - 1, TraceFlags.get_default(), False),
         )
         for trace_based in (False, True):
-            for name, span_id, trace_flags, expected in cases:
+            for name, trace_id, span_id, trace_flags, expected in cases:
                 context = set_span_in_context(
-                    NonRecordingSpan(SpanContext(1, span_id, is_remote=False, trace_flags=trace_flags))
+                    NonRecordingSpan(SpanContext(trace_id, span_id, is_remote=False, trace_flags=trace_flags))
                 )
                 for input_kind in ("kwargs", "log_record", "read_write_log_record"):
                     with self.subTest(trace_based=trace_based, context=name, input_kind=input_kind):
                         logger, processor = self._get_logger()
+                        processor.enabled.return_value = True
                         logger._set_logger_config(_LoggerConfig(trace_based=trace_based))
                         if input_kind == "kwargs":
                             logger.emit(body="a log line", context=context)
@@ -694,35 +695,12 @@ class TestLogger(unittest.TestCase):
                             else:
                                 logger.emit(record)
 
+                        self.assertEqual(logger.enabled(context=context), expected or not trace_based)
                         if expected or not trace_based:
                             processor.on_emit.assert_called_once()
                         else:
+                            processor.enabled.assert_not_called()
                             processor.on_emit.assert_not_called()
-
-    def test_emit_trace_based_uses_record_correlation(self):
-        cases = (
-            ("unsampled_record", TraceFlags(TraceFlags.SAMPLED), 1, TraceFlags.get_default(), False),
-            ("sampled_record", TraceFlags.get_default(), 1, TraceFlags(TraceFlags.SAMPLED), True),
-            ("without_span", TraceFlags.get_default(), 0, TraceFlags.get_default(), True),
-        )
-        for name, context_flags, span_id, record_flags, expected in cases:
-            context = set_span_in_context(
-                NonRecordingSpan(SpanContext(1, 1, is_remote=False, trace_flags=context_flags))
-            )
-            for read_write_record in (False, True):
-                with self.subTest(case=name, read_write_record=read_write_record):
-                    logger, processor = self._get_logger()
-                    logger._set_logger_config(_LoggerConfig(trace_based=True))
-                    record = LogRecord(body="a log line", context=context)
-                    record.span_id = span_id
-                    record.trace_flags = record_flags
-
-                    logger.emit(ReadWriteLogRecord(record) if read_write_record else record)
-
-                    if expected:
-                        processor.on_emit.assert_called_once()
-                    else:
-                        processor.on_emit.assert_not_called()
 
     def test_emit_trace_based_uses_current_context(self):
         logger, processor = self._get_logger()

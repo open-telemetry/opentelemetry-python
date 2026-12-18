@@ -66,12 +66,10 @@ from opentelemetry.sdk.util.instrumentation import (
     InstrumentationScope,
 )
 from opentelemetry.trace import (
-    TraceFlags,
     format_span_id,
     format_trace_id,
     get_current_span,
 )
-from opentelemetry.trace.span import _SPAN_ID_MAX_VALUE
 from opentelemetry.util.types import AnyValue, Attributes
 
 # pylint: disable=too-many-lines
@@ -635,6 +633,20 @@ class Logger(APILogger):
     ) -> bool:
         if not self._logger_config.is_enabled:
             return False
+        if not self._passes_config_filters(context, severity_number):
+            return False
+        return self._multi_log_record_processor.enabled(
+            context=context,
+            instrumentation_scope=self._instrumentation_scope,
+            severity_number=severity_number,
+            event_name=event_name,
+        )
+
+    def _passes_config_filters(
+        self,
+        context: Context | None,
+        severity_number: SeverityNumber | None,
+    ) -> bool:
         if (
             severity_number is not None
             and severity_number is not SeverityNumber.UNSPECIFIED
@@ -645,12 +657,7 @@ class Logger(APILogger):
             span_context = get_current_span(context).get_span_context()
             if span_context.is_valid and not span_context.trace_flags.sampled:
                 return False
-        return self._multi_log_record_processor.enabled(
-            context=context,
-            instrumentation_scope=self._instrumentation_scope,
-            severity_number=severity_number,
-            event_name=event_name,
-        )
+        return True
 
     def _set_logger_config(self, logger_config: _LoggerConfig) -> None:
         self._logger_config = logger_config
@@ -700,6 +707,8 @@ class Logger(APILogger):
             event_name = api_record.event_name
         elif context is None:
             context = get_current()
+        if not self._passes_config_filters(context, severity_number):
+            return
         # Skip building the record when no processor would accept it.
         if not self._multi_log_record_processor.enabled(
             context=context,
@@ -743,13 +752,6 @@ class Logger(APILogger):
                 instrumentation_scope=self._instrumentation_scope,
                 limits=self._log_record_limits,
             )
-
-        if (severity_number and severity_number < self._logger_config.minimum_severity) or (
-            self._logger_config.trace_based
-            and 0 < writable_record.log_record.span_id <= _SPAN_ID_MAX_VALUE
-            and not writable_record.log_record.trace_flags & TraceFlags.SAMPLED
-        ):
-            return
 
         self._multi_log_record_processor.on_emit(writable_record)
 
