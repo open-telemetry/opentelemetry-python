@@ -22,6 +22,7 @@ from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (
     OTLPSpanExporter,
 )
 from opentelemetry.sdk.environment_variables import (
+    _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
     OTEL_EXPORTER_OTLP_CERTIFICATE,
     OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE,
     OTEL_EXPORTER_OTLP_CLIENT_KEY,
@@ -246,3 +247,114 @@ class TestSignalCredentials(TestCase):
                 self.assertEqual(mock_secure.call_args.args, ("collector:4317", credentials))
                 mock_insecure.assert_not_called()
             mock_secure.reset_mock()
+
+    @staticmethod
+    def _provider_precedence_cases(signal: str):
+        """Yield ``(name, env, expected)``, ``expected`` is the provider name used, or the (CA, key, cert) paths read."""
+        prefix = f"OTEL_EXPORTER_OTLP_{signal}"
+        signal_provider = f"OTEL_PYTHON_EXPORTER_OTLP_GRPC_{signal}_CREDENTIAL_PROVIDER"
+        secure = {OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector:4317"}
+        yield (
+            "signal CA over generic provider",
+            {
+                **secure,
+                _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER: "generic-provider",
+                f"{prefix}_CERTIFICATE": "signal-ca.pem",
+            },
+            ("signal-ca.pem", None, None),
+        )
+        yield (
+            "signal client files over generic provider",
+            {
+                **secure,
+                _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER: "generic-provider",
+                OTEL_EXPORTER_OTLP_CERTIFICATE: "generic-ca.pem",
+                f"{prefix}_CLIENT_KEY": "signal-key.pem",
+                f"{prefix}_CLIENT_CERTIFICATE": "signal-cert.pem",
+            },
+            ("generic-ca.pem", "signal-key.pem", "signal-cert.pem"),
+        )
+        yield (
+            "signal provider over signal files",
+            {**secure, signal_provider: "signal-provider", f"{prefix}_CERTIFICATE": "signal-ca.pem"},
+            "signal-provider",
+        )
+        yield (
+            "signal provider over generic provider",
+            {
+                **secure,
+                signal_provider: "signal-provider",
+                _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER: "generic-provider",
+            },
+            "signal-provider",
+        )
+        yield (
+            "generic provider over generic files",
+            {
+                **secure,
+                _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER: "generic-provider",
+                OTEL_EXPORTER_OTLP_CERTIFICATE: "generic-ca.pem",
+            },
+            "generic-provider",
+        )
+
+    @patch(f"{_EXPORTER_MODULE}.entry_points")
+    def test_signal_settings_take_precedence_over_generic_provider(
+        self, mock_entry_points, mock_read_file, mock_credentials, mock_secure, mock_insecure
+    ):
+        providers = {name: Mock(spec=ChannelCredentials) for name in ("signal-provider", "generic-provider")}
+        mock_entry_points.side_effect = lambda group, name: [Mock(**{"load.return_value": lambda: providers[name]})]
+        for signal, exporter in self.exporters:
+            for name, env, expected in self._provider_precedence_cases(signal):
+                with self.subTest(signal=signal, case=name), patch.dict(os.environ, env, clear=True):
+                    exporter()
+                    if isinstance(expected, str):
+                        mock_read_file.assert_not_called()
+                        mock_credentials.assert_not_called()
+                        self.assertEqual(mock_secure.call_args.args, ("collector:4317", providers[expected]))
+                    else:
+                        self.assertEqual(
+                            mock_read_file.call_args_list, [call(path) for path in expected if path is not None]
+                        )
+                        mock_credentials.assert_called_once_with(
+                            root_certificates=_file_contents(expected[0]),
+                            private_key=_file_contents(expected[1]),
+                            certificate_chain=_file_contents(expected[2]),
+                        )
+                        self.assertEqual(mock_secure.call_args.args, ("collector:4317", mock_credentials.return_value))
+                    mock_insecure.assert_not_called()
+                for mock in (mock_read_file, mock_credentials, mock_secure):
+                    mock.reset_mock()
+
+    def test_incomplete_client_key_pair_raises(self, mock_read_file, mock_credentials, mock_secure, mock_insecure):
+        for signal, exporter in self.exporters:
+            prefix = f"OTEL_EXPORTER_OTLP_{signal}"
+            cases = [
+                # (name, env, env var named in the error)
+                ("signal key only", {f"{prefix}_CLIENT_KEY": "key.pem"}, f"{prefix}_CLIENT_CERTIFICATE"),
+                ("generic key only", {OTEL_EXPORTER_OTLP_CLIENT_KEY: "key.pem"}, OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE),
+                ("signal cert only", {f"{prefix}_CLIENT_CERTIFICATE": "cert.pem"}, f"{prefix}_CLIENT_KEY"),
+                (
+                    "generic cert only",
+                    {OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE: "cert.pem"},
+                    OTEL_EXPORTER_OTLP_CLIENT_KEY,
+                ),
+                (
+                    "signal key with CA",
+                    {f"{prefix}_CERTIFICATE": "ca.pem", f"{prefix}_CLIENT_KEY": "key.pem"},
+                    OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE,
+                ),
+            ]
+            for name, env, missing_env_var in cases:
+                env = {**env, OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector:4317"}
+                with (
+                    self.subTest(signal=signal, case=name),
+                    patch.dict(os.environ, env, clear=True),
+                    self.assertRaises(ValueError) as error,
+                ):
+                    exporter()
+                self.assertIn(missing_env_var, str(error.exception))
+                mock_read_file.assert_not_called()
+                mock_credentials.assert_not_called()
+                mock_secure.assert_not_called()
+                mock_insecure.assert_not_called()
