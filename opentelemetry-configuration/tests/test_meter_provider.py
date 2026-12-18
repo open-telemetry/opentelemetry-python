@@ -459,7 +459,7 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
                 sys.modules,
                 {
                     "opentelemetry.exporter.otlp.proto.grpc.metric_exporter": None,
-                    "grpc": None,
+                    "opentelemetry.exporter.otlp.proto.grpc.exporter": None,
                 },
             ),
             self.assertRaises(ConfigurationError) as ctx,
@@ -541,7 +541,11 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
         mock_module.OTLPMetricExporter = mock_exporter_cls
 
         with patch.dict(
-            sys.modules, {"grpc": MagicMock(), "opentelemetry.exporter.otlp.proto.grpc.metric_exporter": mock_module}
+            sys.modules,
+            {
+                "opentelemetry.exporter.otlp.proto.grpc.exporter": MagicMock(),
+                "opentelemetry.exporter.otlp.proto.grpc.metric_exporter": mock_module,
+            },
         ):
             config = self._make_periodic_config(
                 PushMetricExporterConfig(
@@ -564,7 +568,7 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
                 patch.dict(
                     sys.modules,
                     {
-                        "grpc": MagicMock(),
+                        "opentelemetry.exporter.otlp.proto.grpc.exporter": MagicMock(),
                         "opentelemetry.exporter.otlp.proto.grpc.metric_exporter": mock_module,
                     },
                 ),
@@ -590,7 +594,7 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
             patch.dict(
                 sys.modules,
                 {
-                    "grpc": mock_grpc,
+                    "opentelemetry.exporter.otlp.proto.grpc.exporter": mock_grpc,
                     "opentelemetry.exporter.otlp.proto.grpc.metric_exporter": mock_module,
                 },
             ),
@@ -601,7 +605,9 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
             config = self._make_periodic_config(
                 PushMetricExporterConfig(
                     otlp_grpc=OtlpGrpcMetricExporterConfig(
-                        endpoint="https://collector:4317", tls=GrpcTlsConfig(ca_file=ca_file, insecure=False)
+                        endpoint="https://collector:4317",
+                        compression="gzip",
+                        tls=GrpcTlsConfig(ca_file=ca_file, insecure=False),
                     )
                 )
             )
@@ -614,6 +620,7 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
         )
         _, kwargs = mock_exporter_cls.call_args
         self.assertIs(kwargs["credentials"], mock_grpc.ssl_channel_credentials.return_value)
+        self.assertIs(kwargs["compression"], mock_grpc.Compression.Gzip)
         self.assertFalse(kwargs["insecure"])
 
     def test_otlp_file_development_missing_package_raises(self):
@@ -732,7 +739,7 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
 
     def test_otlp_unsupported_size_limits_warn(self):
         modules = {
-            "grpc": MagicMock(),
+            "opentelemetry.exporter.otlp.proto.grpc.exporter": MagicMock(),
             "opentelemetry.exporter.otlp.proto.grpc.metric_exporter": MagicMock(),
             "opentelemetry.exporter.otlp.proto.http": MagicMock(),
             "opentelemetry.exporter.otlp.proto.http.metric_exporter": MagicMock(),
