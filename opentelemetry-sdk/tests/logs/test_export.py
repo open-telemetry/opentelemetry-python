@@ -30,7 +30,6 @@ from opentelemetry.sdk.logs import (
     ReadableLogRecord,
     ReadWriteLogRecord,
 )
-from opentelemetry.sdk.logs._internal.export import _logger
 from opentelemetry.sdk.logs.export import (
     BatchLogRecordProcessor,
     ConsoleLogRecordExporter,
@@ -314,9 +313,14 @@ class TestSimpleLogRecordProcessor(unittest.TestCase):
 # before the end of the test, otherwise the worker thread will continue
 # to run after the end of the test.
 class TestBatchLogRecordProcessor(unittest.TestCase):
+    def test_zero_export_timeout_millis(self):
+        for argument, env, expected in ((0, "5000", math.inf), (None, "0", math.inf), (5000, "0", 5000)):
+            with self.subTest(argument=argument, env=env), mock.patch.dict(os.environ, {OTEL_BLRP_EXPORT_TIMEOUT: env}):
+                processor = BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=argument)
+                self.addCleanup(processor.shutdown)
+                self.assertEqual(processor._batch_processor._export_timeout_millis, expected)
+
     def test_invalid_export_timeout_millis(self):
-        with self.assertRaises(ValueError):
-            BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=0)
         with self.assertRaises(ValueError):
             BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=-500)
 
@@ -328,11 +332,12 @@ class TestBatchLogRecordProcessor(unittest.TestCase):
                         InMemoryLogRecordExporter(),
                         schedule_delay_millis=bad_value,
                     )
-            with self.subTest(param="export_timeout_millis", value=bad_value):
+        for bad_timeout in (math.nan, -math.inf):
+            with self.subTest(param="export_timeout_millis", value=bad_timeout):
                 with self.assertRaises(ValueError):
                     BatchLogRecordProcessor(
                         InMemoryLogRecordExporter(),
-                        export_timeout_millis=bad_value,
+                        export_timeout_millis=bad_timeout,
                     )
 
     def test_emit_call_log_record(self):
@@ -439,26 +444,42 @@ class TestBatchLogRecordProcessor(unittest.TestCase):
         self.assertEqual(log_record_processor._batch_processor._export_timeout_millis, 30000)
         log_record_processor.shutdown()
 
-    @patch.dict(
-        "os.environ",
-        {
-            OTEL_BLRP_MAX_QUEUE_SIZE: "a",
-            OTEL_BLRP_SCHEDULE_DELAY: " ",
-            OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "One",
-            OTEL_BLRP_EXPORT_TIMEOUT: "@",
-        },
-    )
     def test_args_env_var_value_error(self):
-        exporter = InMemoryLogRecordExporter()
-        _logger.disabled = True
-        log_record_processor = BatchLogRecordProcessor(exporter)
-        _logger.disabled = False
-        self.assertEqual(log_record_processor._batch_processor._exporter, exporter)
-        self.assertEqual(log_record_processor._batch_processor._max_queue_size, 2048)
-        self.assertEqual(log_record_processor._batch_processor._schedule_delay, 1)
-        self.assertEqual(log_record_processor._batch_processor._max_export_batch_size, 512)
-        self.assertEqual(log_record_processor._batch_processor._export_timeout_millis, 30000)
-        log_record_processor.shutdown()
+        for bad_values in (("a", " ", "One", "@"), ("-1", "-5", "-1", "-1"), ("0", "-1", "0", "-1")):
+            env = dict(
+                zip(
+                    (
+                        OTEL_BLRP_MAX_QUEUE_SIZE,
+                        OTEL_BLRP_SCHEDULE_DELAY,
+                        OTEL_BLRP_MAX_EXPORT_BATCH_SIZE,
+                        OTEL_BLRP_EXPORT_TIMEOUT,
+                    ),
+                    bad_values,
+                )
+            )
+            with self.subTest(env=env), patch.dict("os.environ", env, clear=True):
+                processor = BatchLogRecordProcessor(InMemoryLogRecordExporter())
+
+                self.assertEqual(processor._batch_processor._max_queue_size, 2048)
+                self.assertEqual(processor._batch_processor._schedule_delay, 1)
+                self.assertEqual(processor._batch_processor._max_export_batch_size, 512)
+                self.assertEqual(processor._batch_processor._export_timeout_millis, 30000)
+                processor.shutdown()
+
+    def test_max_export_batch_size_env_var_bounded_by_queue_size(self):
+        for env, kwargs, expected_batch_size in (
+            ({OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "2048"}, {}, 2048),
+            ({OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "2049"}, {}, 512),
+            ({OTEL_BLRP_MAX_QUEUE_SIZE: "256"}, {}, 256),
+            ({OTEL_BLRP_MAX_QUEUE_SIZE: "256", OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "-1"}, {}, 256),
+            ({OTEL_BLRP_MAX_QUEUE_SIZE: "256", OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "128"}, {}, 128),
+            ({}, {"max_queue_size": 256}, 256),
+            ({OTEL_BLRP_MAX_EXPORT_BATCH_SIZE: "300"}, {"max_queue_size": 256}, 256),
+        ):
+            with self.subTest(env=env, kwargs=kwargs), patch.dict("os.environ", env, clear=True):
+                processor = BatchLogRecordProcessor(InMemoryLogRecordExporter(), **kwargs)
+                self.assertEqual(processor._batch_processor._max_export_batch_size, expected_batch_size)
+                processor.shutdown()
 
     def test_args_none_defaults(self):
         exporter = InMemoryLogRecordExporter()

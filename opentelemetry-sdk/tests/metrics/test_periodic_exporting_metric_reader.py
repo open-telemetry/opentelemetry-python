@@ -153,6 +153,29 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
         with self.assertLogs(level=WARNING):
             pmr.shutdown()
 
+    def test_env_vars(self):
+        for env, expected_interval, expected_timeout in (
+            ({OTEL_METRIC_EXPORT_INTERVAL: "1000", OTEL_METRIC_EXPORT_TIMEOUT: " 500 "}, 1000, 500),
+            ({OTEL_METRIC_EXPORT_INTERVAL: "", OTEL_METRIC_EXPORT_TIMEOUT: "  "}, 60000, 30000),
+        ):
+            with self.subTest(env=env), patch.dict("os.environ", env, clear=True):
+                with self.assertNoLogs("opentelemetry.sdk.environment_variables._internal", level=WARNING):
+                    pmr = PeriodicExportingMetricReader(FakeMetricsExporter())
+                self.assertEqual(pmr._export_interval_millis, expected_interval)
+                self.assertEqual(pmr._export_timeout_millis, expected_timeout)
+                pmr.shutdown()
+
+    def test_invalid_env_vars_warn_and_use_defaults(self):
+        for bad_value in ("abc", "-100", "nan", "0", "1.5"):
+            env = {OTEL_METRIC_EXPORT_INTERVAL: bad_value, OTEL_METRIC_EXPORT_TIMEOUT: bad_value}
+            with self.subTest(bad_value=bad_value), patch.dict("os.environ", env, clear=True):
+                with self.assertLogs("opentelemetry.sdk.environment_variables._internal", level=WARNING) as logs:
+                    pmr = PeriodicExportingMetricReader(FakeMetricsExporter())
+                self.assertEqual(len(logs.records), 2)
+                self.assertEqual(pmr._export_interval_millis, 60000)
+                self.assertEqual(pmr._export_timeout_millis, 30000)
+                pmr.shutdown()
+
     def _create_periodic_reader(
         self,
         metrics_data: MetricsData,
@@ -239,10 +262,9 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
                 export_interval_millis=math.nan,
             )
         with patch.dict(os.environ, {OTEL_METRIC_EXPORT_INTERVAL: "nan"}):
-            with self.assertRaisesRegex(
-                ValueError, r"interval value nan is invalid and needs to be larger than zero\."
-            ):
-                PeriodicExportingMetricReader(exporter)
+            reader = PeriodicExportingMetricReader(exporter)
+            self.addCleanup(reader.shutdown)
+            self.assertEqual(reader._export_interval_millis, 60000)
 
     def test_timeout_value_exception_on_nan_and_inf(self):
         exporter = FakeMetricsExporter()
@@ -257,8 +279,9 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
                         export_timeout_millis=bad_value,
                     )
         with patch.dict(os.environ, {OTEL_METRIC_EXPORT_TIMEOUT: "nan"}):
-            with self.assertRaisesRegex(ValueError, r"timeout value nan is invalid and needs to be larger than zero\."):
-                PeriodicExportingMetricReader(exporter)
+            reader = PeriodicExportingMetricReader(exporter)
+            self.addCleanup(reader.shutdown)
+            self.assertEqual(reader._export_timeout_millis, 30000)
 
     @pytest.mark.flaky(max_runs=3, min_passes=1)
     def test_ticker_collects_metrics(self):

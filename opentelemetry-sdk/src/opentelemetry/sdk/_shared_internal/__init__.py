@@ -7,6 +7,7 @@ import collections
 import enum
 import inspect
 import logging
+import math
 import os
 import threading
 import time
@@ -99,7 +100,7 @@ class BatchProcessor(Generic[Telemetry]):
         self._max_export_batch_size = max_export_batch_size
         # Not used. No way currently to pass timeout to export.
         # TODO(https://github.com/open-telemetry/opentelemetry-python/issues/4555): figure out what this should do.
-        self._export_timeout_millis = export_timeout_millis
+        self._export_timeout_millis = math.inf if export_timeout_millis == 0 else export_timeout_millis
         # Deque is thread safe.
         self._queue = collections.deque([], max_queue_size)
         self._worker_thread = threading.Thread(
@@ -150,6 +151,7 @@ class BatchProcessor(Generic[Telemetry]):
         )
         self._worker_thread.start()
         self._pid = os.getpid()
+        self._bsp_reset_once = Once()
 
     def worker(self):
         while not self._shutdown:
@@ -199,8 +201,9 @@ class BatchProcessor(Generic[Telemetry]):
             _logger.info("Shutdown called, ignoring %s.", self._exporting)
             self._metrics.drop_items(1, "already_shutdown")
             return
+        reset_once = self._bsp_reset_once
         if self._pid != os.getpid():
-            self._bsp_reset_once.do_once(self._at_fork_reinit)
+            reset_once.do_once(self._at_fork_reinit)
         if len(self._queue) == self._max_queue_size:
             _logger.warning("Queue full, dropping %s.", self._exporting)
             self._metrics.drop_items(1)

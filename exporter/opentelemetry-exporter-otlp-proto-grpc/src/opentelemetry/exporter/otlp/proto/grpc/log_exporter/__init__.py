@@ -79,7 +79,8 @@ class OTLPLogExporter(
                 OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE,
             )
 
-        environ_timeout = _timeout_from_env(OTEL_EXPORTER_OTLP_LOGS_TIMEOUT)
+        if timeout is None:
+            timeout = _timeout_from_env(OTEL_EXPORTER_OTLP_LOGS_TIMEOUT)
 
         compression = (
             environ_to_compression(OTEL_EXPORTER_OTLP_LOGS_COMPRESSION) if compression is None else compression
@@ -91,7 +92,7 @@ class OTLPLogExporter(
             insecure=insecure,
             credentials=credentials,
             headers=headers or environ.get(OTEL_EXPORTER_OTLP_LOGS_HEADERS),
-            timeout=timeout or environ_timeout,
+            timeout=timeout,
             compression=compression,
             stub=LogsServiceStub,
             result=LogRecordExportResult,
