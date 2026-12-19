@@ -11,6 +11,7 @@ from opentelemetry.sdk.metrics import (
     Histogram,
     MeterProvider,
     ObservableCounter,
+    ObservableGauge,
 )
 from opentelemetry.sdk.metrics.export import (
     AggregationTemporality,
@@ -239,6 +240,23 @@ class TestCardinalityLimit(TestCase):
 
         self.assertEqual(_data_points(reader)[0].value, 10)
         self.assertEqual(_data_points(reader)[0].value, 15)
+
+    def test_asynchronous_limit_ignores_sets_no_longer_observed(self):
+        observed = []
+
+        def callback(options):
+            for key in ("kept", *observed[-1]):
+                yield Observation(1, {"k": key})
+
+        reader = InMemoryMetricReader(cardinality_limits={ObservableGauge: 4})
+        self._create(reader).get_meter("m").create_observable_gauge("og", callbacks=[callback])
+
+        for keys in (("a", "b"), ("c", "d"), ("e", "f"), ("g", "h")):
+            observed.append(keys)
+            self.assertEqual(
+                [dict(point.attributes) for point in _data_points(reader)],
+                [{"k": key} for key in ("kept", *keys)],
+            )
 
     def test_histogram_overflow(self):
         reader = InMemoryMetricReader(cardinality_limits={Histogram: 2})

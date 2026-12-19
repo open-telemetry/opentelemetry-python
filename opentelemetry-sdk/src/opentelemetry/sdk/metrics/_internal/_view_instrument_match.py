@@ -102,6 +102,10 @@ class _ViewInstrumentMatch:
         self._previous_collection_start_nanos = start_time_unix_nano
         self._instrument = instrument
         self._attributes_aggregation: dict[_HashedAttributes, _Aggregation] = {}
+        self._asynchronous = isinstance(instrument, Asynchronous)
+        # Attribute sets an asynchronous instrument observed since the last
+        # collection: its cardinality limit counts these, not every set seen.
+        self._observed: set[_HashedAttributes] = set()
         self._lock = Lock()
         self._instrument_class_aggregation = instrument_class_aggregation
         self._name = self._view._name or self._instrument.name
@@ -178,6 +182,13 @@ class _ViewInstrumentMatch:
                 self._get_or_create_aggregation(aggr_key, attributes).aggregate(measurement, should_sample_exemplar)
             return
 
+        if self._asynchronous and aggr_key not in self._observed:
+            if len(self._observed) < self._cardinality_limit:
+                self._observed.add(aggr_key)
+            else:
+                aggr_key = _OVERFLOW_KEY
+                attributes = dict(_OVERFLOW_ATTRIBUTES)
+
         aggregation = self._attributes_aggregation.get(aggr_key)
         if aggregation is None:
             with self._lock:
@@ -193,7 +204,7 @@ class _ViewInstrumentMatch:
 
         # Overflow is only used once the limit of distinct attribute sets is
         # reached, so the overflow point is exported in addition to them.
-        if len(self._attributes_aggregation) >= self._cardinality_limit:
+        if not self._asynchronous and len(self._attributes_aggregation) >= self._cardinality_limit:
             aggr_key = _OVERFLOW_KEY
             attributes = dict(_OVERFLOW_ATTRIBUTES)
             aggregation = self._attributes_aggregation.get(aggr_key)
@@ -231,10 +242,21 @@ class _ViewInstrumentMatch:
 
             self._previous_collection_start_nanos = collection_start_nanos
 
-            for aggregation in aggregations.values():
+            unobserved = []
+            for aggr_key, aggregation in aggregations.items():
                 data_point = aggregation.collect(collection_aggregation_temporality, collection_start_nanos)
                 if data_point is not None:
                     data_points.append(data_point)
+                else:
+                    unobserved.append(aggr_key)
+
+            if self._asynchronous:
+                self._observed.clear()
+                # Keeps the state of sets the callbacks stopped reporting
+                # until there are more than the limit allows.
+                if len(aggregations) > self._cardinality_limit:
+                    for aggr_key in unobserved:
+                        del aggregations[aggr_key]
 
         # Returning here None instead of an empty list because the caller
         # does not consume a sequence and to be consistent with the rest of
