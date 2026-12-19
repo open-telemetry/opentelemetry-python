@@ -70,6 +70,15 @@
         semanticCommitScope: "ci",
       },
       {
+        // Keep action pins in Jinja templates and generated workflows in one weekly PR.
+        matchManagers: ["github-actions"],
+        matchDepTypes: ["action", "workflow"],
+        groupName: "GitHub Actions",
+        separateMajorMinor: false,
+        minimumReleaseAge: "7 days",
+        schedule: ["before 8am on Monday"],
+      },
+      {
         matchDepTypes: ["uses-with"],
         matchDepNames: ["python"],
         // Disable Renovate for the python version used in GitHub Actions workflows. The version is generated based on tox envs.
