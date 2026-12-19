@@ -709,6 +709,8 @@ class MeterProvider(APIMeterProvider):
             # pylint: disable-next=protected-access
             metric_reader._set_collect_callback(self._measurement_consumer.collect)
             self._all_metric_readers.add(metric_reader)
+        # pylint: disable-next=protected-access
+        metric_reader._set_meter_provider(self)
 
     def remove_metric_reader(
         self,
