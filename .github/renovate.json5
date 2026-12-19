@@ -22,7 +22,6 @@
     ignorePaths: [
       ".github/renovate.json5",
       "gen-requirements.txt",
-      "docs-requirements.txt",
       // pyproject.toml files are intentionally excluded: package versions are managed
       // by the release process and are not auto-updated by Renovate.
       "*/**/pyproject.toml",
@@ -54,6 +53,30 @@
         matchManagers: ["pip_requirements"],
         matchFileNames: ["**/*-requirements.oldest.txt", "**/*-requirements.latest.txt"],
         enabled: false,
+      },
+      {
+        // docs-requirements.txt is the source of truth for Sphinx tooling. Its other
+        // entries (local packages, protobuf, ranges) are maintained by hand.
+        matchFileNames: ["docs-requirements.txt"],
+        matchPackageNames: ["!/^sphinx/"],
+        enabled: false,
+      },
+      {
+        // Sphinx upgrades can add warnings that fail the docs build, so keep them out of the patch group.
+        groupName: "sphinx",
+        matchFileNames: ["docs-requirements.txt"],
+        matchPackageNames: ["/^sphinx/"],
+        semanticCommitScope: "docs",
+      },
+      {
+        // asgiref 3.13+ requires Python >= 3.11. Remove once Python 3.10 is dropped.
+        matchPackageNames: ["asgiref"],
+        allowedVersions: "<3.13",
+      },
+      {
+        // Keep type checker upgrades out of the patch group so typecheck changes are reviewed on their own.
+        groupName: "pyright",
+        matchPackageNames: ["pyright"],
       },
       {
         groupName: "docs deps",
