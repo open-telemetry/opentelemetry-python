@@ -558,22 +558,24 @@ class TestOTLPExporterMixin(TestCase):
     def test_retry_info_is_respected(self):
         mock_trace_service = TraceServiceServicerWithExportParams(
             StatusCode.UNAVAILABLE,
-            optional_retry_nanos=200000000,  # .2 seconds
+            optional_retry_nanos=1500000000,  # 1.5 seconds
         )
         add_TraceServiceServicer_to_server(
             mock_trace_service,
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=10, meter_provider=self.meter_provider)
-        before = time.time()
-        self.assertEqual(
-            exporter.export([self.span]),
-            SpanExportResult.FAILURE,
-        )
-        after = time.time()
+        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=20, meter_provider=self.meter_provider)
+        # pylint: disable=protected-access
+        exporter._shutdown_in_progress.wait = Mock(return_value=False)
+        with patch("opentelemetry.exporter.otlp.proto.grpc.exporter.random.uniform", return_value=1.0):
+            self.assertEqual(
+                exporter.export([self.span]),
+                SpanExportResult.FAILURE,
+            )
         self.assertEqual(mock_trace_service.num_requests, 6)
-        # 1 second plus wiggle room so the test passes consistently.
-        self.assertAlmostEqual(after - before, 1, delta=0.5)
+        waits = [call.args[0] for call in exporter._shutdown_in_progress.wait.call_args_list]
+        # server delay wins over the 1s backoff, then exponential backoff wins
+        self.assertEqual(waits, [1.5, 2, 4, 8, 16])
 
         metrics_data = self.metric_reader.get_metrics_data()
         scope_metrics = metrics_data.resource_metrics[0].scope_metrics[0]
@@ -615,22 +617,23 @@ class TestOTLPExporterMixin(TestCase):
     def test_retry_info_in_status_details_is_respected(self):
         mock_trace_service = TraceServiceServicerWithExportParams(
             StatusCode.UNAVAILABLE,
-            optional_status_details_retry_nanos=200000000,  # .2 seconds
+            optional_status_details_retry_nanos=1500000000,  # 1.5 seconds
         )
         add_TraceServiceServicer_to_server(
             mock_trace_service,
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=10, meter_provider=self.meter_provider)
-        before = time.time()
-        self.assertEqual(
-            exporter.export([self.span]),
-            SpanExportResult.FAILURE,
-        )
-        after = time.time()
+        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=20, meter_provider=self.meter_provider)
+        # pylint: disable=protected-access
+        exporter._shutdown_in_progress.wait = Mock(return_value=False)
+        with patch("opentelemetry.exporter.otlp.proto.grpc.exporter.random.uniform", return_value=1.0):
+            self.assertEqual(
+                exporter.export([self.span]),
+                SpanExportResult.FAILURE,
+            )
         self.assertEqual(mock_trace_service.num_requests, 6)
-        # 1 second plus wiggle room so the test passes consistently.
-        self.assertAlmostEqual(after - before, 1, delta=0.5)
+        waits = [call.args[0] for call in exporter._shutdown_in_progress.wait.call_args_list]
+        self.assertEqual(waits, [1.5, 2, 4, 8, 16])
 
     @unittest.skipIf(
         system() == "Windows",
@@ -640,16 +643,21 @@ class TestOTLPExporterMixin(TestCase):
         mock_trace_service = TraceServiceServicerWithExportParams(
             StatusCode.UNAVAILABLE,
             optional_retry_nanos=900000000,  # .9 seconds, must be ignored
-            optional_status_details_retry_nanos=200000000,  # .2 seconds
+            optional_status_details_retry_nanos=1500000000,  # 1.5 seconds
         )
         add_TraceServiceServicer_to_server(mock_trace_service, self.server)
-        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=10, meter_provider=self.meter_provider)
-        before = time.time()
-        self.assertEqual(exporter.export([self.span]), SpanExportResult.FAILURE)
-        after = time.time()
+        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=20, meter_provider=self.meter_provider)
+        # pylint: disable=protected-access
+        exporter._shutdown_in_progress.wait = Mock(return_value=False)
+        with patch("opentelemetry.exporter.otlp.proto.grpc.exporter.random.uniform", return_value=1.0):
+            self.assertEqual(
+                exporter.export([self.span]),
+                SpanExportResult.FAILURE,
+            )
         self.assertEqual(mock_trace_service.num_requests, 6)
-        # 5 retries x .2s; the legacy trailer would take ~4.5s.
-        self.assertAlmostEqual(after - before, 1, delta=0.5)
+        waits = [call.args[0] for call in exporter._shutdown_in_progress.wait.call_args_list]
+        # status details (1.5s) wins over legacy (0.9s); legacy would make the first wait 1.0
+        self.assertEqual(waits, [1.5, 2, 4, 8, 16])
 
     @unittest.skipIf(
         system() == "Windows",
@@ -873,13 +881,14 @@ class TestOTLPExporterMixin(TestCase):
         custom_codes = [StatusCode.INTERNAL]
         mock_trace_service = TraceServiceServicerWithExportParams(
             StatusCode.INTERNAL,
-            optional_retry_nanos=200000000,  # .2 seconds
         )
         add_TraceServiceServicer_to_server(
             mock_trace_service,
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, retryable_error_codes=custom_codes, timeout=10)
+        exporter = OTLPSpanExporterForTesting(insecure=True, retryable_error_codes=custom_codes, timeout=20)
+        # pylint: disable=protected-access
+        exporter._shutdown_in_progress.wait = Mock(return_value=False)
 
         self.assertEqual(
             exporter.export([self.span]),
