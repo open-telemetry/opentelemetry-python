@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+import warnings
 from importlib import reload
 from logging import ERROR, WARNING
 from pathlib import Path
@@ -259,6 +260,16 @@ tracer_provider.add_span_processor(mock_processor)
 
         self.assertEqual(tracer1, tracer2)
         self.assertTrue(tracer1 is tracer2)
+
+    def test_get_tracer_sdk_keeps_warning_filters_for_cached_tracer(self):
+        tracer_provider = trace.TracerProvider()
+        tracer_provider.get_tracer("module_name")
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            filters = list(warnings.filters)
+            tracer_provider.get_tracer("module_name")
+            self.assertEqual(warnings.filters, filters)
 
     def test_get_tracer_sdk_sets_default_tracer_config_if_configurator_raises(
         self,

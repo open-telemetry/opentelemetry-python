@@ -1467,19 +1467,6 @@ class TracerProvider(trace_api.TracerProvider):
         if instrumenting_library_version is None:
             instrumenting_library_version = ""
 
-        filterwarnings(
-            "ignore",
-            message=(r"You should use InstrumentationScope. Deprecated since version 1.11.1."),
-            category=DeprecationWarning,
-            module="opentelemetry.sdk.trace",
-        )
-
-        instrumentation_info = InstrumentationInfo(
-            instrumenting_module_name,
-            instrumenting_library_version,
-            schema_url,
-        )
-
         instrumentation_scope = InstrumentationScope(
             instrumenting_module_name,
             instrumenting_library_version,
@@ -1490,6 +1477,21 @@ class TracerProvider(trace_api.TracerProvider):
         with self._tracers_lock:
             if instrumentation_scope in self._tracers:
                 return self._tracers[instrumentation_scope]
+
+            # Only for a new tracer: filterwarnings() resets every module's
+            # warning registry, so already shown warnings would show again.
+            filterwarnings(
+                "ignore",
+                message=(r"You should use InstrumentationScope. Deprecated since version 1.11.1."),
+                category=DeprecationWarning,
+                module="opentelemetry.sdk.trace",
+            )
+
+            instrumentation_info = InstrumentationInfo(
+                instrumenting_module_name,
+                instrumenting_library_version,
+                schema_url,
+            )
 
             tracer_config = self._apply_tracer_configurator(instrumentation_scope)
             tracer = Tracer(
