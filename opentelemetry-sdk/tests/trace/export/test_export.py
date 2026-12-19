@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 
+import math
 import os
 import threading
 import time
@@ -246,6 +247,21 @@ class TestBatchSpanProcessor(unittest.TestCase):
             export.BatchSpanProcessor(MySpanExporter(destination=[]), export_timeout_millis=0)
         with self.assertRaises(ValueError):
             export.BatchSpanProcessor(MySpanExporter(destination=[]), export_timeout_millis=-500)
+
+    def test_non_finite_schedule_delay_and_export_timeout(self):
+        for bad_value in (math.nan, math.inf, -math.inf):
+            with self.subTest(param="schedule_delay_millis", value=bad_value):
+                with self.assertRaises(ValueError):
+                    export.BatchSpanProcessor(
+                        MySpanExporter(destination=[]),
+                        schedule_delay_millis=bad_value,
+                    )
+            with self.subTest(param="export_timeout_millis", value=bad_value):
+                with self.assertRaises(ValueError):
+                    export.BatchSpanProcessor(
+                        MySpanExporter(destination=[]),
+                        export_timeout_millis=bad_value,
+                    )
 
     def test_args_env_var_defaults(self):
         batch_span_processor = export.BatchSpanProcessor(MySpanExporter(destination=[]))

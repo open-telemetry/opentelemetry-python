@@ -561,11 +561,11 @@ class PeriodicExportingMetricReader(MetricReader):
         self._shutdown_event = Event()
         self._shutdown_once = Once()
         self._daemon_thread = None
-        if self._export_interval_millis <= 0:
+        if math.isnan(self._export_interval_millis) or self._export_interval_millis <= 0:
             raise ValueError(
                 f"interval value {self._export_interval_millis} is invalid and needs to be larger than zero."
             )
-        if self._export_timeout_millis <= 0:
+        if not math.isfinite(self._export_timeout_millis) or self._export_timeout_millis <= 0:
             raise ValueError(
                 f"timeout value {self._export_timeout_millis} is invalid and needs to be larger than zero."
             )

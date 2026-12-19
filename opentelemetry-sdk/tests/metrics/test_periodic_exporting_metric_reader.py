@@ -16,6 +16,8 @@ from unittest.mock import Mock, patch
 import pytest
 
 from opentelemetry.sdk.environment_variables import (
+    OTEL_METRIC_EXPORT_INTERVAL,
+    OTEL_METRIC_EXPORT_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
 )
 from opentelemetry.sdk.metrics import (
@@ -227,6 +229,36 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
                 exporter,
                 export_timeout_millis=-100,
             )
+
+    def test_ticker_value_exception_on_nan(self):
+        exporter = FakeMetricsExporter()
+        exporter.export = Mock()
+        with self.assertRaisesRegex(ValueError, r"interval value nan is invalid and needs to be larger than zero\."):
+            PeriodicExportingMetricReader(
+                exporter,
+                export_interval_millis=math.nan,
+            )
+        with patch.dict(os.environ, {OTEL_METRIC_EXPORT_INTERVAL: "nan"}):
+            with self.assertRaisesRegex(
+                ValueError, r"interval value nan is invalid and needs to be larger than zero\."
+            ):
+                PeriodicExportingMetricReader(exporter)
+
+    def test_timeout_value_exception_on_nan_and_inf(self):
+        exporter = FakeMetricsExporter()
+        exporter.export = Mock()
+        for bad_value in (math.nan, math.inf, -math.inf):
+            with self.subTest(value=bad_value):
+                with self.assertRaisesRegex(
+                    ValueError, r"timeout value .* is invalid and needs to be larger than zero\."
+                ):
+                    PeriodicExportingMetricReader(
+                        exporter,
+                        export_timeout_millis=bad_value,
+                    )
+        with patch.dict(os.environ, {OTEL_METRIC_EXPORT_TIMEOUT: "nan"}):
+            with self.assertRaisesRegex(ValueError, r"timeout value nan is invalid and needs to be larger than zero\."):
+                PeriodicExportingMetricReader(exporter)
 
     @pytest.mark.flaky(max_runs=3, min_passes=1)
     def test_ticker_collects_metrics(self):

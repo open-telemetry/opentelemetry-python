@@ -3,6 +3,7 @@
 
 # pylint: disable=protected-access,too-many-lines
 import logging
+import math
 import os
 import threading
 import time
@@ -318,6 +319,21 @@ class TestBatchLogRecordProcessor(unittest.TestCase):
             BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=0)
         with self.assertRaises(ValueError):
             BatchLogRecordProcessor(InMemoryLogRecordExporter(), export_timeout_millis=-500)
+
+    def test_non_finite_schedule_delay_and_export_timeout(self):
+        for bad_value in (math.nan, math.inf, -math.inf):
+            with self.subTest(param="schedule_delay_millis", value=bad_value):
+                with self.assertRaises(ValueError):
+                    BatchLogRecordProcessor(
+                        InMemoryLogRecordExporter(),
+                        schedule_delay_millis=bad_value,
+                    )
+            with self.subTest(param="export_timeout_millis", value=bad_value):
+                with self.assertRaises(ValueError):
+                    BatchLogRecordProcessor(
+                        InMemoryLogRecordExporter(),
+                        export_timeout_millis=bad_value,
+                    )
 
     def test_emit_call_log_record(self):
         exporter = InMemoryLogRecordExporter()
