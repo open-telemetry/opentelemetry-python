@@ -1,0 +1,1 @@
+`opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-http`, `opentelemetry-exporter-otlp-json-http`: reject non-finite delays and timeouts
