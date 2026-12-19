@@ -24,7 +24,9 @@ members = [
     "opentelemetry-exporter-otlp-proto-grpc",
     "opentelemetry-exporter-otlp-proto-http",
     "opentelemetry-exporter-prometheus",
+    "opentelemetry-exporter-zipkin",
     "opentelemetry-exporter-zipkin-json",
+    "opentelemetry-exporter-zipkin-proto-http",
     "opentelemetry-propagator-b3",
     "opentelemetry-propagator-jaeger",
     "opentelemetry-proto",
@@ -1506,6 +1508,20 @@ requires-dist = [
 ]
 
 [[package]]
+name = "opentelemetry-exporter-zipkin"
+source = { editable = "exporter/opentelemetry-exporter-zipkin" }
+dependencies = [
+    { name = "opentelemetry-exporter-zipkin-json" },
+    { name = "opentelemetry-exporter-zipkin-proto-http" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "opentelemetry-exporter-zipkin-json", editable = "exporter/opentelemetry-exporter-zipkin-json" },
+    { name = "opentelemetry-exporter-zipkin-proto-http", editable = "exporter/opentelemetry-exporter-zipkin-proto-http" },
+]
+
+[[package]]
 name = "opentelemetry-exporter-zipkin-json"
 source = { editable = "exporter/opentelemetry-exporter-zipkin-json" }
 dependencies = [
@@ -1518,6 +1534,26 @@ dependencies = [
 requires-dist = [
     { name = "opentelemetry-api", editable = "opentelemetry-api" },
     { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
+    { name = "requests", specifier = "~=2.7" },
+]
+
+[[package]]
+name = "opentelemetry-exporter-zipkin-proto-http"
+source = { editable = "exporter/opentelemetry-exporter-zipkin-proto-http" }
+dependencies = [
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-exporter-zipkin-json" },
+    { name = "opentelemetry-sdk" },
+    { name = "protobuf" },
+    { name = "requests" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "opentelemetry-api", editable = "opentelemetry-api" },
+    { name = "opentelemetry-exporter-zipkin-json", editable = "exporter/opentelemetry-exporter-zipkin-json" },
+    { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
+    { name = "protobuf", specifier = ">=3.20,<8.0" },
     { name = "requests", specifier = "~=2.7" },
 ]
 
@@ -1576,7 +1612,9 @@ dependencies = [
     { name = "opentelemetry-exporter-otlp-proto-grpc" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-exporter-prometheus" },
+    { name = "opentelemetry-exporter-zipkin" },
     { name = "opentelemetry-exporter-zipkin-json" },
+    { name = "opentelemetry-exporter-zipkin-proto-http" },
     { name = "opentelemetry-propagator-b3" },
     { name = "opentelemetry-propagator-jaeger" },
     { name = "opentelemetry-proto" },
@@ -1622,7 +1660,9 @@ requires-dist = [
     { name = "opentelemetry-exporter-otlp-proto-grpc", editable = "exporter/opentelemetry-exporter-otlp-proto-grpc" },
     { name = "opentelemetry-exporter-otlp-proto-http", editable = "exporter/opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-exporter-prometheus", editable = "exporter/opentelemetry-exporter-prometheus" },
+    { name = "opentelemetry-exporter-zipkin", editable = "exporter/opentelemetry-exporter-zipkin" },
     { name = "opentelemetry-exporter-zipkin-json", editable = "exporter/opentelemetry-exporter-zipkin-json" },
+    { name = "opentelemetry-exporter-zipkin-proto-http", editable = "exporter/opentelemetry-exporter-zipkin-proto-http" },
     { name = "opentelemetry-propagator-b3", editable = "propagator/opentelemetry-propagator-b3" },
     { name = "opentelemetry-propagator-jaeger", editable = "propagator/opentelemetry-propagator-jaeger" },
     { name = "opentelemetry-proto", editable = "opentelemetry-proto" },

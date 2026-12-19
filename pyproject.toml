@@ -18,7 +18,9 @@ dependencies = [
   "opentelemetry-exporter-otlp-proto-common",
   "opentelemetry-exporter-otlp-common",
   "opentelemetry-exporter-otlp-json-common",
+  "opentelemetry-exporter-zipkin",
   "opentelemetry-exporter-zipkin-json",
+  "opentelemetry-exporter-zipkin-proto-http",
   "opentelemetry-exporter-prometheus",
   "opentelemetry-propagator-jaeger",
   "opentelemetry-propagator-b3",
@@ -46,7 +48,9 @@ opentelemetry-exporter-otlp-proto-http = { workspace = true }
 opentelemetry-exporter-otlp-proto-common = { workspace = true }
 opentelemetry-exporter-otlp-json-common = { workspace = true }
 opentelemetry-exporter-otlp-common = { workspace = true }
+opentelemetry-exporter-zipkin = { workspace = true }
 opentelemetry-exporter-zipkin-json = { workspace = true }
+opentelemetry-exporter-zipkin-proto-http = { workspace = true }
 opentelemetry-exporter-prometheus = {workspace = true }
 opentelemetry-propagator-jaeger = { workspace = true }
 opentelemetry-propagator-b3 = { workspace = true }
@@ -68,8 +72,6 @@ members = [
 
 exclude = [
   "exporter/opentelemetry-exporter-opencensus",
-  "exporter/opentelemetry-exporter-zipkin",
-  "exporter/opentelemetry-exporter-zipkin-proto-http",
 ]
 
 [tool.pytest.ini_options]
