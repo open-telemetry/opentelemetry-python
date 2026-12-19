@@ -258,6 +258,28 @@ class TestCardinalityLimit(TestCase):
                 [{"k": key} for key in ("kept", *keys)],
             )
 
+    def test_asynchronous_set_dropped_over_limit_starts_over(self):
+        values = {}
+
+        def callback(options):
+            for key, value in values.items():
+                yield Observation(value, {"k": key})
+
+        reader = InMemoryMetricReader(
+            preferred_temporality={ObservableCounter: AggregationTemporality.DELTA},
+            cardinality_limits={ObservableCounter: 2},
+        )
+        self._create(reader).get_meter("m").create_observable_counter("oc", callbacks=[callback])
+
+        for observed, deltas in (
+            ({"a": 10}, [10]),
+            ({"b": 1, "c": 1}, [1, 1]),
+            ({"a": 25}, [25]),
+        ):
+            values.clear()
+            values.update(observed)
+            self.assertEqual([point.value for point in _data_points(reader)], deltas)
+
     def test_histogram_overflow(self):
         reader = InMemoryMetricReader(cardinality_limits={Histogram: 2})
         histogram = self._create(reader).get_meter("m").create_histogram("h")
