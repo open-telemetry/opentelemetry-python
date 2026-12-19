@@ -492,11 +492,12 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
                     return self._result.SUCCESS  # type: ignore [reportReturnType]
                 except RpcError as error:
                     retry_delay = _get_retry_delay(error)
-                    # use the server's RetryInfo delay if it sent one
                     # multiplying by a random number between .8 and 1.2 introduces a +/20% jitter to each backoff.
-                    backoff_seconds = (
-                        retry_delay if retry_delay is not None else 2**retry_num * random.uniform(0.8, 1.2)
-                    )
+                    backoff_seconds = 2**retry_num * random.uniform(0.8, 1.2)
+
+                    # use the max between the server's RetryInfo and exponential backoff
+                    if retry_delay is not None:
+                        backoff_seconds = max(backoff_seconds, retry_delay)
 
                     # For UNAVAILABLE errors, reinitialize the channel to force reconnection
                     if error.code() == StatusCode.UNAVAILABLE and retry_num == 0:  # type: ignore
