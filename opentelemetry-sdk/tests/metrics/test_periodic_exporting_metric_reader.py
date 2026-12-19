@@ -253,6 +253,29 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
                 export_timeout_millis=-100,
             )
 
+    def test_ticker_value_exception_on_nan(self):
+        exporter = FakeMetricsExporter()
+        exporter.export = Mock()
+        with self.assertRaisesRegex(ValueError, r"interval value nan is invalid and needs to be larger than zero\."):
+            PeriodicExportingMetricReader(
+                exporter,
+                export_interval_millis=math.nan,
+            )
+
+    def test_timeout_value_exception_on_non_finite(self):
+        exporter = FakeMetricsExporter()
+        exporter.export = Mock()
+        for invalid in (math.nan, math.inf, -math.inf):
+            with self.subTest(export_timeout_millis=invalid):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    r"timeout value .* is invalid and needs to be larger than zero\.",
+                ):
+                    PeriodicExportingMetricReader(
+                        exporter,
+                        export_timeout_millis=invalid,
+                    )
+
     @pytest.mark.flaky(max_runs=3, min_passes=1)
     def test_ticker_collects_metrics(self):
         exporter = FakeMetricsExporter()

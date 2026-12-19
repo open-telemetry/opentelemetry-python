@@ -225,6 +225,36 @@ class TestResolveCommon(unittest.TestCase):
                 float(_DEFAULT_TIMEOUT),
                 True,
             ),
+            (
+                "zero_allowed",
+                {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "0"},
+                0.0,
+                False,
+            ),
+            (
+                "negative_falls_back_to_default",
+                {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "-5"},
+                float(_DEFAULT_TIMEOUT),
+                True,
+            ),
+            (
+                "nan_falls_back_to_default",
+                {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "nan"},
+                float(_DEFAULT_TIMEOUT),
+                True,
+            ),
+            (
+                "inf_falls_back_to_default",
+                {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "inf"},
+                float(_DEFAULT_TIMEOUT),
+                True,
+            ),
+            (
+                "neg_inf_falls_back_to_default",
+                {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "-inf"},
+                float(_DEFAULT_TIMEOUT),
+                True,
+            ),
         ]
         for label, env, expected, errors in cases:
             with self.subTest(label), patch.dict(os.environ, env, clear=True):

@@ -520,6 +520,21 @@ class TestBatchLogRecordProcessor(unittest.TestCase):
             max_queue_size=100,
             max_export_batch_size=101,
         )
+        for invalid in (math.nan, math.inf, -math.inf):
+            with self.subTest(schedule_delay_millis=invalid):
+                self.assertRaises(
+                    ValueError,
+                    BatchLogRecordProcessor,
+                    exporter,
+                    schedule_delay_millis=invalid,
+                )
+            with self.subTest(export_timeout_millis=invalid):
+                self.assertRaises(
+                    ValueError,
+                    BatchLogRecordProcessor,
+                    exporter,
+                    export_timeout_millis=invalid,
+                )
         BatchLogRecordProcessor(exporter, schedule_delay_millis=0).shutdown()
 
     def test_shutdown_forwards_timeout_to_exporter(self):

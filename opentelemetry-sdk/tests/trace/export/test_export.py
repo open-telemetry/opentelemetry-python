@@ -380,6 +380,23 @@ class TestBatchSpanProcessor(unittest.TestCase):
             max_export_batch_size=512,
         )
 
+        # non-finite schedule_delay_millis / export_timeout_millis:
+        for invalid in (math.nan, math.inf, -math.inf):
+            with self.subTest(schedule_delay_millis=invalid):
+                self.assertRaises(
+                    ValueError,
+                    export.BatchSpanProcessor,
+                    None,
+                    schedule_delay_millis=invalid,
+                )
+            with self.subTest(export_timeout_millis=invalid):
+                self.assertRaises(
+                    ValueError,
+                    export.BatchSpanProcessor,
+                    None,
+                    export_timeout_millis=invalid,
+                )
+
     @mock.patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
     def test_metrics_already_shutdown(self):
         metric_reader = InMemoryMetricReader()
