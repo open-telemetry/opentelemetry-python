@@ -135,6 +135,17 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
             exporter.shutdown()
             self.assertTrue(registry_unregister_patch.called)
 
+    def test_shutdown_twice_warns(self):
+        registry = CollectorRegistry()
+        reader = PrometheusMetricReader(registry=registry)
+        reader.shutdown()
+
+        with self.assertLogs("opentelemetry.exporter.prometheus", level="WARNING") as logs:
+            reader.shutdown()
+
+        self.assertIn("Can't shutdown multiple times", logs.output[0])
+        self.assertNotIn(reader._collector, registry._collector_to_names)
+
     def test_histogram_to_prometheus(self):
         metric = Metric(
             name="test@name",
@@ -1178,12 +1189,15 @@ class TestHttpServerPrometheusMetricReader(TestCase):
                 reader = reader_factory()
                 self.assertIn(reader._collector, REGISTRY._collector_to_names)
 
-                reader.shutdown()
+                reader.shutdown(timeout_millis=5_000)
+                with self.assertLogs("opentelemetry.exporter.prometheus", level="WARNING"):
+                    reader.shutdown()
 
                 self.assertNotIn(reader._collector, REGISTRY._collector_to_names)
                 server.shutdown.assert_called_once_with()
                 server.server_close.assert_called_once_with()
-                thread.join.assert_called_once_with()
+                thread.join.assert_called_once()
+                self.assertTrue(0 < thread.join.call_args.kwargs["timeout"] <= 5)
 
     @patch("opentelemetry.exporter.prometheus.start_http_server", return_value=(Mock(), Mock()))
     def test_serves_reader_registry(self, mock_start_http_server: Mock) -> None:

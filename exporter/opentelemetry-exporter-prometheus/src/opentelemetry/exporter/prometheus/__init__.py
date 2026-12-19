@@ -57,6 +57,8 @@ from itertools import chain
 from json import dumps
 from logging import getLogger
 from os import environ
+from threading import Lock
+from time import time_ns
 from typing import (
     Any,
     TypeVar,
@@ -324,6 +326,8 @@ class PrometheusMetricReader(MetricReader):
         self._registry.register(self._collector)
         self._collector._callback = self.collect
         self._prefix = prefix
+        self._shutdown_lock = Lock()
+        self._shutdown = False
 
     def _receive_metrics(
         self,
@@ -336,6 +340,15 @@ class PrometheusMetricReader(MetricReader):
         self._collector.add_metrics_data(metrics_data)
 
     def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
+        deadline_ns = time_ns() + int(timeout_millis * 10**6)
+        with self._shutdown_lock:
+            if self._shutdown:
+                _logger.warning("Can't shutdown multiple times")
+                return
+            self._shutdown = True
+        self._shutdown_impl(deadline_ns)
+
+    def _shutdown_impl(self, deadline_ns: int) -> None:
         self._registry.unregister(self._collector)
 
 
@@ -560,11 +573,11 @@ class HttpServerPrometheusMetricReader(PrometheusMetricReader):
             self._registry.unregister(self._collector)
             raise
 
-    def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
-        super().shutdown(timeout_millis=timeout_millis, **kwargs)
+    def _shutdown_impl(self, deadline_ns: int) -> None:
+        super()._shutdown_impl(deadline_ns)
         self._server.shutdown()
         self._server.server_close()
-        self._server_thread.join()
+        self._server_thread.join(timeout=max(0.0, (deadline_ns - time_ns()) / 10**9))
 
 
 class _AutoPrometheusMetricReader(HttpServerPrometheusMetricReader):
