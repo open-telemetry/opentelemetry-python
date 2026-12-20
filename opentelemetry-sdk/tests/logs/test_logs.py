@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from opentelemetry.attributes import BoundedAttributes
-from opentelemetry.context import attach, detach, get_current, set_value
+from opentelemetry.context import Context, attach, detach, get_current, set_value
 from opentelemetry.logs import LogRecord, SeverityNumber
 from opentelemetry.sdk.environment_variables import (
     OTEL_EXPERIMENTAL_RESOURCE_DETECTORS,
@@ -39,6 +39,8 @@ from opentelemetry.sdk.util.instrumentation import (
 )
 from opentelemetry.semconv.attributes import exception_attributes
 from opentelemetry.trace import (
+    INVALID_SPAN_ID,
+    INVALID_TRACE_ID,
     NonRecordingSpan,
     SpanContext,
     TraceFlags,
@@ -712,3 +714,34 @@ class TestLogger(unittest.TestCase):
             severity_number=None,
             event_name=None,
         )
+
+    def test_emit_kwargs_preserves_explicit_empty_context(self):
+        provider = LoggerProvider()
+        processor_mock = Mock()
+        processor_mock.enabled.return_value = True
+        provider.add_log_record_processor(processor_mock)
+        logger = provider.get_logger("test")
+        span_context = SpanContext(
+            trace_id=0x000000000000000000000000DEADBEEF,
+            span_id=0x00000000DEADBEF0,
+            is_remote=False,
+            trace_flags=TraceFlags(0x01),
+        )
+        empty_context = Context()
+
+        token = attach(set_span_in_context(NonRecordingSpan(span_context)))
+        try:
+            logger.emit(body="a log line", context=empty_context)
+        finally:
+            detach(token)
+
+        processor_mock.enabled.assert_called_once_with(
+            context=empty_context,
+            instrumentation_scope=logger._instrumentation_scope,
+            severity_number=None,
+            event_name=None,
+        )
+        log_record = processor_mock.on_emit.call_args.args[0].log_record
+        self.assertIs(log_record.context, empty_context)
+        self.assertEqual(log_record.trace_id, INVALID_TRACE_ID)
+        self.assertEqual(log_record.span_id, INVALID_SPAN_ID)
