@@ -53,6 +53,7 @@ API
 
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from itertools import chain
 from json import dumps
 from logging import getLogger
@@ -168,6 +169,18 @@ def _should_convert_sum_to_gauge(metric: Metric) -> bool:
 
 
 _FamilyT = TypeVar("_FamilyT", bound=PrometheusMetric)
+
+
+@dataclass
+class _PendingFamily:
+    family_cls: type[CounterMetricFamily] | type[GaugeMetricFamily] | type[HistogramMetricFamily]
+    per_metric_family_id: str
+    metric_name: str
+    description: str
+    unit: str
+    keys: set[str] = field(default_factory=set)
+    rows: list[dict[str, str]] = field(default_factory=list)
+    values: list[float | dict[str, Any]] = field(default_factory=list)
 
 
 def _get_or_create_family(
@@ -374,7 +387,7 @@ class _CustomCollector:
         if self._callback is not None:
             self._callback()
 
-        metric_family_id_metric_family = {}
+        metric_family_id_metric_family: dict[str, PrometheusMetric] = {}
 
         if len(self._metrics_datas):
             if not self._disable_target_info:
@@ -390,16 +403,56 @@ class _CustomCollector:
                 if self._target_info is not None:
                     metric_family_id_metric_family[_TARGET_INFO_NAME] = self._target_info
 
+        pending_families: dict[str, _PendingFamily] = {}
         while self._metrics_datas:
-            self._translate_to_prometheus(self._metrics_datas.popleft(), metric_family_id_metric_family)
+            self._translate_to_prometheus(self._metrics_datas.popleft(), pending_families)
 
-            if metric_family_id_metric_family:
-                yield from metric_family_id_metric_family.values()
+        for pending in pending_families.values():
+            label_keys = sorted(pending.keys)
+            # Backfill missing labels with "" so every data point exposes the
+            # full label set expected by the Prometheus family.
+            label_rows = [[labels.get(k, "") for k in label_keys] for labels in pending.rows]
+            if pending.family_cls is CounterMetricFamily:
+                _populate_counter_family(
+                    registry=metric_family_id_metric_family,
+                    per_metric_family_id=pending.per_metric_family_id,
+                    metric_name=pending.metric_name,
+                    description=pending.description,
+                    unit=pending.unit,
+                    label_keys=label_keys,
+                    label_rows=label_rows,
+                    values=pending.values,
+                )
+            elif pending.family_cls is GaugeMetricFamily:
+                _populate_gauge_family(
+                    registry=metric_family_id_metric_family,
+                    per_metric_family_id=pending.per_metric_family_id,
+                    metric_name=pending.metric_name,
+                    description=pending.description,
+                    unit=pending.unit,
+                    label_keys=label_keys,
+                    label_rows=label_rows,
+                    values=pending.values,
+                )
+            else:
+                _populate_histogram_family(
+                    registry=metric_family_id_metric_family,
+                    per_metric_family_id=pending.per_metric_family_id,
+                    metric_name=pending.metric_name,
+                    description=pending.description,
+                    unit=pending.unit,
+                    label_keys=label_keys,
+                    label_rows=label_rows,
+                    values=pending.values,
+                )
+
+        if metric_family_id_metric_family:
+            yield from metric_family_id_metric_family.values()
 
     def _translate_to_prometheus(
         self,
         metrics_data: MetricsData,
-        metric_family_id_metric_family: dict[str, PrometheusMetric],
+        pending_families: dict[str, _PendingFamily],
     ):
         for rm in metrics_data.resource_metrics:
             resource_attrs = self._build_resource_attrs(rm.resource)
@@ -410,7 +463,7 @@ class _CustomCollector:
                         metric=metric,
                         scope_attrs=scope_attrs,
                         resource_attrs=resource_attrs,
-                        metric_family_id_metric_family=metric_family_id_metric_family,
+                        pending_families=pending_families,
                     )
 
     def _translate_metric(
@@ -418,51 +471,42 @@ class _CustomCollector:
         metric: Metric,
         scope_attrs: dict[str, AnyValue],
         resource_attrs: dict[str, AnyValue],
-        metric_family_id_metric_family: dict[str, PrometheusMetric],
+        pending_families: dict[str, _PendingFamily],
     ) -> None:
+        convert_sum_to_gauge = _should_convert_sum_to_gauge(metric)
+        if isinstance(metric.data, Sum) and not convert_sum_to_gauge:
+            family_cls: type[CounterMetricFamily] | type[GaugeMetricFamily] | type[HistogramMetricFamily] = (
+                CounterMetricFamily
+            )
+        elif isinstance(metric.data, Gauge) or convert_sum_to_gauge:
+            family_cls = GaugeMetricFamily
+        elif isinstance(metric.data, Histogram):
+            family_cls = HistogramMetricFamily
+        else:
+            _logger.warning("Unsupported metric data. %s", type(metric.data))
+            return
+
         metric_name = self._resolve_metric_name(metric.name)
         description = metric.description or ""
         unit = map_unit(metric.unit or "")
-        label_keys, label_rows, values = self._collect_data_points(metric.data, scope_attrs, resource_attrs)
         per_metric_family_id = "|".join((metric_name, description, unit))
+        family_id = "|".join((per_metric_family_id, family_cls.__name__))
 
-        convert_sum_to_gauge = _should_convert_sum_to_gauge(metric)
+        pending = pending_families.get(family_id)
+        if pending is None:
+            pending = _PendingFamily(
+                family_cls=family_cls,
+                per_metric_family_id=per_metric_family_id,
+                metric_name=metric_name,
+                description=description,
+                unit=unit,
+            )
+            pending_families[family_id] = pending
 
-        if isinstance(metric.data, Sum) and not convert_sum_to_gauge:
-            _populate_counter_family(
-                registry=metric_family_id_metric_family,
-                per_metric_family_id=per_metric_family_id,
-                metric_name=metric_name,
-                description=description,
-                unit=unit,
-                label_keys=label_keys,
-                label_rows=label_rows,
-                values=values,
-            )
-        elif isinstance(metric.data, Gauge) or convert_sum_to_gauge:
-            _populate_gauge_family(
-                registry=metric_family_id_metric_family,
-                per_metric_family_id=per_metric_family_id,
-                metric_name=metric_name,
-                description=description,
-                unit=unit,
-                label_keys=label_keys,
-                label_rows=label_rows,
-                values=values,
-            )
-        elif isinstance(metric.data, Histogram):
-            _populate_histogram_family(
-                registry=metric_family_id_metric_family,
-                per_metric_family_id=per_metric_family_id,
-                metric_name=metric_name,
-                description=description,
-                unit=unit,
-                label_keys=label_keys,
-                label_rows=label_rows,
-                values=values,
-            )
-        else:
-            _logger.warning("Unsupported metric data. %s", type(metric.data))
+        keys, rows, values = self._collect_data_points(metric.data, scope_attrs, resource_attrs)
+        pending.keys.update(keys)
+        pending.rows.extend(rows)
+        pending.values.extend(values)
 
     def _build_scope_attrs(self, scope: InstrumentationScope) -> dict[str, AnyValue]:
         if not self._scope_info_enabled:
@@ -491,7 +535,7 @@ class _CustomCollector:
         metric_data: DataT,
         scope_attrs: dict[str, AnyValue],
         resource_attrs: dict[str, AnyValue],
-    ) -> tuple[list[str], list[list[str]], list[float | dict[str, Any]]]:
+    ) -> tuple[set[str], list[dict[str, str]], list[float | dict[str, Any]]]:
         keys: set[str] = set()
         rows: list[dict[str, str]] = []
         values: list[float | dict[str, Any]] = []
@@ -519,11 +563,7 @@ class _CustomCollector:
             else:
                 values.append(point.value)
 
-        label_keys = sorted(keys)
-        # Backfill missing labels with "" so every data point exposes the
-        # full label set expected by the Prometheus family.
-        label_rows = [[labels.get(k, "") for k in label_keys] for labels in rows]
-        return label_keys, label_rows, values
+        return keys, rows, values
 
     # pylint: disable=no-self-use
     def _check_value(self, value: float | str | Sequence) -> str:
