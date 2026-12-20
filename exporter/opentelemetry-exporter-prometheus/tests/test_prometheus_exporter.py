@@ -1183,9 +1183,7 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
                 self.assertEqual(output.count("# HELP request_duration_milliseconds "), 1)
                 self.assertEqual(output.count("# TYPE request_duration_milliseconds histogram"), 1)
                 count_lines = {
-                    line
-                    for line in output.splitlines()
-                    if line.startswith("request_duration_milliseconds_count")
+                    line for line in output.splitlines() if line.startswith("request_duration_milliseconds_count")
                 }
                 self.assertEqual(
                     count_lines,
