@@ -3,6 +3,7 @@
 
 from collections import defaultdict
 from collections.abc import Sequence  # pylint: disable=unused-import
+from itertools import chain
 from logging import getLogger
 from threading import RLock
 from time import time_ns
@@ -264,7 +265,10 @@ class MetricReaderStorage:
 
             new_view_instrument_match = self._new_view_instrument_match(view, instrument)
 
-            for existing_view_instrument_matches in self._instrument_view_instrument_matches.values():
+            for existing_view_instrument_matches in chain(
+                self._instrument_view_instrument_matches.values(),
+                (view_instrument_matches,),
+            ):
                 for existing_view_instrument_match in existing_view_instrument_matches:
                     if existing_view_instrument_match.conflicts(new_view_instrument_match):
                         _logger.warning(
