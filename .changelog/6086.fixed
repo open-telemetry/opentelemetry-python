@@ -1,0 +1,1 @@
+`opentelemetry-exporter-prometheus`, `opentelemetry-configuration`: stop the Prometheus HTTP server on reader shutdown

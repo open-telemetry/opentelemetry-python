@@ -57,6 +57,8 @@ from itertools import chain
 from json import dumps
 from logging import getLogger
 from os import environ
+from threading import Lock
+from time import time_ns
 from typing import (
     Any,
     TypeVar,
@@ -324,6 +326,8 @@ class PrometheusMetricReader(MetricReader):
         self._registry.register(self._collector)
         self._collector._callback = self.collect
         self._prefix = prefix
+        self._shutdown_lock = Lock()
+        self._shutdown = False
 
     def _receive_metrics(
         self,
@@ -336,6 +340,15 @@ class PrometheusMetricReader(MetricReader):
         self._collector.add_metrics_data(metrics_data)
 
     def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
+        deadline_ns = time_ns() + int(timeout_millis * 10**6)
+        with self._shutdown_lock:
+            if self._shutdown:
+                _logger.warning("Can't shutdown multiple times")
+                return
+            self._shutdown = True
+        self._shutdown_impl(deadline_ns)
+
+    def _shutdown_impl(self, deadline_ns: int) -> None:
         self._registry.unregister(self._collector)
 
 
@@ -541,7 +554,33 @@ class _CustomCollector:
         return info
 
 
-class _AutoPrometheusMetricReader(PrometheusMetricReader):
+class HttpServerPrometheusMetricReader(PrometheusMetricReader):
+    """PrometheusMetricReader that serves its registry over HTTP.
+
+    The HTTP server is started on construction and stopped on shutdown.
+
+    Args:
+        port: The port the HTTP server listens on.
+        addr: The address the HTTP server binds to.
+        **kwargs: Passed through to :class:`PrometheusMetricReader`.
+    """
+
+    def __init__(self, *, port: int = 9464, addr: str = "localhost", **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        try:
+            self._server, self._server_thread = start_http_server(port=port, addr=addr, registry=self._registry)
+        except Exception:
+            self._registry.unregister(self._collector)
+            raise
+
+    def _shutdown_impl(self, deadline_ns: int) -> None:
+        super()._shutdown_impl(deadline_ns)
+        self._server.shutdown()
+        self._server.server_close()
+        self._server_thread.join(timeout=max(0.0, (deadline_ns - time_ns()) / 10**9))
+
+
+class _AutoPrometheusMetricReader(HttpServerPrometheusMetricReader):
     """Thin wrapper around PrometheusMetricReader used for the opentelemetry_metrics_exporter entry point.
 
     This allows users to use the prometheus exporter with opentelemetry-instrument. It handles
@@ -549,11 +588,9 @@ class _AutoPrometheusMetricReader(PrometheusMetricReader):
     """
 
     def __init__(self) -> None:
-        super().__init__()
-
         # Default values are specified in
         # https://github.com/open-telemetry/opentelemetry-specification/blob/v1.24.0/specification/configuration/sdk-environment-variables.md#prometheus-exporter
-        start_http_server(
+        super().__init__(
             port=_port_from_env(),
             addr=environ.get(OTEL_EXPORTER_PROMETHEUS_HOST, "localhost"),
         )

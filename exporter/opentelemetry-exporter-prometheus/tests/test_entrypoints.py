@@ -7,6 +7,8 @@ import os
 from unittest import TestCase
 from unittest.mock import ANY, Mock, patch
 
+from prometheus_client import REGISTRY
+
 from opentelemetry.exporter.prometheus import _AutoPrometheusMetricReader
 from opentelemetry.sdk._configuration import _import_exporters
 from opentelemetry.sdk.environment_variables import (
@@ -35,38 +37,38 @@ class TestEntrypoints(TestCase):
             _AutoPrometheusMetricReader,
         )
 
-    @patch("opentelemetry.exporter.prometheus.start_http_server")
+    @patch("opentelemetry.exporter.prometheus.start_http_server", return_value=(Mock(), Mock()))
     @patch.dict(os.environ)
     def test_starts_http_server_defaults(self, mock_start_http_server: Mock) -> None:
         _AutoPrometheusMetricReader()
-        mock_start_http_server.assert_called_once_with(port=9464, addr="localhost")
+        mock_start_http_server.assert_called_once_with(port=9464, addr="localhost", registry=REGISTRY)
 
-    @patch("opentelemetry.exporter.prometheus.start_http_server")
+    @patch("opentelemetry.exporter.prometheus.start_http_server", return_value=(Mock(), Mock()))
     @patch.dict(os.environ, {OTEL_EXPORTER_PROMETHEUS_HOST: "1.2.3.4"})
     def test_starts_http_server_host_envvar(self, mock_start_http_server: Mock) -> None:
         _AutoPrometheusMetricReader()
-        mock_start_http_server.assert_called_once_with(port=ANY, addr="1.2.3.4")
+        mock_start_http_server.assert_called_once_with(port=ANY, addr="1.2.3.4", registry=ANY)
 
-    @patch("opentelemetry.exporter.prometheus.start_http_server")
+    @patch("opentelemetry.exporter.prometheus.start_http_server", return_value=(Mock(), Mock()))
     @patch.dict(os.environ, {OTEL_EXPORTER_PROMETHEUS_PORT: "9999"})
     def test_starts_http_server_port_envvar(self, mock_start_http_server: Mock) -> None:
         _AutoPrometheusMetricReader()
-        mock_start_http_server.assert_called_once_with(port=9999, addr=ANY)
+        mock_start_http_server.assert_called_once_with(port=9999, addr=ANY, registry=ANY)
 
-    @patch("opentelemetry.exporter.prometheus.start_http_server")
+    @patch("opentelemetry.exporter.prometheus.start_http_server", return_value=(Mock(), Mock()))
     @patch.dict(os.environ, {OTEL_EXPORTER_PROMETHEUS_PORT: "9464abc"}, clear=False)
     def test_starts_http_server_invalid_port_envvar_falls_back(self, mock_start_http_server: Mock) -> None:
         with self.assertLogs("opentelemetry.exporter.prometheus", level="WARNING") as cm:
             _AutoPrometheusMetricReader()
 
-        mock_start_http_server.assert_called_once_with(port=9464, addr=ANY)
+        mock_start_http_server.assert_called_once_with(port=9464, addr=ANY, registry=ANY)
         self.assertTrue(
             any("Invalid value" in message for message in cm.output),
             cm.output,
         )
 
-    @patch("opentelemetry.exporter.prometheus.start_http_server")
+    @patch("opentelemetry.exporter.prometheus.start_http_server", return_value=(Mock(), Mock()))
     @patch.dict(os.environ, {OTEL_EXPORTER_PROMETHEUS_PORT: ""}, clear=False)
     def test_starts_http_server_empty_port_envvar_falls_back(self, mock_start_http_server: Mock) -> None:
         _AutoPrometheusMetricReader()
-        mock_start_http_server.assert_called_once_with(port=9464, addr=ANY)
+        mock_start_http_server.assert_called_once_with(port=9464, addr=ANY, registry=ANY)

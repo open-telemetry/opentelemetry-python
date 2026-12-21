@@ -5,8 +5,9 @@ from collections.abc import Callable
 from textwrap import dedent
 from unittest import TestCase
 from unittest.mock import Mock, patch
+from urllib.request import urlopen
 
-from prometheus_client import CollectorRegistry, generate_latest
+from prometheus_client import REGISTRY, CollectorRegistry, generate_latest
 from prometheus_client.core import (
     CounterMetricFamily,
     GaugeMetricFamily,
@@ -18,7 +19,9 @@ from opentelemetry.exporter.prometheus import (
     _OTEL_SCOPE_NAME_LABEL,
     _OTEL_SCOPE_SCHEMA_URL_LABEL,
     _OTEL_SCOPE_VERSION_LABEL,
+    HttpServerPrometheusMetricReader,
     PrometheusMetricReader,
+    _AutoPrometheusMetricReader,
     _CustomCollector,
 )
 from opentelemetry.metrics import NoOpMeterProvider
@@ -131,6 +134,17 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
             exporter = PrometheusMetricReader()
             exporter.shutdown()
             self.assertTrue(registry_unregister_patch.called)
+
+    def test_shutdown_twice_warns(self):
+        registry = CollectorRegistry()
+        reader = PrometheusMetricReader(registry=registry)
+        reader.shutdown()
+
+        with self.assertLogs("opentelemetry.exporter.prometheus", level="WARNING") as logs:
+            reader.shutdown()
+
+        self.assertIn("Can't shutdown multiple times", logs.output[0])
+        self.assertNotIn(reader._collector, registry._collector_to_names)
 
     def test_histogram_to_prometheus(self):
         metric = Metric(
@@ -1159,3 +1173,63 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
         self.assertIn("5.0", bucket_bounds)
         self.assertIn("10.0", bucket_bounds)
         reader.shutdown()
+
+
+# pylint: disable=protected-access
+class TestHttpServerPrometheusMetricReader(TestCase):
+    @patch("opentelemetry.exporter.prometheus.start_http_server")
+    def test_shutdown_stops_http_server(self, mock_start_http_server: Mock) -> None:
+        for reader_factory in (
+            lambda: HttpServerPrometheusMetricReader(port=9464, addr="localhost"),
+            _AutoPrometheusMetricReader,
+        ):
+            with self.subTest(reader_factory=reader_factory):
+                server, thread = Mock(), Mock()
+                mock_start_http_server.return_value = (server, thread)
+                reader = reader_factory()
+                self.assertIn(reader._collector, REGISTRY._collector_to_names)
+
+                reader.shutdown(timeout_millis=5_000)
+                with self.assertLogs("opentelemetry.exporter.prometheus", level="WARNING"):
+                    reader.shutdown()
+
+                self.assertNotIn(reader._collector, REGISTRY._collector_to_names)
+                server.shutdown.assert_called_once_with()
+                server.server_close.assert_called_once_with()
+                thread.join.assert_called_once()
+                self.assertTrue(0 < thread.join.call_args.kwargs["timeout"] <= 5)
+
+    @patch("opentelemetry.exporter.prometheus.start_http_server", return_value=(Mock(), Mock()))
+    def test_serves_reader_registry(self, mock_start_http_server: Mock) -> None:
+        registry = CollectorRegistry()
+        reader = HttpServerPrometheusMetricReader(port=9090, addr="0.0.0.0", registry=registry, prefix="app")
+
+        mock_start_http_server.assert_called_once_with(port=9090, addr="0.0.0.0", registry=registry)
+        self.assertIn(reader._collector, registry._collector_to_names)
+        self.assertEqual(reader._collector._prefix, "app")
+        reader.shutdown()
+
+    @patch(
+        "opentelemetry.exporter.prometheus.start_http_server",
+        side_effect=OSError("Address already in use"),
+    )
+    def test_failed_http_server_start_unregisters_collector(self, _mock_start_http_server: Mock) -> None:
+        collectors = set(REGISTRY._collector_to_names)
+        with self.assertRaises(OSError):
+            HttpServerPrometheusMetricReader(port=9464, addr="localhost")
+        self.assertEqual(set(REGISTRY._collector_to_names), collectors)
+
+    def test_meter_provider_shutdown_releases_port(self) -> None:
+        port = 0
+        for iteration in range(3):
+            with self.subTest(iteration=iteration):
+                reader = HttpServerPrometheusMetricReader(port=port, addr="127.0.0.1", disable_target_info=True)
+                port = reader._server.server_port
+                provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+                provider.get_meter("test").create_counter("requests").add(1)
+                with urlopen(f"http://127.0.0.1:{port}/metrics", timeout=5) as response:
+                    self.assertIn(b"requests_total", response.read())
+
+                provider.shutdown()
+
+                self.assertFalse(reader._server_thread.is_alive())
