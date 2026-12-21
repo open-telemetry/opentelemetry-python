@@ -15,6 +15,7 @@ from concurrent.futures import (  # pylint: disable=no-name-in-module
 from unittest import mock
 from unittest.mock import Mock, patch
 
+from opentelemetry.context import Context
 from opentelemetry.logs import LogRecord, SeverityNumber
 from opentelemetry.metrics import NoOpMeterProvider
 from opentelemetry.sdk import trace
@@ -191,6 +192,24 @@ class TestSimpleLogRecordProcessor(unittest.TestCase):
             self.assertEqual(sdk_record.log_record.trace_id, span_context.trace_id)
             self.assertEqual(sdk_record.log_record.span_id, span_context.span_id)
             self.assertEqual(sdk_record.log_record.trace_flags, span_context.trace_flags)
+
+    def test_simple_log_record_processor_respects_empty_context(self):
+        exporter = InMemoryLogRecordExporter()
+        logger_provider = LoggerProvider()
+        logger_provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
+        logger = logger_provider.get_logger("empty_context")
+        tracer = trace.TracerProvider().get_tracer(__name__)
+
+        with tracer.start_as_current_span("test"):
+            logger.emit(body="keyword arguments", context=Context())
+            logger.emit(LogRecord(body="LogRecord", context=Context()))
+
+        finished_logs = exporter.get_finished_logs()
+        self.assertEqual(len(finished_logs), 2)
+        for finished_log in finished_logs:
+            self.assertEqual(finished_log.log_record.trace_id, INVALID_SPAN_CONTEXT.trace_id)
+            self.assertEqual(finished_log.log_record.span_id, INVALID_SPAN_CONTEXT.span_id)
+            self.assertEqual(finished_log.log_record.trace_flags, INVALID_SPAN_CONTEXT.trace_flags)
 
     def test_simple_log_record_processor_shutdown(self):
         exporter = InMemoryLogRecordExporter()
