@@ -1,0 +1,1 @@
+`opentelemetry-api`, `opentelemetry-sdk`: speed up `str` and `bytes` attribute handling; unlimited `BoundedAttributes` limits are now `sys.maxsize`
