@@ -107,7 +107,7 @@ class _TestHTTPTransport(BaseHTTPTransport):
         self.closed = True
 
 
-class TestOTLPHTTPClient(unittest.TestCase):
+class OTLPHTTPClientTestCase(unittest.TestCase):
     @staticmethod
     def _client(
         transport,
@@ -126,11 +126,12 @@ class TestOTLPHTTPClient(unittest.TestCase):
             jitter=jitter,
         )
 
+
+class TestOTLPHTTPClient(OTLPHTTPClientTestCase):
     def test_export_success_status_codes(self):
         cases = (
             (200, "OK"),
             (204, "No Content"),
-            (302, "Found"),
         )
 
         for status_code, reason in cases:
@@ -337,22 +338,24 @@ class TestOTLPHTTPClient(unittest.TestCase):
         self.assertAlmostEqual(transport.requests[2]["timeout"], 7.0)
 
     def test_export_infinite_timeout_passes_no_timeout_to_transport(self):
-        shutdown_event = Mock(spec=threading.Event)
-        shutdown_event.is_set.return_value = False
-        transport = _TestHTTPTransport(
-            _TestHTTPResult(status_code=503, reason="Service Unavailable"),
-            _TestHTTPResult(status_code=503, reason="Service Unavailable"),
-            _TestHTTPResult(status_code=200, reason="OK"),
-        )
-        client = self._client(transport, timeout=math.inf, jitter=0.0)
-        # pylint: disable-next=protected-access
-        client._shutdown_event = shutdown_event
+        for timeout in (0, math.inf):
+            with self.subTest(timeout=timeout):
+                shutdown_event = Mock(spec=threading.Event)
+                shutdown_event.is_set.return_value = False
+                transport = _TestHTTPTransport(
+                    _TestHTTPResult(status_code=503, reason="Service Unavailable"),
+                    _TestHTTPResult(status_code=503, reason="Service Unavailable"),
+                    _TestHTTPResult(status_code=200, reason="OK"),
+                )
+                client = self._client(transport, timeout=timeout, jitter=0.0)
+                # pylint: disable-next=protected-access
+                client._shutdown_event = shutdown_event
 
-        with _mock_clock(shutdown_event):
-            result = client.export(b"payload")
+                with _mock_clock(shutdown_event):
+                    result = client.export(b"payload")
 
-        self.assertTrue(result.success)
-        self.assertEqual([request["timeout"] for request in transport.requests], [None, None, None])
+                self.assertTrue(result.success)
+                self.assertEqual([request["timeout"] for request in transport.requests], [None, None, None])
 
     def test_export_connection_error_with_infinite_timeout_passes_no_timeout(self):
         stale_error = RuntimeError("stale connection")
@@ -571,3 +574,27 @@ class TestOTLPHTTPClient(unittest.TestCase):
 
         with self.subTest(value="absent"):
             self.assertIsNone(_extract_retry_after(_TestHTTPResult()))
+
+
+class TestOTLPHTTPClientRedirects(OTLPHTTPClientTestCase):
+    def test_export_redirect_status_codes_are_failures(self):
+        cases = (
+            (302, "Found"),
+            (308, "Permanent Redirect"),
+        )
+
+        for status_code, reason in cases:
+            with self.subTest(status_code=status_code):
+                transport = _TestHTTPTransport(_TestHTTPResult(status_code=status_code, reason=reason))
+                client = self._client(transport)
+
+                with self.assertLogs("opentelemetry.exporter.otlp.common.http", level="ERROR") as logs:
+                    result = client.export(b"payload")
+
+                self.assertFalse(result.success)
+                self.assertEqual(result.status_code, status_code)
+                self.assertEqual(result.reason, reason)
+                self.assertIsNone(result.error)
+                self.assertEqual(len(transport.requests), 1)
+                self.assertIn(f"Failed to export spans batch code: {status_code}", logs.output[0])
+                self.assertIn(reason, logs.output[0])
