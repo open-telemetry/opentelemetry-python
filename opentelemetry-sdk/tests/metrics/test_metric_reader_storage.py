@@ -5,6 +5,7 @@
 
 from logging import WARNING
 from time import time_ns
+from unittest import TestCase
 from unittest.mock import MagicMock, Mock, patch
 
 from opentelemetry.context import Context
@@ -891,6 +892,8 @@ class TestMetricReaderStorage(ConcurrencyTestBase):
             metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter_0, Context()))
             metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter_1, Context()))
 
+
+class TestMetricReaderStorageViewConflict(TestCase):
     def test_view_instrument_match_conflict_same_instrument(self):
         observable_counter = _ObservableCounter(
             "foo",
