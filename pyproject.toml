@@ -40,7 +40,10 @@ opentelemetry-proto = { workspace = true }
 opentelemetry-proto-json = { workspace = true }
 opentelemetry-semantic-conventions = { workspace = true }
 opentelemetry-test-utils = { workspace = true }
+opentelemetry-opencensus-shim = { path = "shim/opentelemetry-opencensus-shim", editable = true }
+opentelemetry-opentracing-shim = { path = "shim/opentelemetry-opentracing-shim", editable = true }
 opentelemetry-exporter-http-transport = { workspace = true }
+opentelemetry-exporter-otlp = { workspace = true }
 opentelemetry-exporter-otlp-json-file = { workspace = true }
 opentelemetry-exporter-otlp-json-http = { workspace = true }
 opentelemetry-exporter-otlp-proto-grpc = { workspace = true }
@@ -242,14 +245,43 @@ format-command="ruff format --stdin-filename {filename}"
 [dependency-groups]
 dev = [
     "tox",
-    "tox-uv>=1",
-    "pre-commit",
+    "tox-uv>=1.30.0",
     "datamodel-code-generator[http]",
     "datamodel-code-generator[ruff]",
+    { include-group = "precommit" },
     { include-group = "towncrier" },
 ]
 build = [
     "hatchling",
+]
+docs = [
+    "sphinx~=8.1.0",
+    "sphinx-rtd-theme~=3.1",
+    "sphinx-autodoc-typehints~=1.25",
+    "prometheus-client",
+    "opentelemetry-api",
+    "opentelemetry-semantic-conventions",
+    "opentelemetry-sdk",
+    "opentelemetry-proto",
+    "opentelemetry-proto-json",
+    "opentelemetry-opencensus-shim",
+    "opentelemetry-opentracing-shim",
+    "opentelemetry-exporter-http-transport",
+    "opentelemetry-exporter-otlp-common",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-exporter-otlp-proto-http[requests]",
+    "opentelemetry-exporter-otlp-proto-grpc",
+]
+precommit = [
+    "pre-commit",
+]
+public-symbols-check = [
+    "GitPython",
+    "griffe~=1.15",
+    { include-group = "toml" },
+]
+spellcheck = [
+    "codespell",
 ]
 toml = [
     "toml",
@@ -259,4 +291,26 @@ towncrier = [
 ]
 twine = [
     "twine",
+]
+typecheck = [
+    "pyright==1.1.405",
+    "psutil",
+    "types-PyYAML",
+    "opentelemetry-api",
+    "opentelemetry-semantic-conventions",
+    "opentelemetry-sdk",
+    "opentelemetry-configuration",
+    "opentelemetry-test-utils",
+    "opentelemetry-exporter-http-transport",
+    "opentelemetry-exporter-otlp",
+    "opentelemetry-exporter-otlp-common",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-exporter-otlp-json-common",
+    "opentelemetry-exporter-otlp-json-file",
+    "opentelemetry-exporter-otlp-json-http",
+    "opentelemetry-exporter-otlp-proto-grpc",
+    "opentelemetry-exporter-otlp-proto-http",
+    "opentelemetry-proto",
+    "opentelemetry-proto-json",
+    "opentelemetry-codegen-json",
 ]

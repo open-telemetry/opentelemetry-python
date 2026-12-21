@@ -55,6 +55,15 @@ You can also run tox with `uv` support. By default [tox.ini](./tox.ini) will aut
 pip install tox-uv
 ```
 
+To run an individual check without syncing the full workspace into `.venv`, use `uvx` as CI does.
+
+```console
+uvx --with tox-uv tox -e spellcheck
+```
+
+The `spellcheck`, `public-symbols-check`, `typecheck`, `docs`, `precommit` and `ruff` environments each sync only their dependency group from `uv.lock`.
+Both `precommit` and `ruff` run all hooks using the `precommit` group.
+
 You can run `tox` with the following arguments:
 
 - `tox` to run all existing tox commands, including unit tests for all packages
@@ -112,16 +121,11 @@ The CI will verify that a changelog fragment exists and that `CHANGELOG.md` is n
 
 If your change does not need a changelog entry, add the "Skip Changelog" label to the PR.
 
-`ruff check` and `ruff format` are executed when `tox -e ruff` is run. We strongly recommend you to configure [pre-commit](https://pre-commit.com/) locally to run `ruff` and `rstcheck` automatically before each commit by installing it as git hooks. You just need to [install pre-commit](https://pre-commit.com/#install) in your environment:
+We recommend installing [pre-commit](https://pre-commit.com/) hooks to run checks including `ruff` and `rstcheck` automatically before each commit.
+Run the following command from the repository root.
 
 ```console
-pip install pre-commit -c dev-requirements.txt
-```
-
-and run this command inside the git repository:
-
-```console
-pre-commit install
+uv run --locked --only-group precommit pre-commit install
 ```
 
 ### Virtual Environment
