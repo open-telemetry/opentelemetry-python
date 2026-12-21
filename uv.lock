@@ -1723,7 +1723,7 @@ docs = [
     { name = "sphinx-autodoc-typehints" },
     { name = "sphinx-rtd-theme" },
 ]
-generate-config-from-jsonschema = [
+generate-config-models = [
     { name = "datamodel-code-generator", version = "0.92.0", source = { registry = "https://pypi.org/simple" }, extra = ["ruff"], marker = "python_full_version < '3.11'" },
     { name = "datamodel-code-generator", version = "0.110.0", source = { registry = "https://pypi.org/simple" }, extra = ["ruff"], marker = "python_full_version >= '3.11'" },
 ]
@@ -1824,7 +1824,7 @@ docs = [
     { name = "sphinx-autodoc-typehints", specifier = "~=1.25" },
     { name = "sphinx-rtd-theme", specifier = "~=3.1" },
 ]
-generate-config-from-jsonschema = [{ name = "datamodel-code-generator", extras = ["ruff"] }]
+generate-config-models = [{ name = "datamodel-code-generator", extras = ["ruff"] }]
 generate-workflows = [
     { name = "jinja2" },
     { name = "tox" },

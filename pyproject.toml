@@ -268,7 +268,7 @@ docs = [
     "opentelemetry-exporter-otlp-proto-http[requests]",
     "opentelemetry-exporter-otlp-proto-grpc",
 ]
-generate-config-from-jsonschema = [
+generate-config-models = [
     "datamodel-code-generator[ruff]",
 ]
 generate-workflows = [
