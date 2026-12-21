@@ -23,7 +23,9 @@ protobuf==7.35.0
     #   -r opentelemetry-proto/test-requirements.in
     #   opentelemetry-proto
 pygments==2.20.0
-    # via pytest
+    # via
+    #   -r opentelemetry-proto/test-requirements.in
+    #   pytest
 pytest==9.0.3
     # via
     #   -c dev-requirements.txt

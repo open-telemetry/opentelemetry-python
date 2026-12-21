@@ -13,4 +13,5 @@ defined by the `OpenTelemetry specification
 .. automodule:: opentelemetry.sdk.environment_variables
     :members:
     :undoc-members:
+    :imported-members:
     :show-inheritance:

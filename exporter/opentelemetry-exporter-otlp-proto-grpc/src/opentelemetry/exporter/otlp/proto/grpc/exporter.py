@@ -33,7 +33,9 @@ from typing import (  # noqa: F401
 )
 from urllib.parse import urlparse
 
+from google.protobuf.message import DecodeError
 from google.rpc.error_details_pb2 import RetryInfo
+from google.rpc.status_pb2 import Status
 from typing_extensions import deprecated
 
 from grpc import (
@@ -80,8 +82,6 @@ from opentelemetry.proto.common.v1.common_pb2 import (  # noqa: F401
     KeyValue,
 )
 from opentelemetry.proto.resource.v1.resource_pb2 import Resource  # noqa: F401
-from opentelemetry.sdk._logs import ReadableLogRecord
-from opentelemetry.sdk._logs.export import LogRecordExportResult
 from opentelemetry.sdk._shared_internal import DuplicateFilter
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
@@ -96,6 +96,8 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
 )
+from opentelemetry.sdk.logs import ReadableLogRecord
+from opentelemetry.sdk.logs.export import LogRecordExportResult
 from opentelemetry.sdk.metrics.export import MetricExportResult, MetricsData
 from opentelemetry.sdk.resources import Resource as SDKResource
 from opentelemetry.sdk.trace import ReadableSpan
@@ -148,6 +150,9 @@ ExportStubT = TypeVar("ExportStubT", TraceServiceStub, MetricsServiceStub, LogsS
 
 _ENVIRON_TO_COMPRESSION = {
     None: None,
+    # An empty value is treated as unset, as the spec asks for every env var.
+    "": None,
+    "none": Compression.NoCompression,
     "gzip": Compression.Gzip,
 }
 
@@ -175,16 +180,16 @@ def get_resource_data(
     return _get_resource_data(sdk_resource_scope_data, resource_class, name)
 
 
-def _read_file(file_path: str) -> bytes | None:
+def _read_file(file_path: str) -> bytes:
     try:
         with open(file_path, "rb") as file:
             return file.read()
     except FileNotFoundError as e:
-        logger.exception(
+        logger.error(
             "Failed to read file: %s. Please check if the file exists and is accessible.",
             e.filename,
         )
-        return None
+        raise
 
 
 def _load_credentials(
@@ -246,6 +251,51 @@ def _get_credentials(
     return ssl_channel_credentials()
 
 
+def _get_status_details_retry_delay(status_bin: bytes | None) -> float | None:
+    if status_bin is not None:
+        retry_info = RetryInfo()
+        status = Status()
+        try:
+            status.ParseFromString(status_bin)
+            for detail in status.details:
+                # Unpack returns False when the detail is not a RetryInfo.
+                if detail.Unpack(retry_info):
+                    delay = retry_info.retry_delay.seconds + retry_info.retry_delay.nanos / 1.0e9
+                    return delay if delay > 0 else None
+        except DecodeError:
+            pass
+
+    return None
+
+
+def _get_legacy_retry_delay(retry_info_bin: bytes | None) -> float | None:
+    if retry_info_bin is not None:
+        retry_info = RetryInfo()
+        try:
+            retry_info.ParseFromString(retry_info_bin)
+            delay = retry_info.retry_delay.seconds + retry_info.retry_delay.nanos / 1.0e9
+            return delay if delay > 0 else None
+        except DecodeError:
+            pass
+
+    return None
+
+
+def _get_retry_delay(error: RpcError) -> float | None:
+    try:
+        trailers = dict(error.trailing_metadata() or ())  # type: ignore [reportAttributeAccessIssue]
+        status_bin = trailers.get("grpc-status-details-bin")  # type: ignore [reportArgumentType]
+        status_details_retry_delay = _get_status_details_retry_delay(status_bin)
+        if status_details_retry_delay is not None:
+            return status_details_retry_delay
+
+        retry_info_bin = trailers.get("google.rpc.retryinfo-bin")  # type: ignore [reportArgumentType]
+        return _get_legacy_retry_delay(retry_info_bin)
+    except Exception:
+        # force the use of the exponential backoff
+        return None
+
+
 # pylint: disable=no-member
 class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResultT, ExportStubT]):
     """OTLP gRPC exporter mixin.
@@ -260,7 +310,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         insecure: Connection type
         credentials: ChannelCredentials object for server authentication
         headers: Headers to send when exporting
-        timeout: Backend request timeout in seconds; ``math.inf`` disables the deadline
+        timeout: Backend request timeout in seconds. Zero or ``math.inf`` disables the deadline.
         compression: gRPC compression method to use
         channel_options: gRPC channel options
     """
@@ -289,7 +339,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
 
         parsed_url = urlparse(self._endpoint)
 
-        if parsed_url.scheme == "https":
+        if parsed_url.scheme in ("https", "grpcs", "tls"):
             insecure = False
         insecure_exporter = environ.get(OTEL_EXPORTER_OTLP_INSECURE)
         if insecure is None:
@@ -331,7 +381,9 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         else:
             self._channel_options = tuple(_OTLP_GRPC_CHANNEL_OPTIONS)
 
-        self._timeout = timeout or _timeout_from_env(OTEL_EXPORTER_OTLP_TIMEOUT, default=10)
+        if timeout is None:
+            timeout = _timeout_from_env(OTEL_EXPORTER_OTLP_TIMEOUT, default=10)
+        self._timeout = math.inf if timeout == 0 else timeout
         self._collector_kwargs = None
 
         self._compression = (
@@ -439,15 +491,13 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
                     )
                     return self._result.SUCCESS  # type: ignore [reportReturnType]
                 except RpcError as error:
-                    retry_info_bin = dict(error.trailing_metadata()).get(  # type: ignore [reportAttributeAccessIssue]
-                        "google.rpc.retryinfo-bin"  # type: ignore [reportArgumentType]
-                    )
+                    retry_delay = _get_retry_delay(error)
                     # multiplying by a random number between .8 and 1.2 introduces a +/20% jitter to each backoff.
                     backoff_seconds = 2**retry_num * random.uniform(0.8, 1.2)
-                    if retry_info_bin is not None:
-                        retry_info = RetryInfo()
-                        retry_info.ParseFromString(retry_info_bin)
-                        backoff_seconds = retry_info.retry_delay.seconds + retry_info.retry_delay.nanos / 1.0e9
+
+                    # use the max between the server's RetryInfo and exponential backoff
+                    if retry_delay is not None:
+                        backoff_seconds = max(backoff_seconds, retry_delay)
 
                     # For UNAVAILABLE errors, reinitialize the channel to force reconnection
                     if error.code() == StatusCode.UNAVAILABLE and retry_num == 0:  # type: ignore

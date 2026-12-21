@@ -4,6 +4,7 @@
 # pylint: disable=too-many-lines
 # pylint: disable=no-member
 
+import asyncio
 import copy
 import dataclasses
 import json
@@ -44,12 +45,20 @@ from opentelemetry.sdk.trace import (
     _RuleBasedTracerConfigurator,
     _TracerConfig,
 )
+from opentelemetry.sdk.trace._sampling_experimental import (
+    composable_always_on,
+    composite_sampler,
+)
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
 from opentelemetry.sdk.trace.sampling import (
     ALWAYS_OFF,
     ALWAYS_ON,
     Decision,
     ParentBased,
+    Sampler,
+    SamplingResult,
     StaticSampler,
     TraceIdRatioBased,
 )
@@ -796,6 +805,99 @@ class TestSpanCreation(unittest.TestCase):
             self.assertEqual(len(root.attributes), max_attrs)
 
 
+class TestSpanType(unittest.TestCase):
+    # pylint: disable=protected-access
+
+    def test_span_type(self):
+        tracer = new_tracer()
+        span = tracer.start_span("s", _type="http.client.request")
+        self.assertEqual(span._type, "http.client.request")
+        span.end()
+        readable = span._readable_span()
+        self.assertEqual(readable._type, "http.client.request")
+
+        with tracer.start_as_current_span("s", _type="db.client.operation") as span:
+            self.assertEqual(span._type, "db.client.operation")
+            self.assertIs(trace_api.get_current_span(), span)
+
+    def test_span_type_through_proxy_created_before_provider(self):
+        with mock.patch.object(trace_api, "_TRACER_PROVIDER", None):
+            proxy = trace_api.get_tracer("instr")
+            self.assertIsInstance(proxy, trace_api.ProxyTracer)
+        with mock.patch.object(trace_api, "_TRACER_PROVIDER", trace.TracerProvider()):
+            span = proxy.start_span("a", _type="http.client.request")
+            with proxy.start_as_current_span("b", _type="db.client.operation") as current:
+                self.assertEqual(current._type, "db.client.operation")
+        self.assertEqual(span._type, "http.client.request")
+
+    def test_span_type_exported(self):
+        exporter = InMemorySpanExporter()
+        tracer_provider = trace.TracerProvider()
+        tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+        tracer = tracer_provider.get_tracer("instr")
+
+        tracer.start_span("a", _type="http.client.request").end()
+        with tracer.start_as_current_span("b", _type="db.client.operation"):
+            pass
+        tracer.start_span("c").end()
+
+        self.assertEqual(
+            [(s.name, s._type) for s in exporter.get_finished_spans()],
+            [("a", "http.client.request"), ("b", "db.client.operation"), ("c", None)],
+        )
+
+    def test_start_as_current_span_decorator(self):
+        tracer = new_tracer()
+
+        @tracer.start_as_current_span("sync", _type="a.sync")
+        def sync_func() -> str | None:
+            return trace_api.get_current_span()._type
+
+        @tracer.start_as_current_span("async", _type="a.async")
+        async def async_func() -> str | None:
+            return trace_api.get_current_span()._type
+
+        self.assertEqual(sync_func(), "a.sync")
+        self.assertEqual(asyncio.run(async_func()), "a.async")
+
+    def test_span_type_unset(self):
+        self.assertIsNone(new_tracer().start_span("s")._type)
+
+    def test_span_type_valid_syntax(self):
+        tracer = new_tracer()
+        for span_type in ("a", "A_b.c9", "a" * 255):
+            with self.subTest(type_=span_type):
+                self.assertEqual(tracer.start_span("s", _type=span_type)._type, span_type)
+
+    def test_span_type_empty_is_unset(self):
+        tracer = new_tracer()
+        with self.assertNoLogs(level=ERROR):
+            span = tracer.start_span("s", _type="")
+        self.assertIsNone(span._type)
+
+    def test_span_type_invalid_syntax(self):
+        tracer = new_tracer()
+        for span_type in (
+            "1abc",
+            "_abc",
+            "a-b",
+            "a/b",
+            "a b",
+            "a!",
+            "abc\n",
+            "h\u00e9llo",
+            "a" * 256,
+            123,
+            b"http.client.request",
+            ["a", "b"],
+        ):
+            with self.subTest(type_=span_type):
+                with self.assertLogs(level=ERROR):
+                    span = tracer.start_span("s", _type=span_type)
+                self.assertTrue(span.is_recording())
+                self.assertIsNone(span._type)
+
+
 class TestReadableSpan(unittest.TestCase):
     def test_links(self):
         span = trace.ReadableSpan("test")
@@ -818,6 +920,13 @@ class TestReadableSpan(unittest.TestCase):
         ]
         span = trace.ReadableSpan("test", events=events)
         self.assertEqual(span.events, tuple(events))
+
+    def test_attributes(self):
+        span = trace.ReadableSpan("test")
+        self.assertEqual(span.attributes, {})
+
+        span = trace.ReadableSpan("test", attributes={"foo": "bar"})
+        self.assertEqual(span.attributes, {"foo": "bar"})
 
     def test_event_dropped_attributes(self):
         event1 = trace.Event("foo1", BoundedAttributes(0, attributes={"bar1": "baz1"}))
@@ -1006,6 +1115,53 @@ class TestSpan(unittest.TestCase):
             self.assertEqual(root.attributes["sampler-attr"], "sample-val")
             self.assertEqual(root.attributes["attr-in-both"], "decision-attr")
             self.assertTrue(root.get_span_context().trace_flags.sampled)
+
+    def test_sampler_attributes_are_added_to_start_attributes(self):
+        class AddingSampler(Sampler):
+            def should_sample(
+                self,
+                parent_context,
+                trace_id,
+                name,
+                kind=None,
+                attributes=None,
+                links=None,
+                trace_state=None,
+            ):
+                return SamplingResult(
+                    Decision.RECORD_AND_SAMPLE,
+                    {"sampler-attr": "sampler-val", "attr-in-both": "sampler-val"},
+                )
+
+            def get_description(self):
+                return "AddingSampler"
+
+        tracer = trace.TracerProvider(AddingSampler()).get_tracer(__name__)
+
+        with tracer.start_as_current_span(
+            name="root",
+            attributes={"start-attr": "start-val", "attr-in-both": "start-val"},
+        ) as root:
+            self.assertEqual(
+                dict(root.attributes),
+                {
+                    "start-attr": "start-val",
+                    "sampler-attr": "sampler-val",
+                    "attr-in-both": "sampler-val",
+                },
+            )
+
+        with tracer.start_as_current_span(name="no-start-attributes") as span:
+            self.assertEqual(
+                dict(span.attributes),
+                {"sampler-attr": "sampler-val", "attr-in-both": "sampler-val"},
+            )
+
+    def test_composite_sampler_keeps_start_attributes(self):
+        tracer = trace.TracerProvider(composite_sampler(composable_always_on())).get_tracer(__name__)
+
+        with tracer.start_as_current_span(name="root", attributes={"start-attr": "start-val"}) as root:
+            self.assertEqual(dict(root.attributes), {"start-attr": "start-val"})
 
     def test_events(self):
         self.assertEqual(trace_api.get_current_span(), trace_api.INVALID_SPAN)
@@ -1611,6 +1767,51 @@ RuntimeError: example error"""
         finally:
             self.assertEqual(len(span.events), 0)
 
+    def test_start_span_context_manager_exceptions(self):
+        with self.assertRaises(RuntimeError):
+            with self.tracer.start_span("span") as span:
+                raise RuntimeError("example error")
+
+        self.assertEqual(len(span.events), 1)
+        self.assertEqual(span.status.status_code, trace_api.StatusCode.ERROR)
+        self.assertEqual(span.status.description, "RuntimeError: example error")
+        self.assertIsNotNone(span.end_time)
+
+        base_exception_classes = [
+            BaseException,
+            GeneratorExit,
+            SystemExit,
+            KeyboardInterrupt,
+        ]
+        for exc_cls in base_exception_classes:
+            with self.subTest(exc=exc_cls.__name__):
+                with self.assertRaises(exc_cls):
+                    with self.tracer.start_span("span") as span:
+                        raise exc_cls()
+
+                self.assertEqual(len(span.events), 0)
+                self.assertEqual(span.status.status_code, trace_api.StatusCode.UNSET)
+                self.assertIsNone(span.status.description)
+                self.assertIsNotNone(span.end_time)
+
+        captured_span = None
+
+        def gen():
+            nonlocal captured_span
+            with self.tracer.start_span("stream") as stream_span:
+                captured_span = stream_span
+                yield 1
+                yield 2
+
+        stream = gen()
+        self.assertEqual(next(stream), 1)
+        stream.close()
+        self.assertIsNotNone(captured_span)
+        self.assertEqual(len(captured_span.events), 0)
+        self.assertEqual(captured_span.status.status_code, trace_api.StatusCode.UNSET)
+        self.assertIsNone(captured_span.status.description)
+        self.assertIsNotNone(captured_span.end_time)
+
     def test_record_exception_out_of_scope(self):
         span = trace._Span("name", mock.Mock(spec=trace_api.SpanContext))
         out_of_scope_exception = ValueError("invalid")
@@ -1816,6 +2017,11 @@ class TestSpanProcessor(unittest.TestCase):
             + date_str
             + '", "attributes": {"key2": "value2"}}], "links": [], "resource": {"attributes": {}, "schema_url": ""}}',
         )
+
+    def test_type_to_json(self):
+        context = trace_api.SpanContext(0xDEADBEEF, 0xDEADBEF0, is_remote=False)
+        span = trace._Span("span-name", context, resource=Resource({}), _type="http.client")
+        self.assertEqual(json.loads(span.to_json())["type"], "http.client")
 
 
 class TestSpanLimits(unittest.TestCase):
@@ -2042,11 +2248,14 @@ class TestSpanLimits(unittest.TestCase):
             OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT: "",
             OTEL_SPAN_EVENT_COUNT_LIMIT: "",
             OTEL_SPAN_LINK_COUNT_LIMIT: "",
-            OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT: "",
+            OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT: " ",
         },
+        clear=True,
     )
-    def test_span_no_limits_env(self):
-        self._test_span_no_limits(new_tracer())
+    def test_span_empty_limits_env_uses_defaults(self):
+        limits = trace.SpanLimits()
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(vars(limits), vars(trace.SpanLimits()))
 
     def test_span_no_limits_code(self):
         self._test_span_no_limits(
@@ -2204,7 +2413,7 @@ class TestSpanLimits(unittest.TestCase):
             for attr_val in root.attributes.values():
                 self.assertEqual(attr_val, self.long_val)
 
-    def test_invalid_env_vars_raise(self):
+    def test_invalid_env_vars_warn_and_use_defaults(self):
         env_vars = [
             OTEL_SPAN_EVENT_COUNT_LIMIT,
             OTEL_SPAN_LINK_COUNT_LIMIT,
@@ -2214,23 +2423,35 @@ class TestSpanLimits(unittest.TestCase):
             OTEL_LINK_ATTRIBUTE_COUNT_LIMIT,
             OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT,
         ]
-        bad_values = ["bad", "-1"]
-        test_cases = {env_var: bad_value for env_var in env_vars for bad_value in bad_values}
+        with patch.dict("os.environ", {}, clear=True):
+            default_limits = vars(trace.SpanLimits())
 
-        for env_var, bad_value in test_cases.items():
-            with self.subTest(f"Testing {env_var}={bad_value}"):
-                with (
-                    self.assertRaises(ValueError) as error,
-                    patch.dict("os.environ", {env_var: bad_value}, clear=True),
-                ):
-                    trace.SpanLimits()
+        for env_var in env_vars:
+            for bad_value in ("bad", "-1", "1.5"):
+                with self.subTest(env_var=env_var, bad_value=bad_value):
+                    with patch.dict("os.environ", {env_var: bad_value}, clear=True):
+                        with self.assertLogs(
+                            "opentelemetry.sdk.environment_variables._internal", level=WARNING
+                        ) as logs:
+                            limits = trace.SpanLimits()
+                    self.assertIn(env_var, logs.output[0])
+                    self.assertEqual(vars(limits), default_limits)
 
-                expected_msg = f"{env_var} must be a non-negative integer but got {bad_value}"
-                self.assertEqual(
-                    expected_msg,
-                    str(error.exception),
-                    f"Unexpected error message for {env_var}={bad_value}",
-                )
+    def test_negative_code_limits_raise(self):
+        for arg in (
+            "max_attributes",
+            "max_events",
+            "max_links",
+            "max_span_attributes",
+            "max_event_attributes",
+            "max_link_attributes",
+            "max_attribute_length",
+            "max_span_attribute_length",
+        ):
+            with self.subTest(arg=arg):
+                with self.assertRaises(ValueError) as error:
+                    trace.SpanLimits(**{arg: -5})
+                self.assertEqual(f"{arg} must be a non-negative integer but got -5", str(error.exception))
 
 
 class TestTraceFlags(unittest.TestCase):

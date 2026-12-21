@@ -64,7 +64,6 @@ import threading
 import uuid
 from collections.abc import Mapping, Sequence
 from json import dumps
-from os import environ
 from types import ModuleType
 from urllib import parse
 
@@ -73,6 +72,7 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPERIMENTAL_RESOURCE_DETECTORS,
     OTEL_RESOURCE_ATTRIBUTES,
     OTEL_SERVICE_NAME,
+    parse_string_env_var,
 )
 from opentelemetry.sdk.version import (
     __version__ as _OPENTELEMETRY_SDK_VERSION,
@@ -164,11 +164,19 @@ TELEMETRY_SDK_LANGUAGE = ResourceAttributes.TELEMETRY_SDK_LANGUAGE
 
 
 class Resource:
-    """A Resource is an immutable representation of the entity producing telemetry as Attributes."""
+    """A Resource is an immutable representation of the entity producing telemetry as Attributes.
+
+    Note:
+        Attribute values are expected not to be mutated after ``Resource``
+        creation. ``Resource.__hash__`` lazily caches the computed hash, so
+        mutating nested mutable values (such as mappings) in place is
+        unsupported and can leave the cached hash stale.
+    """
 
     _attributes: BoundedAttributes
     _schema_url: str
     _schema_url_conflict: bool
+    _hash: int | None
 
     def __init__(self, attributes: Attributes, schema_url: str | None = None):
         # Immutable set to true so attributes cannot be added or removed after creation.
@@ -177,6 +185,7 @@ class Resource:
             schema_url = ""
         self._schema_url = schema_url
         self._schema_url_conflict = False
+        self._hash = None
 
     @staticmethod
     def create(
@@ -277,10 +286,16 @@ class Resource:
         )
 
     def __hash__(self) -> int:
-        return hash(
-            f"{dumps(self._attributes.copy(), sort_keys=True, default=_json_default)}"
-            f"|{self._schema_url}|{self._schema_url_conflict}"
-        )
+        # The hash is lazily cached under the Resource immutability contract.
+        # BoundedAttributes(immutable=True) blocks top-level changes, but nested
+        # mutable values (such as mappings) are not deep-frozen; mutating them
+        # in place after creation is unsupported and leaves _hash stale.
+        if self._hash is None:
+            self._hash = hash(
+                f"{dumps(self._attributes.copy(), sort_keys=True, default=_json_default)}"
+                f"|{self._schema_url}|{self._schema_url_conflict}"
+            )
+        return self._hash
 
     def to_json(self, indent: int | None = 4) -> str:
         return dumps(
@@ -350,7 +365,7 @@ class ResourceDetector(abc.ABC):
 class OTELResourceDetector(ResourceDetector):
     # pylint: disable=no-self-use
     def detect(self) -> "Resource":
-        env_resources_items = environ.get(OTEL_RESOURCE_ATTRIBUTES)
+        env_resources_items = parse_string_env_var(OTEL_RESOURCE_ATTRIBUTES)
         env_resource_map: dict[str, AnyValue] = {}
 
         if env_resources_items:
@@ -364,10 +379,13 @@ class OTELResourceDetector(ResourceDetector):
                         exc,
                     )
                     continue
+                # The spec requires "," and "=" to be percent encoded in keys
+                # as well as values, so both are decoded.
+                key_url_decoded = parse.unquote(key.strip())
                 value_url_decoded = parse.unquote(value.strip())
-                env_resource_map[key.strip()] = value_url_decoded
+                env_resource_map[key_url_decoded] = value_url_decoded
 
-        service_name = environ.get(OTEL_SERVICE_NAME)
+        service_name = parse_string_env_var(OTEL_SERVICE_NAME)
         if service_name:
             env_resource_map[SERVICE_NAME] = service_name
         return Resource(env_resource_map)
@@ -697,7 +715,9 @@ def _build_resource_detectors() -> list["ResourceDetector"]:
     OTEL_EXPERIMENTAL_RESOURCE_DETECTORS is respected for either name.
     """
     configured_detector_names = [
-        name.strip() for name in environ.get(OTEL_EXPERIMENTAL_RESOURCE_DETECTORS, "").split(",") if name.strip()
+        name.strip()
+        for name in parse_string_env_var(OTEL_EXPERIMENTAL_RESOURCE_DETECTORS, default="").split(",")
+        if name.strip()
     ]
     default_detector_names = [] if "service_instance" in configured_detector_names else ["service_instance"]
     detector_names: list[str] = list(dict.fromkeys(default_detector_names + configured_detector_names + ["otel"]))

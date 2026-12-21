@@ -18,7 +18,9 @@ dependencies = [
   "opentelemetry-exporter-otlp-proto-common",
   "opentelemetry-exporter-otlp-common",
   "opentelemetry-exporter-otlp-json-common",
+  "opentelemetry-exporter-zipkin",
   "opentelemetry-exporter-zipkin-json",
+  "opentelemetry-exporter-zipkin-proto-http",
   "opentelemetry-exporter-prometheus",
   "opentelemetry-propagator-jaeger",
   "opentelemetry-propagator-b3",
@@ -46,7 +48,9 @@ opentelemetry-exporter-otlp-proto-http = { workspace = true }
 opentelemetry-exporter-otlp-proto-common = { workspace = true }
 opentelemetry-exporter-otlp-json-common = { workspace = true }
 opentelemetry-exporter-otlp-common = { workspace = true }
+opentelemetry-exporter-zipkin = { workspace = true }
 opentelemetry-exporter-zipkin-json = { workspace = true }
+opentelemetry-exporter-zipkin-proto-http = { workspace = true }
 opentelemetry-exporter-prometheus = {workspace = true }
 opentelemetry-propagator-jaeger = { workspace = true }
 opentelemetry-propagator-b3 = { workspace = true }
@@ -68,8 +72,6 @@ members = [
 
 exclude = [
   "exporter/opentelemetry-exporter-opencensus",
-  "exporter/opentelemetry-exporter-zipkin",
-  "exporter/opentelemetry-exporter-zipkin-proto-http",
 ]
 
 [tool.pytest.ini_options]
@@ -161,14 +163,6 @@ include = [
 exclude = [
   "opentelemetry-sdk/tests",
   "opentelemetry-configuration/tests",
-  "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/__init__.py",
-  "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/aggregation.py",
-  "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/exemplar/exemplar_reservoir.py",
-  "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/export/",
-  "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/instrument.py",
-  "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/measurement_consumer.py",
-  "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/metric_reader_storage.py",
-  "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/view.py",
   "opentelemetry-sdk/benchmarks",
   "exporter/opentelemetry-exporter-http-transport/tests",
   "exporter/opentelemetry-exporter-otlp-proto-grpc/tests",
@@ -252,5 +246,17 @@ dev = [
     "pre-commit",
     "datamodel-code-generator[http]",
     "datamodel-code-generator[ruff]",
+    { include-group = "towncrier" },
+]
+build = [
+    "hatchling",
+]
+toml = [
+    "toml",
+]
+towncrier = [
     "towncrier",
+]
+twine = [
+    "twine",
 ]

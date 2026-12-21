@@ -8,6 +8,7 @@ import concurrent.futures
 import json
 import logging
 import os
+import re
 import threading
 import traceback
 import typing
@@ -20,7 +21,6 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass
-from os import environ
 from time import time_ns
 from types import MappingProxyType, TracebackType
 from typing import (
@@ -28,7 +28,7 @@ from typing import (
 )
 from warnings import filterwarnings
 
-from typing_extensions import deprecated
+from typing_extensions import Never, deprecated
 
 from opentelemetry import context as context_api
 from opentelemetry import metrics as metrics_api
@@ -46,9 +46,8 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT,
     OTEL_SPAN_EVENT_COUNT_LIMIT,
     OTEL_SPAN_LINK_COUNT_LIMIT,
-)
-from opentelemetry.sdk.environment_variables._internal import (
-    parse_boolean_environment_variable,
+    parse_boolean_env_var,
+    parse_integer_env_var,
 )
 from opentelemetry.sdk.resources import (
     Resource,
@@ -76,6 +75,25 @@ from opentelemetry.util._decorator import _agnosticcontextmanager
 
 logger = logging.getLogger(__name__)
 
+_SPAN_TYPE_ERROR_MESSAGE = (
+    "Dropping span type: expected ASCII string of maximum length 255 characters "
+    "starting with a letter, followed by letters, digits, '_' or '.' but got %s"
+)
+
+_SPAN_TYPE_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_.]{0,254}")
+
+
+def _is_valid_span_type(span_type: object) -> bool:
+    """Checks the span type for compliance with the span type syntax."""
+    return isinstance(span_type, str) and _SPAN_TYPE_PATTERN.fullmatch(span_type) is not None
+
+
+def _checked_span_type(span_type: str) -> str | None:
+    if _is_valid_span_type(span_type):
+        return span_type
+    logger.error(_SPAN_TYPE_ERROR_MESSAGE, span_type)
+    return None
+
 
 _DEFAULT_OTEL_ATTRIBUTE_COUNT_LIMIT = 128
 _DEFAULT_OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT = 128
@@ -83,9 +101,6 @@ _DEFAULT_OTEL_EVENT_ATTRIBUTE_COUNT_LIMIT = 128
 _DEFAULT_OTEL_LINK_ATTRIBUTE_COUNT_LIMIT = 128
 _DEFAULT_OTEL_SPAN_EVENT_COUNT_LIMIT = 128
 _DEFAULT_OTEL_SPAN_LINK_COUNT_LIMIT = 128
-
-
-_ENV_VALUE_UNSET = ""
 
 
 class SpanProcessor:
@@ -457,10 +472,13 @@ class ReadableSpan:
         start_time: int | None = None,
         end_time: int | None = None,
         instrumentation_scope: InstrumentationScope | None = None,
+        *,
+        _type: str | None = None,
     ) -> None:
         self._name = name
         self._context = context
         self._kind = kind
+        self._type_value = _type
         self._instrumentation_info = instrumentation_info
         self._instrumentation_scope = instrumentation_scope
         self._parent = parent
@@ -509,6 +527,11 @@ class ReadableSpan:
         return self._kind
 
     @property
+    def _type(self) -> str | None:
+        """Experimental: the span type, if set. Becomes public as ``type`` once span type is stable."""
+        return self._type_value
+
+    @property
     def parent(self) -> trace_api.SpanContext | None:
         return self._parent
 
@@ -525,7 +548,7 @@ class ReadableSpan:
         return self._status
 
     @property
-    def attributes(self) -> types.Attributes:
+    def attributes(self) -> Mapping[str, types.AnyValue]:
         return MappingProxyType(self._attributes or {})
 
     @property
@@ -581,6 +604,8 @@ class ReadableSpan:
             "links": self._format_links(self._links),
             "resource": json.loads(self.resource.to_json()),
         }
+        if self._type_value:
+            f_span["type"] = self._type_value
 
         return json.dumps(f_span, indent=indent)
 
@@ -684,6 +709,19 @@ class SpanLimits:
         max_attribute_length: int | None = None,
         max_span_attribute_length: int | None = None,
     ):
+        for name, value in (
+            ("max_attributes", max_attributes),
+            ("max_events", max_events),
+            ("max_links", max_links),
+            ("max_span_attributes", max_span_attributes),
+            ("max_event_attributes", max_event_attributes),
+            ("max_link_attributes", max_link_attributes),
+            ("max_attribute_length", max_attribute_length),
+            ("max_span_attribute_length", max_span_attribute_length),
+        ):
+            if value is not None and value != self.UNSET and value < 0:
+                raise ValueError(f"{name} must be a non-negative integer but got {value}")
+
         # span events and links count
         self.max_events = self._from_env_if_absent(
             max_events,
@@ -737,26 +775,8 @@ class SpanLimits:
     def _from_env_if_absent(cls, value: int | None, env_var: str, default: int | None = None) -> int | None:
         if value == cls.UNSET:
             return None
-
-        err_msg = "{} must be a non-negative integer but got {}"
-
-        # if no value is provided for the limit, try to load it from env
         if value is None:
-            # return default value if env var is not set
-            if env_var not in environ:
-                return default
-
-            str_value = environ.get(env_var, "").strip().lower()
-            if str_value == _ENV_VALUE_UNSET:
-                return None
-
-            try:
-                value = int(str_value)
-            except ValueError:
-                raise ValueError(err_msg.format(env_var, str_value))
-
-        if value < 0:
-            raise ValueError(err_msg.format(env_var, value))
+            return parse_integer_env_var(env_var, default=default)
         return value
 
 
@@ -772,10 +792,8 @@ _UnsetLimits = SpanLimits(
 )
 
 # not removed for backward compat. please use SpanLimits instead.
-SPAN_ATTRIBUTE_COUNT_LIMIT = SpanLimits._from_env_if_absent(  # pylint: disable=protected-access
-    None,
-    OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT,
-    _DEFAULT_OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT,
+SPAN_ATTRIBUTE_COUNT_LIMIT = parse_integer_env_var(
+    OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT, default=_DEFAULT_OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT
 )
 
 
@@ -829,6 +847,7 @@ class Span(trace_api.Span, ReadableSpan):
         instrumentation_scope: InstrumentationScope | None = None,
         *,
         record_end_metrics: Callable[[], None] | None = None,
+        _type: str | None = None,
     ) -> None:
         if resource is None:
             resource = Resource.create({})
@@ -837,6 +856,7 @@ class Span(trace_api.Span, ReadableSpan):
             context=context,
             parent=parent,
             kind=kind,
+            _type=_type,
             resource=resource,
             instrumentation_info=instrumentation_info,
             instrumentation_scope=instrumentation_scope,
@@ -978,6 +998,7 @@ class Span(trace_api.Span, ReadableSpan):
             events=self._events,
             links=self._links,
             kind=self.kind,
+            _type=self._type,
             status=self._status,
             start_time=self._start_time,
             end_time=self._end_time,
@@ -1087,7 +1108,10 @@ class Span(trace_api.Span, ReadableSpan):
         exc_tb: TracebackType | None,
     ) -> None:
         """Ends context manager and calls `end` on the `Span`."""
-        if exc_val is not None and self.is_recording():
+        # Record only exceptions that inherit Exception class but not BaseException, because
+        # classes that directly inherit BaseException are not technically errors, e.g. GeneratorExit.
+        # See https://github.com/open-telemetry/opentelemetry-python/issues/4484
+        if isinstance(exc_val, Exception) and self.is_recording():
             # Record the exception as an event
             # pylint:disable=protected-access
             if self._record_exception:
@@ -1172,7 +1196,7 @@ class Tracer(trace_api.Tracer):
         meter_provider = meter_provider or metrics_api.get_meter_provider()
         self._tracer_metrics = create_tracer_metrics(
             meter_provider,
-            parse_boolean_environment_variable(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
+            parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
         )
 
     def _set_tracer_config(self, tracer_config: _TracerConfig):
@@ -1197,6 +1221,9 @@ class Tracer(trace_api.Tracer):
         record_exception: bool = True,
         set_status_on_exception: bool = True,
         end_on_exit: bool = True,
+        *,
+        _type: str | None = None,
+        **_kwargs: Never,
     ) -> Iterator[trace_api.Span]:
         span = self.start_span(
             name=name,
@@ -1207,6 +1234,7 @@ class Tracer(trace_api.Tracer):
             start_time=start_time,
             record_exception=record_exception,
             set_status_on_exception=set_status_on_exception,
+            _type=_type,
         )
         with trace_api.use_span(
             span,
@@ -1226,7 +1254,12 @@ class Tracer(trace_api.Tracer):
         start_time: int | None = None,
         record_exception: bool = True,
         set_status_on_exception: bool = True,
+        *,
+        _type: str | None = None,
+        **_kwargs: Never,
     ) -> trace_api.Span:
+        # Spec: validate before ShouldSample; empty is the same as unset.
+        _type = _checked_span_type(_type) if _type else None
         links = links or ()
         parent_span_context = trace_api.get_current_span(context).get_span_context()
 
@@ -1277,6 +1310,11 @@ class Tracer(trace_api.Tracer):
 
         # Only record if is_recording() is true
         if sampling_result.decision.is_recording():
+            span_attributes = attributes
+            if not span_attributes:
+                span_attributes = sampling_result.attributes
+            elif sampling_result.attributes:
+                span_attributes = {**span_attributes, **sampling_result.attributes}
             # pylint:disable=protected-access
             span = _Span(
                 name=name,
@@ -1284,9 +1322,10 @@ class Tracer(trace_api.Tracer):
                 parent=parent_span_context,
                 sampler=self.sampler,
                 resource=self.resource,
-                attributes=sampling_result.attributes,
+                attributes=span_attributes,
                 span_processor=self.span_processor,
                 kind=kind,
+                _type=_type,
                 links=links,
                 instrumentation_info=self.instrumentation_info,
                 record_exception=record_exception,
@@ -1356,8 +1395,7 @@ class TracerProvider(trace_api.TracerProvider):
             sampler = sampling._get_from_env_or_default()
         self.sampler = sampler
         self._span_limits = span_limits or SpanLimits()
-        disabled = environ.get(OTEL_SDK_DISABLED, "")
-        self._disabled = disabled.lower().strip() == "true"
+        self._disabled = parse_boolean_env_var(OTEL_SDK_DISABLED)
         self._atexit_handler = None
         self._meter_provider = meter_provider
 
@@ -1419,6 +1457,7 @@ class TracerProvider(trace_api.TracerProvider):
         instrumenting_library_version: str | None = None,
         schema_url: str | None = None,
         attributes: types.Attributes = None,
+        **_kwargs: Never,
     ) -> "trace_api.Tracer":
         if self._disabled:
             return NoOpTracer()

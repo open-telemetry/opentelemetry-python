@@ -38,7 +38,9 @@ from dataclasses import dataclass
 from logging import getLogger
 from os import environ
 from threading import Lock
-from typing import TYPE_CHECKING, cast
+from typing import cast
+
+from typing_extensions import Never
 
 from opentelemetry.environment_variables import OTEL_PYTHON_METER_PROVIDER
 from opentelemetry.metrics._internal.instrument import (
@@ -76,11 +78,6 @@ from opentelemetry.util.types import (
     Attributes,
 )
 
-if TYPE_CHECKING:
-    from typing_extensions import Unpack
-
-    from opentelemetry.util.types import _NoExtraKwargs
-
 _logger = getLogger(__name__)
 
 
@@ -108,6 +105,7 @@ class MeterProvider(SignatureCompatABC):
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
+        **_kwargs: Never,
     ) -> Meter:
         """Returns a `Meter` for use by the given instrumentation library.
 
@@ -147,6 +145,7 @@ class NoOpMeterProvider(MeterProvider):
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
+        **_kwargs: Never,
     ) -> Meter:
         """Returns a NoOpMeter."""
         return NoOpMeter(name, version=version, schema_url=schema_url)
@@ -164,12 +163,18 @@ class _ProxyMeterProvider(MeterProvider):
         version: str | None = None,
         schema_url: str | None = None,
         attributes: Attributes = None,
+        **_kwargs: Never,
     ) -> Meter:
         with self._lock:
             if self._real_meter_provider is not None:
-                return self._real_meter_provider.get_meter(name, version, schema_url)
+                return self._real_meter_provider.get_meter(
+                    name,
+                    version,
+                    schema_url,
+                    **_non_default_kwargs(attributes=attributes),
+                )
 
-            meter = _ProxyMeter(name, version=version, schema_url=schema_url)
+            meter = _ProxyMeter(name, version=version, schema_url=schema_url, attributes=attributes)
             self._meters.append(meter)
             return meter
 
@@ -298,6 +303,8 @@ class Meter(SignatureCompatABC):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> Counter:
         """Creates a `Counter` instrument
 
@@ -316,6 +323,8 @@ class Meter(SignatureCompatABC):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> UpDownCounter:
         """Creates an `UpDownCounter` instrument
 
@@ -335,6 +344,8 @@ class Meter(SignatureCompatABC):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> ObservableCounter:
         """Creates an `ObservableCounter` instrument
 
@@ -481,6 +492,8 @@ class Meter(SignatureCompatABC):
         *,
         explicit_bucket_boundaries_advisory: Sequence[float] | None = None,
         _attributes_advisory: Sequence[str] | None = None,
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> Histogram:
         """Creates a :class:`~opentelemetry.metrics.Histogram` instrument
 
@@ -498,6 +511,8 @@ class Meter(SignatureCompatABC):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> Gauge:  # pyright: ignore[reportReturnType]
         """Creates a ``Gauge`` instrument
 
@@ -518,6 +533,8 @@ class Meter(SignatureCompatABC):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> ObservableGauge:
         """Creates an `ObservableGauge` instrument
 
@@ -540,6 +557,8 @@ class Meter(SignatureCompatABC):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> ObservableUpDownCounter:
         """Creates an `ObservableUpDownCounter` instrument
 
@@ -560,8 +579,10 @@ class _ProxyMeter(Meter):
         name: str,
         version: str | None = None,
         schema_url: str | None = None,
+        attributes: Attributes = None,
     ) -> None:
         super().__init__(name, version=version, schema_url=schema_url)
+        self._attributes = dict(attributes) if attributes is not None else None
         self._lock = Lock()
         self._instruments: list[_ProxyInstrumentT] = []
         self._real_meter: Meter | None = None
@@ -572,7 +593,12 @@ class _ProxyMeter(Meter):
         Creates a real backing meter for this instance and notifies all created
         instruments so they can create real backing instruments.
         """
-        real_meter = meter_provider.get_meter(self._name, self._version, self._schema_url)
+        real_meter = meter_provider.get_meter(
+            self._name,
+            self._version,
+            self._schema_url,
+            **_non_default_kwargs(attributes=self._attributes),
+        )
 
         with self._lock:
             self._real_meter = real_meter
@@ -588,7 +614,8 @@ class _ProxyMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> Counter:
         with self._lock:
             if self._real_meter:
@@ -596,9 +623,18 @@ class _ProxyMeter(Meter):
                     name,
                     unit,
                     description,
-                    **_non_default_kwargs(_attributes_advisory=_attributes_advisory),
+                    **_non_default_kwargs(
+                        _attributes_advisory=_attributes_advisory,
+                        _opt_in_advisory=_opt_in_advisory,
+                    ),
                 )
-            proxy = _ProxyCounter(name, unit, description, _attributes_advisory=_attributes_advisory)
+            proxy = _ProxyCounter(
+                name,
+                unit,
+                description,
+                _attributes_advisory=_attributes_advisory,
+                _opt_in_advisory=_opt_in_advisory,
+            )
             self._instruments.append(proxy)
             return proxy
 
@@ -609,7 +645,8 @@ class _ProxyMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> UpDownCounter:
         with self._lock:
             if self._real_meter:
@@ -617,9 +654,18 @@ class _ProxyMeter(Meter):
                     name,
                     unit,
                     description,
-                    **_non_default_kwargs(_attributes_advisory=_attributes_advisory),
+                    **_non_default_kwargs(
+                        _attributes_advisory=_attributes_advisory,
+                        _opt_in_advisory=_opt_in_advisory,
+                    ),
                 )
-            proxy = _ProxyUpDownCounter(name, unit, description, _attributes_advisory=_attributes_advisory)
+            proxy = _ProxyUpDownCounter(
+                name,
+                unit,
+                description,
+                _attributes_advisory=_attributes_advisory,
+                _opt_in_advisory=_opt_in_advisory,
+            )
             self._instruments.append(proxy)
             return proxy
 
@@ -631,7 +677,8 @@ class _ProxyMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> ObservableCounter:
         with self._lock:
             if self._real_meter:
@@ -640,10 +687,18 @@ class _ProxyMeter(Meter):
                     callbacks,
                     unit,
                     description,
-                    **_non_default_kwargs(_attributes_advisory=_attributes_advisory),
+                    **_non_default_kwargs(
+                        _attributes_advisory=_attributes_advisory,
+                        _opt_in_advisory=_opt_in_advisory,
+                    ),
                 )
             proxy = _ProxyObservableCounter(
-                name, callbacks, unit=unit, description=description, _attributes_advisory=_attributes_advisory
+                name,
+                callbacks,
+                unit=unit,
+                description=description,
+                _attributes_advisory=_attributes_advisory,
+                _opt_in_advisory=_opt_in_advisory,
             )
             self._instruments.append(proxy)
             return proxy
@@ -656,7 +711,8 @@ class _ProxyMeter(Meter):
         *,
         explicit_bucket_boundaries_advisory: Sequence[float] | None = None,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> Histogram:
         with self._lock:
             if self._real_meter:
@@ -667,10 +723,16 @@ class _ProxyMeter(Meter):
                     **_non_default_kwargs(
                         explicit_bucket_boundaries_advisory=explicit_bucket_boundaries_advisory,
                         _attributes_advisory=_attributes_advisory,
+                        _opt_in_advisory=_opt_in_advisory,
                     ),
                 )
             proxy = _ProxyHistogram(
-                name, unit, description, explicit_bucket_boundaries_advisory, _attributes_advisory=_attributes_advisory
+                name,
+                unit,
+                description,
+                explicit_bucket_boundaries_advisory,
+                _attributes_advisory=_attributes_advisory,
+                _opt_in_advisory=_opt_in_advisory,
             )
             self._instruments.append(proxy)
             return proxy
@@ -682,7 +744,8 @@ class _ProxyMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> Gauge:
         with self._lock:
             if self._real_meter:
@@ -690,9 +753,18 @@ class _ProxyMeter(Meter):
                     name,
                     unit,
                     description,
-                    **_non_default_kwargs(_attributes_advisory=_attributes_advisory),
+                    **_non_default_kwargs(
+                        _attributes_advisory=_attributes_advisory,
+                        _opt_in_advisory=_opt_in_advisory,
+                    ),
                 )
-            proxy = _ProxyGauge(name, unit, description, _attributes_advisory=_attributes_advisory)
+            proxy = _ProxyGauge(
+                name,
+                unit,
+                description,
+                _attributes_advisory=_attributes_advisory,
+                _opt_in_advisory=_opt_in_advisory,
+            )
             self._instruments.append(proxy)
             return proxy
 
@@ -704,7 +776,8 @@ class _ProxyMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> ObservableGauge:
         with self._lock:
             if self._real_meter:
@@ -713,10 +786,18 @@ class _ProxyMeter(Meter):
                     callbacks,
                     unit,
                     description,
-                    **_non_default_kwargs(_attributes_advisory=_attributes_advisory),
+                    **_non_default_kwargs(
+                        _attributes_advisory=_attributes_advisory,
+                        _opt_in_advisory=_opt_in_advisory,
+                    ),
                 )
             proxy = _ProxyObservableGauge(
-                name, callbacks, unit=unit, description=description, _attributes_advisory=_attributes_advisory
+                name,
+                callbacks,
+                unit=unit,
+                description=description,
+                _attributes_advisory=_attributes_advisory,
+                _opt_in_advisory=_opt_in_advisory,
             )
             self._instruments.append(proxy)
             return proxy
@@ -729,7 +810,8 @@ class _ProxyMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> ObservableUpDownCounter:
         with self._lock:
             if self._real_meter:
@@ -738,10 +820,18 @@ class _ProxyMeter(Meter):
                     callbacks,
                     unit,
                     description,
-                    **_non_default_kwargs(_attributes_advisory=_attributes_advisory),
+                    **_non_default_kwargs(
+                        _attributes_advisory=_attributes_advisory,
+                        _opt_in_advisory=_opt_in_advisory,
+                    ),
                 )
             proxy = _ProxyObservableUpDownCounter(
-                name, callbacks, unit=unit, description=description, _attributes_advisory=_attributes_advisory
+                name,
+                callbacks,
+                unit=unit,
+                description=description,
+                _attributes_advisory=_attributes_advisory,
+                _opt_in_advisory=_opt_in_advisory,
             )
             self._instruments.append(proxy)
             return proxy
@@ -760,7 +850,8 @@ class NoOpMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> Counter:
         """Returns a no-op Counter."""
         status = self._register_instrument(
@@ -768,7 +859,7 @@ class NoOpMeter(Meter):
             NoOpCounter,
             unit,
             description,
-            _instrument_advisory(_attributes_advisory),
+            _instrument_advisory(_attributes_advisory, _opt_in_advisory),
         )
         if status.conflict:
             self._log_instrument_registration_conflict(
@@ -788,7 +879,8 @@ class NoOpMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> Gauge:
         """Returns a no-op Gauge."""
         status = self._register_instrument(
@@ -796,7 +888,7 @@ class NoOpMeter(Meter):
             NoOpGauge,
             unit,
             description,
-            _instrument_advisory(_attributes_advisory),
+            _instrument_advisory(_attributes_advisory, _opt_in_advisory),
         )
         if status.conflict:
             self._log_instrument_registration_conflict(
@@ -815,7 +907,8 @@ class NoOpMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> UpDownCounter:
         """Returns a no-op UpDownCounter."""
         status = self._register_instrument(
@@ -823,7 +916,7 @@ class NoOpMeter(Meter):
             NoOpUpDownCounter,
             unit,
             description,
-            _instrument_advisory(_attributes_advisory),
+            _instrument_advisory(_attributes_advisory, _opt_in_advisory),
         )
         if status.conflict:
             self._log_instrument_registration_conflict(
@@ -843,7 +936,8 @@ class NoOpMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> ObservableCounter:
         """Returns a no-op ObservableCounter."""
         status = self._register_instrument(
@@ -851,7 +945,7 @@ class NoOpMeter(Meter):
             NoOpObservableCounter,
             unit,
             description,
-            _instrument_advisory(_attributes_advisory),
+            _instrument_advisory(_attributes_advisory, _opt_in_advisory),
         )
         if status.conflict:
             self._log_instrument_registration_conflict(
@@ -876,7 +970,8 @@ class NoOpMeter(Meter):
         *,
         explicit_bucket_boundaries_advisory: Sequence[float] | None = None,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> Histogram:
         """Returns a no-op Histogram."""
         status = self._register_instrument(
@@ -884,7 +979,7 @@ class NoOpMeter(Meter):
             NoOpHistogram,
             unit,
             description,
-            _histogram_advisory(_attributes_advisory, explicit_bucket_boundaries_advisory),
+            _histogram_advisory(_attributes_advisory, explicit_bucket_boundaries_advisory, _opt_in_advisory),
         )
         if status.conflict:
             self._log_instrument_registration_conflict(
@@ -909,7 +1004,8 @@ class NoOpMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> ObservableGauge:
         """Returns a no-op ObservableGauge."""
         status = self._register_instrument(
@@ -917,7 +1013,7 @@ class NoOpMeter(Meter):
             NoOpObservableGauge,
             unit,
             description,
-            _instrument_advisory(_attributes_advisory),
+            _instrument_advisory(_attributes_advisory, _opt_in_advisory),
         )
         if status.conflict:
             self._log_instrument_registration_conflict(
@@ -942,7 +1038,8 @@ class NoOpMeter(Meter):
         description: str = "",
         *,
         _attributes_advisory: Sequence[str] | None = None,
-        **_kwargs: Unpack[_NoExtraKwargs],
+        _opt_in_advisory: bool | None = None,
+        **_kwargs: Never,
     ) -> ObservableUpDownCounter:
         """Returns a no-op ObservableUpDownCounter."""
         status = self._register_instrument(
@@ -950,7 +1047,7 @@ class NoOpMeter(Meter):
             NoOpObservableUpDownCounter,
             unit,
             description,
-            _instrument_advisory(_attributes_advisory),
+            _instrument_advisory(_attributes_advisory, _opt_in_advisory),
         )
         if status.conflict:
             self._log_instrument_registration_conflict(

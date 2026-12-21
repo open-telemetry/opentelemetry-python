@@ -10,7 +10,7 @@ import math
 from collections.abc import Callable
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from opentelemetry.configuration._exceptions import ConfigurationError
 from opentelemetry.sdk.util.instrumentation import InstrumentationScope
@@ -104,17 +104,27 @@ def _additional_properties(cls):
     return cls
 
 
-def load_entry_point(group: str, name: str) -> type:
+def load_entry_point(group: str, name: str, *, require_unique: bool = False) -> type:
     """Load a plugin class from an entry point group by name.
 
     Returns the loaded class — callers are responsible for instantiation
     with whatever arguments their config requires.
 
     Raises:
-        ConfigurationError: If the entry point is not found or fails to load.
+        ConfigurationError: If the entry point is not found, fails to load,
+            or has multiple matches when ``require_unique`` is set.
     """
     try:
-        ep = next(iter(entry_points(group=group, name=name)), None)
+        matches = entry_points(group=group, name=name)
+        if require_unique and len(matches) > 1:
+            providers = []
+            for match in matches:
+                package = match.dist.name if match.dist is not None else None
+                providers.append(f"{match.value} ({package})" if package else match.value)
+            raise ConfigurationError(
+                f"Multiple entry points for plugin '{name}' in group '{group}': {', '.join(sorted(providers))}."
+            )
+        ep = next(iter(matches), None)
         if ep is None:
             raise ConfigurationError(
                 f"Plugin '{name}' not found in group '{group}'. "
@@ -125,6 +135,14 @@ def load_entry_point(group: str, name: str) -> type:
         raise
     except Exception as exc:
         raise ConfigurationError(f"Failed to load plugin '{name}' from group '{group}': {exc}") from exc
+
+
+def _run_cleanup_callback(callback: Callable[[], None]) -> None:
+    try:
+        callback()
+    # pylint: disable-next=broad-exception-caught
+    except Exception:
+        _logger.exception("Cleanup callback failed.")
 
 
 class _ComponentConfig(Protocol):
@@ -249,6 +267,8 @@ def _parse_headers(
     Returns None if neither is set, letting the exporter read env vars.
     headers struct takes priority over headers_list for the same key.
     headers struct entries with a null value are ignored.
+    headers_list uses the OTEL_EXPORTER_OTLP_HEADERS format, so its names
+    and values are percent-decoded. Struct values are used as written.
     """
     if headers is None and headers_list is None:
         return None
@@ -258,7 +278,7 @@ def _parse_headers(
             item = item.strip()
             if "=" in item:
                 key, value = item.split("=", 1)
-                result[key.strip()] = value.strip()
+                result[unquote(key).strip()] = unquote(value).strip()
             elif item:
                 _logger.warning(
                     "Invalid header pair in headers_list (missing '='): %s",
@@ -402,11 +422,24 @@ def _parse_otlp_file_output_stream(output_stream: str | None) -> str | None:
     is_local_file_uri = parsed.scheme == "file" and parsed.netloc in ("", "localhost") and bool(parsed.path)
     has_extra_components = parsed.params or parsed.query or parsed.fragment
     if is_local_file_uri and not has_extra_components:
-        path = parsed.path
-        if not path.startswith("/"):
+        if not parsed.path.startswith("/"):
             raise ConfigurationError(
                 f"Unsupported output_stream '{output_stream}' for "
                 "otlp_file_development exporter. Path must be absolute."
+            )
+        try:
+            path = unquote(parsed.path, errors="strict")
+        except UnicodeDecodeError as exc:
+            raise ConfigurationError(
+                f"Unsupported output_stream '{output_stream}' for "
+                "otlp_file_development exporter. Percent-encoded path must "
+                "be valid UTF-8."
+            ) from exc
+        if "\x00" in path:
+            raise ConfigurationError(
+                f"Unsupported output_stream '{output_stream}' for "
+                "otlp_file_development exporter. Path must not contain NUL "
+                "characters."
             )
         if path.endswith("/"):
             raise ConfigurationError(
