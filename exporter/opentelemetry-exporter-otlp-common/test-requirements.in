@@ -3,6 +3,7 @@ mocket==3.14.1
 packaging==26.2
 pluggy==1.6.0
 pytest==9.0.3
+typing-extensions>=4.15.0
 -e opentelemetry-api
 -e opentelemetry-sdk
 -e opentelemetry-semantic-conventions

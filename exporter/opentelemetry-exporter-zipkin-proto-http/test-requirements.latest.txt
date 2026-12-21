@@ -62,7 +62,6 @@ pytest==9.0.3
     #   -r exporter/opentelemetry-exporter-zipkin-proto-http/test-requirements.in
 requests==2.33.0
     # via
-    #   -c dev-requirements.txt
     #   opentelemetry-exporter-zipkin-json
     #   opentelemetry-exporter-zipkin-proto-http
     #   opentelemetry-test-utils
