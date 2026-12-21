@@ -172,9 +172,7 @@ class _ViewInstrumentMatch:
             attributes = {key: value for key, value in attributes.items() if key in self._attribute_keys}
 
         if self._exclude_attribute_keys is not None:
-            attributes = {
-                key: value for key, value in attributes.items() if key not in self._exclude_attribute_keys
-            }
+            attributes = {key: value for key, value in attributes.items() if key not in self._exclude_attribute_keys}
 
         aggr_key = _hash_attributes(attributes)
 

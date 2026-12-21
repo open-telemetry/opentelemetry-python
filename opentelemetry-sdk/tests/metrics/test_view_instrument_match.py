@@ -300,7 +300,7 @@ class Test_ViewInstrumentMatch(TestCase):  # pylint: disable=invalid-name
                 instrument_name="instrument1",
                 name="name",
                 aggregation=self.mock_aggregation_factory,
-                attribute_keys={"k8s.*"},
+                attribute_keys={"k8s.node", "k8s.cluster"},
             ),
             instrument=instrument1,
             instrument_class_aggregation=MagicMock(**{"__getitem__.return_value": DefaultAggregation()}),
