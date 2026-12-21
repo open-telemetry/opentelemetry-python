@@ -1,4 +1,3 @@
-asgiref==3.7.2
 attrs==23.1.0
 certifi==2026.10.19
 charset-normalizer==2.0.12
