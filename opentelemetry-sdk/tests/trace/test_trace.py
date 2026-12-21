@@ -1014,6 +1014,45 @@ class TestSpan(unittest.TestCase):
     def setUp(self):
         self.tracer = new_tracer()
 
+    def test_start_as_current_span_preserves_arguments(self):
+        exporter = InMemorySpanExporter()
+        tracer_provider = trace.TracerProvider()
+        tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+        tracer = tracer_provider.get_tracer("scope")
+        link = trace_api.Link(trace_api.SpanContext(1, 2, is_remote=False))
+
+        with tracer.start_as_current_span("parent") as parent:
+            pass
+        with tracer.start_as_current_span(
+            "child",
+            context=trace_api.set_span_in_context(parent),
+            kind=trace_api.SpanKind.CLIENT,
+            attributes={"key": "value"},
+            links=[link],
+            start_time=123,
+            end_on_exit=False,
+            _type="http.client",
+        ) as child:
+            pass
+        self.assertTrue(child.is_recording())
+        child.end(456)
+
+        span = exporter.get_finished_spans()[-1]
+        self.assertEqual(span.name, "child")
+        self.assertEqual(span.context, child.get_span_context())
+        self.assertEqual(span.parent, parent.get_span_context())
+        self.assertIs(span.resource, tracer_provider.resource)
+        self.assertEqual(dict(span.attributes), {"key": "value"})
+        self.assertEqual(span.events, ())
+        self.assertEqual(span.links, (link,))
+        self.assertEqual(span.kind, trace_api.SpanKind.CLIENT)
+        self.assertEqual(span._type, "http.client")  # pylint: disable=protected-access
+        self.assertEqual(span.status.status_code, trace_api.StatusCode.UNSET)
+        self.assertEqual(span.start_time, 123)
+        self.assertEqual(span.end_time, 456)
+        self.assertEqual(span.instrumentation_scope.name, "scope")
+        self.assertEqual(span.instrumentation_info.name, "scope")
+
     def test_basic_span(self):
         span = trace._Span("name", mock.Mock(spec=trace_api.SpanContext))
         self.assertEqual(span.name, "name")
@@ -1378,7 +1417,7 @@ class TestSpan(unittest.TestCase):
         )
         context = Context()
         span.start(parent_context=context)
-        span_processor.on_start.assert_called_once_with(span, parent_context=context)
+        span_processor.on_start.assert_called_once_with(span, context)
 
     def test_span_override_start_and_end_time(self):
         """Span sending custom start_time and end_time values"""
