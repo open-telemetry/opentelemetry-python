@@ -60,6 +60,7 @@ tomli==2.4.1 ; python_full_version < '3.11'
     # via pytest
 typing-extensions==4.15.0
     # via
+    #   -r exporter/opentelemetry-exporter-otlp-common/test-requirements.in
     #   exceptiongroup
     #   mocket
     #   opentelemetry-api
