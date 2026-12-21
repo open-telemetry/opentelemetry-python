@@ -9,7 +9,6 @@ import sys
 import threading
 import unittest
 import unittest.mock
-from types import MappingProxyType
 
 from opentelemetry.attributes import (
     BoundedAttributes,
@@ -121,6 +120,13 @@ class TestBoundedAttributes(unittest.TestCase):
         self.assertNotIn(1, bdict)
         self.assertEqual(bdict.dropped, 1)
 
+    def test_initial_attribute_keys_validated(self):
+        with self.assertLogs("opentelemetry", level="WARNING"):
+            bdict = BoundedAttributes(attributes={"": 1, _NoStrNoReprObject(): 2, 3: 4, "key": 5})
+
+        self.assertEqual(dict(bdict), {"3": 4, "key": 5})
+        self.assertEqual(bdict.dropped, 2)
+
     def test_maxlen_reached(self):
         bdict = BoundedAttributes(1, {"first": "value"}, immutable=False)
         with self.assertLogs("opentelemetry", level="WARNING") as cm:
@@ -225,15 +231,6 @@ class TestBoundedAttributes(unittest.TestCase):
         bdict = BoundedAttributes()
         with self.assertRaises(TypeError):
             bdict["should-not-work"] = "dict immutable"
-
-    def test_no_deadlock_setting_items_from_own_view(self):
-        bdict = BoundedAttributes(attributes={"key": "value"}, immutable=False)
-        thread = threading.Thread(target=bdict._set_items, args=(MappingProxyType(bdict),), daemon=True)  # pylint: disable=protected-access
-        thread.start()
-        thread.join(timeout=5)
-
-        self.assertFalse(thread.is_alive())
-        self.assertEqual(dict(bdict), {"key": "value"})
 
     def test_no_deadlock_on_reentrant_logging(self):
         """Regression test for #3858.

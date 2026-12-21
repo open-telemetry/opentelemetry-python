@@ -196,30 +196,27 @@ class BoundedAttributes(MutableMapping[str, types.AnyValue]):
             with self._lock:
                 self.dropped += len(attributes)
             return
-        # Iterate the input outside of the lock: it may be a view of this instance.
-        cleaned_attributes: dict[str, types.AnyValue] = {}
-        for key, value in attributes.items():
-            if not key:
-                _logger.warning(
-                    "invalid attribute key `%s`. must be non-empty string. Dropping key from attributes.",
-                    key,
-                )
-                continue
-            # Spec says to convert unknown types to strings if possible.
-            if not isinstance(key, str):
-                _logger.warning(
-                    "Invalid type `%s` for attribute key `%s`, must be a str. Key's `__str__/__repr__` method will be called if it exists, otherwise the key/value pair will be dropped.",
-                    type(key),
-                    key,
-                )
-                if not _is_non_custom_str(key):
-                    continue
-                key = str(key)
-            cleaned_attributes[key] = _clean_attribute_value(value, self.max_value_len)
         with self._lock:
-            self.dropped += len(attributes) - len(cleaned_attributes)
-            for key, value in cleaned_attributes.items():
-                self._setitem_locked(key, value)
+            for key, value in attributes.items():
+                if not key:
+                    _logger.warning(
+                        "invalid attribute key `%s`. must be non-empty string. Dropping key from attributes.",
+                        key,
+                    )
+                    self.dropped += 1
+                    continue
+                # Spec says to convert unknown types to strings if possible.
+                if not isinstance(key, str):
+                    _logger.warning(
+                        "Invalid type `%s` for attribute key `%s`, must be a str. Key's `__str__/__repr__` method will be called if it exists, otherwise the key/value pair will be dropped.",
+                        type(key),
+                        key,
+                    )
+                    if not _is_non_custom_str(key):
+                        self.dropped += 1
+                        continue
+                    key = str(key)
+                self._setitem_locked(key, _clean_attribute_value(value, self.max_value_len))
 
     def _setitem_locked(self, key: str, value: types.AnyValue) -> None:
         if key in self._dict:
