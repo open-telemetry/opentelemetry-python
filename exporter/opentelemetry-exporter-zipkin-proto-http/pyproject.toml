@@ -31,7 +31,7 @@ dependencies = [
   "opentelemetry-api ~= 1.3",
   "opentelemetry-exporter-zipkin-json == 1.47.0.dev",
   "opentelemetry-sdk ~= 1.11",
-  "protobuf ~= 3.12",
+  "protobuf >= 3.20, < 8.0",
   "requests ~= 2.7",
 ]
 
