@@ -4340,8 +4340,8 @@ jobs:
       - name: Run tests
         run: uvx --with tox-uv tox -e pypy3-test-opentelemetry-exporter-zipkin-combined -- -ra
 
-  py310-test-opentelemetry-exporter-zipkin-proto-http_ubuntu-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.10 Ubuntu
+  py310-test-opentelemetry-exporter-zipkin-proto-http-oldest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.10 Ubuntu
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -4359,10 +4359,31 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py310-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py310-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  py311-test-opentelemetry-exporter-zipkin-proto-http_ubuntu-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.11 Ubuntu
+  py310-test-opentelemetry-exporter-zipkin-proto-http-latest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.10 Ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.10"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py310-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  py311-test-opentelemetry-exporter-zipkin-proto-http-oldest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.11 Ubuntu
     runs-on: ubuntu-latest
     if: ${{ github.event_name != 'pull_request' }}
     timeout-minutes: 30
@@ -4381,10 +4402,32 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py311-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py311-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  py312-test-opentelemetry-exporter-zipkin-proto-http_ubuntu-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.12 Ubuntu
+  py311-test-opentelemetry-exporter-zipkin-proto-http-latest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.11 Ubuntu
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.11"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py311-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  py312-test-opentelemetry-exporter-zipkin-proto-http-oldest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.12 Ubuntu
     runs-on: ubuntu-latest
     if: ${{ github.event_name != 'pull_request' }}
     timeout-minutes: 30
@@ -4403,10 +4446,32 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py312-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py312-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  py313-test-opentelemetry-exporter-zipkin-proto-http_ubuntu-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.13 Ubuntu
+  py312-test-opentelemetry-exporter-zipkin-proto-http-latest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.12 Ubuntu
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py312-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  py313-test-opentelemetry-exporter-zipkin-proto-http-oldest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.13 Ubuntu
     runs-on: ubuntu-latest
     if: ${{ github.event_name != 'pull_request' }}
     timeout-minutes: 30
@@ -4425,10 +4490,32 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py313-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py313-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  py314-test-opentelemetry-exporter-zipkin-proto-http_ubuntu-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.14 Ubuntu
+  py313-test-opentelemetry-exporter-zipkin-proto-http-latest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.13 Ubuntu
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py313-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  py314-test-opentelemetry-exporter-zipkin-proto-http-oldest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.14 Ubuntu
     runs-on: ubuntu-latest
     if: ${{ github.event_name != 'pull_request' }}
     timeout-minutes: 30
@@ -4447,10 +4534,32 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py314-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py314-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  py315-test-opentelemetry-exporter-zipkin-proto-http_ubuntu-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.15 Ubuntu
+  py314-test-opentelemetry-exporter-zipkin-proto-http-latest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.14 Ubuntu
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.14"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py314-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  py315-test-opentelemetry-exporter-zipkin-proto-http-oldest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.15 Ubuntu
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -4468,10 +4577,31 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py315-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py315-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  py315t-test-opentelemetry-exporter-zipkin-proto-http_ubuntu-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.15t Ubuntu
+  py315-test-opentelemetry-exporter-zipkin-proto-http-latest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.15 Ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.15
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py315-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  py315t-test-opentelemetry-exporter-zipkin-proto-http-oldest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.15t Ubuntu
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -4489,10 +4619,31 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py315t-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py315t-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  pypy3-test-opentelemetry-exporter-zipkin-proto-http_ubuntu-latest:
-    name: opentelemetry-exporter-zipkin-proto-http pypy-3.10 Ubuntu
+  py315t-test-opentelemetry-exporter-zipkin-proto-http-latest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.15t Ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.15t
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.15t"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py315t-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  pypy3-test-opentelemetry-exporter-zipkin-proto-http-oldest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest pypy-3.10 Ubuntu
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -4510,7 +4661,28 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e pypy3-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e pypy3-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
+
+  pypy3-test-opentelemetry-exporter-zipkin-proto-http-latest_ubuntu-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest pypy-3.10 Ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python pypy-3.10
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "pypy-3.10"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e pypy3-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
 
   py310-test-opentelemetry-exporter-zipkin-json_ubuntu-latest:
     name: opentelemetry-exporter-zipkin-json 3.10 Ubuntu
@@ -9927,8 +10099,8 @@ jobs:
       - name: Run tests
         run: uvx --with tox-uv tox -e pypy3-test-opentelemetry-exporter-zipkin-combined -- -ra
 
-  py310-test-opentelemetry-exporter-zipkin-proto-http_windows-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.10 Windows
+  py310-test-opentelemetry-exporter-zipkin-proto-http-oldest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.10 Windows
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -9948,10 +10120,33 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py310-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py310-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  py311-test-opentelemetry-exporter-zipkin-proto-http_windows-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.11 Windows
+  py310-test-opentelemetry-exporter-zipkin-proto-http-latest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.10 Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Configure git to support long filenames
+        run: git config --system core.longpaths true
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.10"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py310-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  py311-test-opentelemetry-exporter-zipkin-proto-http-oldest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.11 Windows
     runs-on: windows-latest
     if: ${{ github.event_name != 'pull_request' }}
     timeout-minutes: 30
@@ -9972,10 +10167,34 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py311-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py311-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  py312-test-opentelemetry-exporter-zipkin-proto-http_windows-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.12 Windows
+  py311-test-opentelemetry-exporter-zipkin-proto-http-latest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.11 Windows
+    runs-on: windows-latest
+    if: ${{ github.event_name != 'pull_request' }}
+    timeout-minutes: 30
+    steps:
+      - name: Configure git to support long filenames
+        run: git config --system core.longpaths true
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.11"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py311-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  py312-test-opentelemetry-exporter-zipkin-proto-http-oldest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.12 Windows
     runs-on: windows-latest
     if: ${{ github.event_name != 'pull_request' }}
     timeout-minutes: 30
@@ -9996,10 +10215,34 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py312-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py312-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  py313-test-opentelemetry-exporter-zipkin-proto-http_windows-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.13 Windows
+  py312-test-opentelemetry-exporter-zipkin-proto-http-latest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.12 Windows
+    runs-on: windows-latest
+    if: ${{ github.event_name != 'pull_request' }}
+    timeout-minutes: 30
+    steps:
+      - name: Configure git to support long filenames
+        run: git config --system core.longpaths true
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py312-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  py313-test-opentelemetry-exporter-zipkin-proto-http-oldest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.13 Windows
     runs-on: windows-latest
     if: ${{ github.event_name != 'pull_request' }}
     timeout-minutes: 30
@@ -10020,10 +10263,34 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py313-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py313-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  py314-test-opentelemetry-exporter-zipkin-proto-http_windows-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.14 Windows
+  py313-test-opentelemetry-exporter-zipkin-proto-http-latest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.13 Windows
+    runs-on: windows-latest
+    if: ${{ github.event_name != 'pull_request' }}
+    timeout-minutes: 30
+    steps:
+      - name: Configure git to support long filenames
+        run: git config --system core.longpaths true
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py313-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  py314-test-opentelemetry-exporter-zipkin-proto-http-oldest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.14 Windows
     runs-on: windows-latest
     if: ${{ github.event_name != 'pull_request' }}
     timeout-minutes: 30
@@ -10044,10 +10311,34 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py314-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py314-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  py315-test-opentelemetry-exporter-zipkin-proto-http_windows-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.15 Windows
+  py314-test-opentelemetry-exporter-zipkin-proto-http-latest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.14 Windows
+    runs-on: windows-latest
+    if: ${{ github.event_name != 'pull_request' }}
+    timeout-minutes: 30
+    steps:
+      - name: Configure git to support long filenames
+        run: git config --system core.longpaths true
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.14"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py314-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  py315-test-opentelemetry-exporter-zipkin-proto-http-oldest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.15 Windows
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -10067,10 +10358,33 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py315-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py315-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  py315t-test-opentelemetry-exporter-zipkin-proto-http_windows-latest:
-    name: opentelemetry-exporter-zipkin-proto-http 3.15t Windows
+  py315-test-opentelemetry-exporter-zipkin-proto-http-latest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.15 Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Configure git to support long filenames
+        run: git config --system core.longpaths true
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.15
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.15"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py315-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  py315t-test-opentelemetry-exporter-zipkin-proto-http-oldest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest 3.15t Windows
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -10090,10 +10404,33 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e py315t-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e py315t-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
 
-  pypy3-test-opentelemetry-exporter-zipkin-proto-http_windows-latest:
-    name: opentelemetry-exporter-zipkin-proto-http pypy-3.10 Windows
+  py315t-test-opentelemetry-exporter-zipkin-proto-http-latest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest 3.15t Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Configure git to support long filenames
+        run: git config --system core.longpaths true
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.15t
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.15t"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e py315t-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
+
+  pypy3-test-opentelemetry-exporter-zipkin-proto-http-oldest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-oldest pypy-3.10 Windows
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -10113,7 +10450,30 @@ jobs:
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Run tests
-        run: uvx --with tox-uv tox -e pypy3-test-opentelemetry-exporter-zipkin-proto-http -- -ra
+        run: uvx --with tox-uv tox -e pypy3-test-opentelemetry-exporter-zipkin-proto-http-oldest -- -ra
+
+  pypy3-test-opentelemetry-exporter-zipkin-proto-http-latest_windows-latest:
+    name: opentelemetry-exporter-zipkin-proto-http-latest pypy-3.10 Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Configure git to support long filenames
+        run: git config --system core.longpaths true
+      - name: Checkout repo @ SHA - ${{ github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python pypy-3.10
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "pypy-3.10"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Run tests
+        run: uvx --with tox-uv tox -e pypy3-test-opentelemetry-exporter-zipkin-proto-http-latest -- -ra
 
   py310-test-opentelemetry-exporter-zipkin-json_windows-latest:
     name: opentelemetry-exporter-zipkin-json 3.10 Windows

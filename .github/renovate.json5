@@ -22,12 +22,11 @@
     ignorePaths: [
       ".github/renovate.json5",
       "gen-requirements.txt",
-      "docs-requirements.txt",
       // pyproject.toml files are intentionally excluded: package versions are managed
       // by the release process and are not auto-updated by Renovate.
       "*/**/pyproject.toml",
     ],
-    // pip-compile manages the oldest|latest requirements files via lockFileMaintenance (re-runs uv pip compile --resolution=lowest|highest).
+    // pip-compile manages the oldest|latest requirements files via lockFileMaintenance (re-runs uv pip compile --resolution=lowest-direct|highest).
     // pip_requirements is disabled for those files to avoid double-processing.
     "pip-compile": {
       managerFilePatterns: [
@@ -55,6 +54,51 @@
         matchFileNames: ["**/*-requirements.oldest.txt", "**/*-requirements.latest.txt"],
         enabled: false,
       },
+      // An oldest and a latest file share one test-requirements.in, so Renovate applies each
+      // update to both. Security alerts on indirect pins, or on ranged (non-`==`) pins in a .in
+      // file, run `--upgrade-package <dep>==<fixed>`, which overrides --resolution=lowest-direct
+      // and raises the minimum versions that oldest files test. Only header-command runs may
+      // change oldest files: lockFileMaintenance refreshes latest pins and unrelated transitive
+      // pins in both, and exact `==` pins in .in files still get regular updates.
+      //
+      // Alerts on oldest pins inside a supported range are expected. Leave them open: don't
+      // dismiss them or edit oldest files by hand. To drop support for a vulnerable version,
+      // raise the floor in the package's pyproject.toml in a separate PR and regenerate its
+      // oldest file with the header command.
+      {
+        matchManagers: ["pip-compile"],
+        matchDepTypes: ["indirect"],
+        enabled: false,
+      },
+      {
+        matchManagers: ["pip-compile"],
+        matchCurrentValue: "!/^==/",
+        enabled: false,
+      },
+      {
+        // docs-requirements.txt is the source of truth for Sphinx tooling. Its other
+        // entries (local packages, protobuf, ranges) are maintained by hand.
+        matchFileNames: ["docs-requirements.txt"],
+        matchPackageNames: ["!/^sphinx/"],
+        enabled: false,
+      },
+      {
+        // Sphinx upgrades can add warnings that fail the docs build, so keep them out of the patch group.
+        groupName: "sphinx",
+        matchFileNames: ["docs-requirements.txt"],
+        matchPackageNames: ["/^sphinx/"],
+        semanticCommitScope: "docs",
+      },
+      {
+        // asgiref 3.13+ requires Python >= 3.11. Remove once Python 3.10 is dropped.
+        matchPackageNames: ["asgiref"],
+        allowedVersions: "<3.13",
+      },
+      {
+        // Keep type checker upgrades out of the patch group so typecheck changes are reviewed on their own.
+        groupName: "pyright",
+        matchPackageNames: ["pyright"],
+      },
       {
         groupName: "docs deps",
         matchFileNames: ["docs/**"],
@@ -68,6 +112,15 @@
           "docker-compose",
         ],
         semanticCommitScope: "ci",
+      },
+      {
+        // Keep action pins in Jinja templates and generated workflows in one weekly PR.
+        matchManagers: ["github-actions"],
+        matchDepTypes: ["action", "workflow"],
+        groupName: "GitHub Actions",
+        separateMajorMinor: false,
+        minimumReleaseAge: "7 days",
+        schedule: ["before 8am on Monday"],
       },
       {
         matchDepTypes: ["uses-with"],
