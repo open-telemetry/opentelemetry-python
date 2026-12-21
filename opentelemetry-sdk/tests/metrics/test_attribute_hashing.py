@@ -10,6 +10,7 @@ together merges unrelated time series and mislabels the survivor.
 """
 
 import unittest
+from enum import Enum
 
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics._internal._view_instrument_match import (
@@ -56,6 +57,18 @@ class TestHashAttributesDistinguishesTypes(unittest.TestCase):
     def test_result_is_hashable(self):
         key = _hash_attributes({"a": 1, "b": (1, 2), "c": {"d": None}})
         self.assertIsInstance(hash(key), int)
+
+    def test_str_and_int_enums_hash_as_scalars_not_sequences(self):
+        class _StrEnum(str, Enum):
+            GET = "GET"
+
+        class _IntEnum(int, Enum):
+            OK = 200
+
+        self.assertEqual(
+            _hash_attributes({"method": _StrEnum.GET, "status": _IntEnum.OK}),
+            _hash_attributes({"method": "GET", "status": 200}),
+        )
 
 
 class TestDistinctAttributeTypesProduceDistinctStreams(unittest.TestCase):

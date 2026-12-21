@@ -5,7 +5,6 @@ from collections.abc import Mapping, Sequence
 from logging import getLogger
 from threading import Lock
 from time import time_ns
-from types import NoneType
 from typing import TYPE_CHECKING, cast
 
 from typing_extensions import assert_never
@@ -45,14 +44,26 @@ _HashedAttributes = tuple[
 ]
 
 
-# pylint: disable=inconsistent-return-statements
+# pylint: disable=inconsistent-return-statements,too-many-return-statements
 def _hash_attributes(value: Attributes | AnyValue) -> _HashedAttributes:
     # Attributes have been cleaned and validated when Measurement was instantiated,
     # so value is guaranteed to match one of the branches below at runtime.
-    if isinstance(value, (NoneType, str, int, float, bool, bytes)):
-        # bool is a subclass of int and 1 == 1.0, so the value alone is not
-        # enough to tell these apart.
-        return (type(value).__name__, value)
+    # Tag scalars by their canonical OTel primitive type rather than
+    # type(value).__name__ so subclasses (e.g. IntEnum, (str, Enum)) share a
+    # stream with their plain value, matching OTLP encoding, while bool/int/float
+    # remain distinct.
+    if value is None:
+        return ("NoneType", None)
+    if isinstance(value, bool):
+        return ("bool", value)
+    if isinstance(value, str):
+        return ("str", value)
+    if isinstance(value, int):
+        return ("int", value)
+    if isinstance(value, float):
+        return ("float", value)
+    if isinstance(value, bytes):
+        return ("bytes", value)
     if isinstance(value, Sequence):
         return ("sequence", tuple(_hash_attributes(v) for v in value))
     if isinstance(value, Mapping):
