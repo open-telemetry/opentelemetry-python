@@ -457,6 +457,24 @@ class ReadableSpan:
 
     """
 
+    __slots__ = (
+        "_name",
+        "_context",
+        "_kind",
+        "_type_value",
+        "_instrumentation_info",
+        "_instrumentation_scope",
+        "_parent",
+        "_start_time",
+        "_end_time",
+        "_attributes",
+        "_events",
+        "_links",
+        "_resource",
+        "_status",
+        "__weakref__",
+    )
+
     def __init__(
         self,
         name: str,
@@ -821,6 +839,18 @@ class Span(trace_api.Span, ReadableSpan):
         limits: `SpanLimits` instance that was passed to the `TracerProvider`
     """
 
+    __slots__ = (
+        "_sampler",
+        "_trace_config",
+        "_record_exception",
+        "_set_status_on_exception",
+        "_span_processor",
+        "_limits",
+        "_lock",
+        "_ending_thread",
+        "_record_end_metrics",
+    )
+
     def __new__(cls, *args, **kwargs):
         if cls is Span:
             raise TypeError("Span must be instantiated via a tracer.")
@@ -1157,6 +1187,8 @@ class _Span(Span):
     This constructor exists to prevent the instantiation of the `Span` class
     by other mechanisms than through the `Tracer`.
     """
+
+    __slots__ = ()
 
 
 @dataclass

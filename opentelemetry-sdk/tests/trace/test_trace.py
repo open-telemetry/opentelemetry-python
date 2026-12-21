@@ -1018,6 +1018,12 @@ class TestSpan(unittest.TestCase):
         span = trace._Span("name", mock.Mock(spec=trace_api.SpanContext))
         self.assertEqual(span.name, "name")
 
+    def test_spans_have_no_instance_dict(self):
+        with self.tracer.start_span("name") as span:
+            for obj in (span, span.get_span_context(), span._readable_span()):  # pylint: disable=protected-access
+                with self.subTest(type=type(obj).__name__):
+                    self.assertFalse(hasattr(obj, "__dict__"))
+
     def test_attributes(self):
         with self.tracer.start_as_current_span("root") as root:
             root.set_attributes(
