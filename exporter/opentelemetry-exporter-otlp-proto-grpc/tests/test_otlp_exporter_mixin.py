@@ -796,6 +796,61 @@ class TestOTLPExporterMixin(TestCase):
             (),
         )
 
+    def test_otlp_headers_keys_lowercased(self):
+        # pylint: disable=protected-access
+        cases = [
+            (
+                {"X-Api-Key": "SecretVal", "Authorization": "Bearer Tok"},
+                (("x-api-key", "SecretVal"), ("authorization", "Bearer Tok")),
+            ),
+            (
+                (("X-Api-Key", "FirstVal"), ("x-api-key", "SecondVal")),
+                (("x-api-key", "FirstVal"), ("x-api-key", "SecondVal")),
+            ),
+            (
+                [("X-Custom-Header", "MixedCase")],
+                (("x-custom-header", "MixedCase"),),
+            ),
+        ]
+        for headers, expected in cases:
+            with self.subTest(headers=headers):
+                exporter = OTLPSpanExporterForTesting(
+                    endpoint=self.endpoint,
+                    insecure=True,
+                    headers=headers,
+                    meter_provider=self.meter_provider,
+                )
+                self.assertEqual(exporter._headers, expected)
+
+    def test_otlp_headers_uppercase_export_succeeds(self):
+        received_metadata: list[dict[str, str | bytes]] = []
+
+        class MetadataRecordingServicer(TraceServiceServicer):
+            # pylint: disable=invalid-name,unused-argument
+            def Export(self, request, context):
+                received_metadata.append(dict(context.invocation_metadata()))
+                return ExportTraceServiceResponse()
+
+        add_TraceServiceServicer_to_server(MetadataRecordingServicer(), self.server)
+
+        for headers in (
+            {"X-Api-Key": "SecretVal"},
+            (("X-Api-Key", "TupleVal"),),
+        ):
+            with self.subTest(headers=headers):
+                exporter = OTLPSpanExporterForTesting(
+                    endpoint=self.endpoint,
+                    insecure=True,
+                    headers=headers,
+                    meter_provider=self.meter_provider,
+                )
+                self.assertEqual(exporter.export([self.span]), SpanExportResult.SUCCESS)
+
+        self.assertEqual(
+            [meta.get("x-api-key") for meta in received_metadata],
+            ["SecretVal", "TupleVal"],
+        )
+
     @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
     def test_permanent_failure(self):
         exporter = OTLPSpanExporterForTesting(

@@ -1,0 +1,1 @@
+`opentelemetry-exporter-otlp-proto-grpc`: lowercase header names passed as dict or sequence to match gRPC metadata requirements
