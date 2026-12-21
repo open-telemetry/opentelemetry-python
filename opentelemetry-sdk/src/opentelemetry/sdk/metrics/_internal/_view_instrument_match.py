@@ -112,7 +112,7 @@ class _ViewInstrumentMatch:
         # view configures this aspect of the stream
         self._attribute_keys = self._view._attribute_keys
         self._exclude_attribute_keys = self._view._exclude_attribute_keys
-        if self._attribute_keys is None and isinstance(advisory, _InstrumentAdvisory):
+        if self._attribute_keys is None and self._exclude_attribute_keys is None and isinstance(advisory, _InstrumentAdvisory):
             self._attribute_keys = advisory.attributes
         self._aggregation_factory: Aggregation
         if _is_view_stream_disabled(self._view, self._instrument):

@@ -136,8 +136,8 @@ class View:
         aggregation: Aggregation | None = None,
         exemplar_reservoir_factory: Callable[[type[_Aggregation]], ExemplarReservoirBuilder] | None = None,
         instrument_unit: str | None = None,
-        exclude_attribute_keys: Iterable[str] | None = None,
         aggregation_cardinality_limit: int | None = None,
+        exclude_attribute_keys: Iterable[str] | None = None,
         *,
         _enabled: bool | None = None,
     ):
