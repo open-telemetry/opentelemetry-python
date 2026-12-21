@@ -1702,6 +1702,7 @@ build = [
     { name = "hatchling" },
 ]
 dev = [
+    { name = "pre-commit" },
     { name = "tox" },
     { name = "tox-uv" },
 ]
@@ -1747,6 +1748,10 @@ toml = [
 ]
 towncrier = [
     { name = "towncrier" },
+]
+tox = [
+    { name = "tox" },
+    { name = "tox-uv" },
 ]
 twine = [
     { name = "twine" },
@@ -1803,6 +1808,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 build = [{ name = "hatchling" }]
 dev = [
+    { name = "pre-commit" },
     { name = "tox" },
     { name = "tox-uv", specifier = ">=1.30.0" },
 ]
@@ -1838,6 +1844,10 @@ public-symbols-check = [
 spellcheck = [{ name = "codespell" }]
 toml = [{ name = "toml" }]
 towncrier = [{ name = "towncrier" }]
+tox = [
+    { name = "tox" },
+    { name = "tox-uv", specifier = ">=1.30.0" },
+]
 twine = [{ name = "twine" }]
 typecheck = [
     { name = "opentelemetry-api", editable = "opentelemetry-api" },

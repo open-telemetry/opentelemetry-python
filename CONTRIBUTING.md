@@ -141,8 +141,8 @@ After installing `uv`, you can run the following command:
 uv sync
 ```
 
-This creates `.venv` with the workspace dependencies and the default `dev` group, which contains only `tox` and `tox-uv`.
-Use `uv sync --only-group dev` for a tox-only environment or `uv sync --group precommit` to keep pre-commit installed alongside the workspace dependencies.
+This creates `.venv` with the workspace dependencies and the default `dev` group, which includes `tox`, `tox-uv` and `pre-commit`.
+To skip the workspace dependencies, use `uv sync --only-group dev` for all three tools or `uv sync --only-group tox` for `tox` and `tox-uv` alone.
 
 ### Public Symbols
 

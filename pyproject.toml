@@ -244,8 +244,8 @@ format-command="ruff format --stdin-filename {filename}"
 
 [dependency-groups]
 dev = [
-    "tox",
-    "tox-uv>=1.30.0",
+    { include-group = "tox" },
+    { include-group = "precommit" },
 ]
 build = [
     "hatchling",
@@ -291,6 +291,10 @@ toml = [
 ]
 towncrier = [
     "towncrier",
+]
+tox = [
+    "tox",
+    "tox-uv>=1.30.0",
 ]
 twine = [
     "twine",
