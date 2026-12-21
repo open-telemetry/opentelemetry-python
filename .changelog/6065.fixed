@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: treat `OTEL_METRIC_EXPORT_TIMEOUT=0` as no time limit
