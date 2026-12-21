@@ -1,0 +1,1 @@
+`opentelemetry-api`, `opentelemetry-sdk`: add `__slots__` to span classes to reduce memory; spans no longer accept arbitrary instance attributes
