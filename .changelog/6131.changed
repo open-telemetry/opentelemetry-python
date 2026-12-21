@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: speed up span creation by passing arguments positionally
