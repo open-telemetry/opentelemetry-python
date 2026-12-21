@@ -82,7 +82,7 @@ pytest==9.0.3
     #   -r exporter/opentelemetry-exporter-otlp-proto-grpc/test-requirements.in
 requests==2.33.0
     # via
-    #   -c dev-requirements.txt
+    #   -r exporter/opentelemetry-exporter-otlp-proto-grpc/test-requirements.in
     #   opentelemetry-test-utils
 tomli==2.4.1 ; python_full_version < '3.11'
     # via pytest
