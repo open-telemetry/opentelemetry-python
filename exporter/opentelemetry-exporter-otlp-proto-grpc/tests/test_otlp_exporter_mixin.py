@@ -1,6 +1,8 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+# pylint: disable=too-many-lines
+
 import math
 import os
 import threading
@@ -12,6 +14,7 @@ from concurrent.futures import (  # pylint: disable=no-name-in-module
 )
 from logging import WARNING, getLogger
 from platform import system
+from types import MappingProxyType
 from typing import Any
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -135,10 +138,12 @@ class TraceServiceServicerWithExportParams(TraceServiceServicer):
         self.num_requests = 0
         self.optional_error_details = optional_error_details
         self.optional_status_details_retry_nanos = optional_status_details_retry_nanos
+        self.received_metadata: list[tuple[str, str | bytes]] = []
 
     # pylint: disable=invalid-name,unused-argument
     def Export(self, request, context):
         self.num_requests += 1
+        self.received_metadata = list(context.invocation_metadata())
         if self.optional_export_sleep:
             time.sleep(self.optional_export_sleep)
         if self.export_result != StatusCode.OK:
@@ -795,6 +800,62 @@ class TestOTLPExporterMixin(TestCase):
             self.exporter._headers,
             (),
         )
+
+    def test_otlp_headers_normalized_to_lowercase(self):
+        # pylint: disable=protected-access
+        dict_headers = {"Authorization": "Bearer Token", "X-Api-Key": "OldValue", "x-api-key": "NewValue"}
+        mapping_headers = MappingProxyType({"Authorization": "Bearer Token", "X-Api-Key": "ProxyValue"})
+        seq_headers = (("Authorization", "Bearer Token"), ("X-Api-Key", "First"), ("x-api-key", "Second"))
+
+        exporter_from_dict = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint,
+            insecure=True,
+            headers=dict_headers,
+        )
+        self.addCleanup(exporter_from_dict.shutdown)
+        self.assertEqual(
+            exporter_from_dict._headers,
+            (("authorization", "Bearer Token"), ("x-api-key", "NewValue")),
+        )
+
+        exporter_from_mapping = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint,
+            insecure=True,
+            headers=mapping_headers,
+        )
+        self.addCleanup(exporter_from_mapping.shutdown)
+        self.assertEqual(
+            exporter_from_mapping._headers,
+            (("authorization", "Bearer Token"), ("x-api-key", "ProxyValue")),
+        )
+
+        exporter_from_seq = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint,
+            insecure=True,
+            headers=seq_headers,
+        )
+        self.addCleanup(exporter_from_seq.shutdown)
+        self.assertEqual(
+            exporter_from_seq._headers,
+            (("authorization", "Bearer Token"), ("x-api-key", "First"), ("x-api-key", "Second")),
+        )
+
+        service = TraceServiceServicerWithExportParams(StatusCode.OK)
+        add_TraceServiceServicer_to_server(service, self.server)
+
+        self.assertEqual(exporter_from_dict.export([self.span]), SpanExportResult.SUCCESS)
+        self.assertIn(("authorization", "Bearer Token"), service.received_metadata)
+        self.assertIn(("x-api-key", "NewValue"), service.received_metadata)
+        self.assertNotIn(("x-api-key", "OldValue"), service.received_metadata)
+
+        self.assertEqual(exporter_from_mapping.export([self.span]), SpanExportResult.SUCCESS)
+        self.assertIn(("authorization", "Bearer Token"), service.received_metadata)
+        self.assertIn(("x-api-key", "ProxyValue"), service.received_metadata)
+
+        self.assertEqual(exporter_from_seq.export([self.span]), SpanExportResult.SUCCESS)
+        self.assertIn(("authorization", "Bearer Token"), service.received_metadata)
+        self.assertIn(("x-api-key", "First"), service.received_metadata)
+        self.assertIn(("x-api-key", "Second"), service.received_metadata)
 
     @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
     def test_permanent_failure(self):
