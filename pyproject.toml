@@ -246,10 +246,6 @@ format-command="ruff format --stdin-filename {filename}"
 dev = [
     "tox",
     "tox-uv>=1.30.0",
-    "datamodel-code-generator[http]",
-    "datamodel-code-generator[ruff]",
-    { include-group = "precommit" },
-    { include-group = "towncrier" },
 ]
 build = [
     "hatchling",
@@ -271,6 +267,13 @@ docs = [
     "opentelemetry-exporter-otlp-proto-common",
     "opentelemetry-exporter-otlp-proto-http[requests]",
     "opentelemetry-exporter-otlp-proto-grpc",
+]
+generate-config-from-jsonschema = [
+    "datamodel-code-generator[ruff]",
+]
+generate-workflows = [
+    "tox",
+    "Jinja2",
 ]
 precommit = [
     "pre-commit",

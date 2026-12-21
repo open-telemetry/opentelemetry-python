@@ -61,7 +61,7 @@ To run an individual check without syncing the full workspace into `.venv`, use 
 uvx --with tox-uv tox -e spellcheck
 ```
 
-The `spellcheck`, `public-symbols-check`, `typecheck`, `docs`, `precommit` and `ruff` environments each sync only their dependency group from `uv.lock`.
+The checks and generators that use the `uv-venv-lock-runner` in [tox.ini](./tox.ini) each sync only their dependency group from `uv.lock`.
 Both `precommit` and `ruff` run all hooks using the `precommit` group.
 
 You can run `tox` with the following arguments:
@@ -75,6 +75,7 @@ You can run `tox` with the following arguments:
 - `tox -e spellcheck` to run a spellcheck on all the code
 - `tox -e lint-some-package` to run lint checks on `some-package`
 - `tox -e generate-workflows` to run creation of new CI workflows if tox environments have been updated
+- `tox -e generate-config-from-jsonschema` to regenerate configuration models from the local JSON schema
 - `tox -e ruff` to run ruff linter and formatter checks against the entire codebase
 - `tox -e typecheck` to run pyright against entire code base.
 - `tox -e public-symbols-check` to run public_symbols_checker.py.
@@ -114,7 +115,7 @@ The file should contain a one-line description of the change. For example, `.cha
 **Preview the changelog:**
 
 ```console
-towncrier build --draft --version Unreleased
+uv run --locked --only-group towncrier towncrier build --draft --version Unreleased
 ```
 
 The CI will verify that a changelog fragment exists and that `CHANGELOG.md` is not directly modified.
@@ -140,7 +141,8 @@ After installing `uv`, you can run the following command:
 uv sync
 ```
 
-This will create a virtual environment in the `.venv` directory and install all the necessary dependencies.
+This creates `.venv` with the workspace dependencies and the default `dev` group, which contains only `tox` and `tox-uv`.
+Use `uv sync --only-group dev` for a tox-only environment or `uv sync --group precommit` to keep pre-commit installed alongside the workspace dependencies.
 
 ### Public Symbols
 
