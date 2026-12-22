@@ -284,6 +284,14 @@ def test_documented_base_classes_cover_subclasses(tmp_path):
                 """
                 return value
 
+            def shutdown(self) -> None:
+                """Shut down."""
+
+            @property
+            def kind(self) -> str:
+                """The kind."""
+                return "base"
+
 
         @dataclass
         class Child(Base):
@@ -293,9 +301,20 @@ def test_documented_base_classes_cover_subclasses(tmp_path):
 
             def export(self, value: int) -> int:
                 return value
+
+            def shutdown(self, timeout: float = 0) -> bool:
+                return True
+
+            @property
+            def kind(self) -> str:
+                return "child"
         ''',
     )
-    assert gaps == {("sample_pkg.mod.Child.__init__", "undocumented-parameter", "size")}
+    assert gaps == {
+        ("sample_pkg.mod.Child.__init__", "undocumented-parameter", "size"),
+        ("sample_pkg.mod.Child.shutdown", "undocumented-parameter", "timeout"),
+        ("sample_pkg.mod.Child.shutdown", "missing-returns", ""),
+    }
 
 
 def test_constructor_parameter_documented_nowhere_is_reported(tmp_path):

@@ -172,7 +172,7 @@ def gaps_of_object(obj: Object) -> list[Gap]:
         gaps.append(Gap(obj.path, "missing-docstring"))
 
     constructor_parameters: set[str] = set()
-    documented_in_bases: set[str] = set()
+    documented_in_bases: dict[str, list[Object]] = {}
     if isinstance(obj, Class):
         bases: list[Class] = obj.mro()
         for cls in (obj, *bases):
@@ -181,9 +181,10 @@ def gaps_of_object(obj: Object) -> list[Gap]:
                 for member in cls.members.values()
                 if member.kind is Kind.ATTRIBUTE and member.docstring is not None
             }
-        documented_in_bases = {
-            name for base in bases for name, member in base.members.items() if member.docstring is not None
-        }
+        for base in bases:
+            for name, member in base.members.items():
+                if not isinstance(member, Alias) and member.docstring is not None:
+                    documented_in_bases.setdefault(name, []).append(member)
 
     for member in obj.members.values():
         if isinstance(member, Alias):
@@ -191,16 +192,25 @@ def gaps_of_object(obj: Object) -> list[Gap]:
         if not member.is_public:
             continue
         if member.kind is Kind.ATTRIBUTE:
-            if "property" in member.labels and member.docstring is None:
+            if "property" in member.labels and member.docstring is None and member.name not in documented_in_bases:
                 gaps.append(Gap(member.path, "missing-docstring"))
             continue
         if isinstance(member, Function):
             if member.name.startswith("__") and member.name != "__init__":
                 continue
-            if member.name != "__init__" and member.name in documented_in_bases:
+            if member.name == "__init__":
+                gaps.extend(gaps_of_function(member, constructor_parameters))
                 continue
-            documented_elsewhere = constructor_parameters if member.name == "__init__" else set()
-            gaps.extend(gaps_of_function(member, documented_elsewhere))
+            overridden: list[Object] = documented_in_bases.get(member.name, [])
+            covered: set[str] = set()
+            if overridden:
+                covered.add("missing-docstring")
+                if any(has_returns_section(base_member) for base_member in overridden):
+                    covered.add("missing-returns")
+            inherited_parameters: set[str] = set()
+            for base_member in overridden:
+                inherited_parameters |= documented_parameter_names(base_member)
+            gaps.extend(gap for gap in gaps_of_function(member, inherited_parameters) if gap.rule not in covered)
         elif isinstance(member, Class):
             gaps.extend(gaps_of_object(member))
     return gaps
