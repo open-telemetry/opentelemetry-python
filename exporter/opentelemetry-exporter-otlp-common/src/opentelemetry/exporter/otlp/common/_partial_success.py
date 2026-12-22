@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
+from urllib.parse import urlsplit, urlunsplit
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -22,7 +23,8 @@ def _report_partial_success(
 
     :param logger: The logger the warning is sent to.
     :param signal: The signal being exported, as the caller names it.
-    :param endpoint: The endpoint the export was sent to.
+    :param endpoint: The endpoint the export was sent to. The warning leaves
+        out its user info, query and fragment.
     :param rejected: The rejected count the server reported.
     :param error_message: The error message the server reported, empty when it
         reported none.
@@ -34,6 +36,9 @@ def _report_partial_success(
         if not rejected and not error_message:
             return 0
 
+        if "://" in endpoint:
+            parts = urlsplit(endpoint)
+            endpoint = urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
         logger.warning(_WARNING_FORMAT, signal, endpoint, rejected, error_message)
         return rejected
     # pylint: disable-next=broad-exception-caught

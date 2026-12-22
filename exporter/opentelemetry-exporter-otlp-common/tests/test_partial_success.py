@@ -65,6 +65,17 @@ class TestReportPartialSuccess(unittest.TestCase):
             "OTLP partial success exporting spans to http://collector.test/v1/traces (rejected=0): quota exceeded",
         )
 
+    def test_credentials_in_the_endpoint_are_not_logged(self):
+        endpoint = "https://user:password@collector.test:4318/v1/traces?api_key=secret#fragment"
+
+        with self.assertLogs(_logger, WARNING) as logs:
+            _report_partial_success(_logger, "spans", endpoint, 2, "quota exceeded")
+
+        self.assertEqual(
+            logs.records[0].getMessage(),
+            "OTLP partial success exporting spans to https://collector.test:4318/v1/traces (rejected=2): quota exceeded",
+        )
+
     def test_the_signal_is_an_argument_so_one_signal_does_not_mask_another(self):
         messages = set()
         for signal in ("spans", "metrics", "logs"):
