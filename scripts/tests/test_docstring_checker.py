@@ -228,6 +228,30 @@ def test_constructor_parameters_may_be_documented_on_the_class(tmp_path):
     assert gaps == set()
 
 
+def test_dataclass_fields_may_be_documented_as_attributes(tmp_path):
+    gaps = gaps_for(
+        tmp_path,
+        '''
+        """Module docstring."""
+
+        from dataclasses import dataclass
+
+
+        @dataclass
+        class Thing:
+            """Hold values.
+
+            Attributes:
+                name: The name.
+            """
+
+            name: str
+            size: int = 0
+        ''',
+    )
+    assert gaps == {("sample_pkg.mod.Thing.__init__", "undocumented-parameter", "size")}
+
+
 def test_constructor_parameter_documented_nowhere_is_reported(tmp_path):
     gaps = gaps_for(
         tmp_path,

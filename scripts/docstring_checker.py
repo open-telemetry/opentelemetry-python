@@ -81,13 +81,13 @@ def documented_parameter_names(obj: Object) -> set[str]:
         obj: Any griffe object.
 
     Returns:
-        The names in the ``Args:`` sections of the docstring.
+        The names in the ``Args:`` and ``Attributes:`` sections of the docstring.
     """
     if obj.docstring is None:
         return set()
     names: set[str] = set()
     for section in obj.docstring.parsed:
-        if section.kind is DocstringSectionKind.parameters:
+        if section.kind in (DocstringSectionKind.parameters, DocstringSectionKind.attributes):
             names.update(parameter.name.lstrip("*") for parameter in section.value)
     return names
 
