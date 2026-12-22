@@ -1,0 +1,1 @@
+[BREAKING] `opentelemetry-sdk`: Preserve the original casing of exported metric names. Update dashboards and queries that expect lowercase names.
