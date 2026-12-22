@@ -34,7 +34,7 @@
     #   opentelemetry-sdk
 -e tests/opentelemetry-test-utils
     # via -r exporter/opentelemetry-exporter-otlp-proto-grpc/test-requirements.in
-asgiref==3.7.2
+asgiref==3.12.1
     # via
     #   -r exporter/opentelemetry-exporter-otlp-proto-grpc/test-requirements.in
     #   opentelemetry-test-utils
