@@ -167,12 +167,13 @@ in an `Args:` section, and every function annotated as returning a value needs a
 `Yields:` section. Document constructor parameters in the class docstring. `__init__` docstrings
 are not rendered.
 
-`tox -e docstring-check -- --against upstream/main` lists the gaps your changes add compared with
-`upstream/main`. CI runs the same check against the base of the PR. `tox -e docstring-check` lists
+`tox -e docstring-check -- --against $(git merge-base HEAD origin/main)` lists the gaps your
+changes add. CI runs the same check against the base of the PR. `tox -e docstring-check` lists
 every gap in the repository.
 
 If a gap is intended, the PR will be labeled with `Approve Docstring check` so that this check is
-not run.
+not run. Moving or renaming undocumented code reports its gaps again, a PR that does this gets the
+same label.
 
 Also, we try to keep our console output as clean as possible. Most of the time this means catching expected log messages in the test cases:
 
