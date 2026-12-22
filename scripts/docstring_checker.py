@@ -171,7 +171,11 @@ def gaps_of_object(obj: Object) -> list[Gap]:
 
     constructor_parameters: set[str] = set()
     if isinstance(obj, Class):
-        constructor_parameters = documented_parameter_names(obj)
+        constructor_parameters = documented_parameter_names(obj) | {
+            member.name
+            for member in obj.members.values()
+            if member.kind is Kind.ATTRIBUTE and member.docstring is not None
+        }
 
     for member in obj.members.values():
         if isinstance(member, Alias):

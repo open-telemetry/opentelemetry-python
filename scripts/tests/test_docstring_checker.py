@@ -228,7 +228,7 @@ def test_constructor_parameters_may_be_documented_on_the_class(tmp_path):
     assert gaps == set()
 
 
-def test_dataclass_fields_may_be_documented_as_attributes(tmp_path):
+def test_dataclass_fields_may_be_documented_as_attributes_or_attribute_docstrings(tmp_path):
     gaps = gaps_for(
         tmp_path,
         '''
@@ -247,6 +247,8 @@ def test_dataclass_fields_may_be_documented_as_attributes(tmp_path):
 
             name: str
             size: int = 0
+            shape: str = ""
+            """The shape."""
         ''',
     )
     assert gaps == {("sample_pkg.mod.Thing.__init__", "undocumented-parameter", "size")}
