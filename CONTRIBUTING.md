@@ -165,7 +165,7 @@ run.
 Every public module, class, function and method needs a docstring. Every parameter needs an entry
 in an `Args:` section, and every function annotated as returning a value needs a `Returns:` or
 `Yields:` section. Document constructor parameters in the class docstring. `__init__` docstrings
-are not rendered.
+are not rendered. A method that overrides a documented base class method uses its docstring.
 
 `tox -e docstring-check -- --against $(git merge-base HEAD origin/main)` lists the gaps your
 changes add. CI runs the same check against the base of the PR. `tox -e docstring-check` lists
