@@ -348,14 +348,15 @@ def test_nested_classes_are_checked(tmp_path):
     assert ("sample_pkg.mod.Outer.Inner", "missing-docstring", "") in gaps
 
 
-def test_generated_trees_are_not_walked(tmp_path, monkeypatch):
+def test_generated_trees_are_not_walked_and_private_modules_need_no_docstring(tmp_path, monkeypatch):
     package = tmp_path / "sample_pkg"
     package.mkdir()
     (package / "__init__.py").write_text('"""Package docstring."""\n')
-    for name in ("kept", "generated"):
+    for name in ("kept", "generated", "_private"):
         subpackage = package / name
         subpackage.mkdir()
         (subpackage / "__init__.py").write_text("")
+    (package / "_private" / "__init__.py").write_text("def public(): pass\n")
 
     root = load(
         "sample_pkg",
@@ -366,7 +367,7 @@ def test_generated_trees_are_not_walked(tmp_path, monkeypatch):
     walked = {module.path for module in checker.walk_modules(root)}
     assert "sample_pkg.kept" in walked
     assert "sample_pkg.generated" not in walked
-    assert {gap.path for gap in checker.collect_gaps(root)} == {"sample_pkg.kept"}
+    assert {gap.path for gap in checker.collect_gaps(root)} == {"sample_pkg.kept", "sample_pkg._private.public"}
 
 
 def test_gap_renders_with_and_without_detail():
