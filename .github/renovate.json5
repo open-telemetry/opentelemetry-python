@@ -75,16 +75,9 @@
         enabled: false,
       },
       {
-        // docs-requirements.txt is the source of truth for Sphinx tooling. Its other
-        // entries (local packages, protobuf, ranges) are maintained by hand.
-        matchFileNames: ["docs-requirements.txt"],
-        matchPackageNames: ["!/^sphinx/"],
-        enabled: false,
-      },
-      {
         // Sphinx upgrades can add warnings that fail the docs build, so keep them out of the patch group.
         groupName: "sphinx",
-        matchFileNames: ["docs-requirements.txt"],
+        matchFileNames: ["pyproject.toml"],
         matchPackageNames: ["/^sphinx/"],
         semanticCommitScope: "docs",
       },
