@@ -462,7 +462,7 @@ def test_against_reports_only_the_gaps_added_since_the_ref(tmp_path, monkeypatch
 
 
 def test_namespace_packages_need_no_docstring(tmp_path):
-    inner = tmp_path / "namespace_pkg" / "inner"
+    inner = tmp_path / "namespace_pkg" / "middle" / "inner"
     inner.mkdir(parents=True)
     (inner / "__init__.py").write_text("def public(): pass\n")
     root = load(
@@ -471,8 +471,8 @@ def test_namespace_packages_need_no_docstring(tmp_path):
         docstring_parser=Parser.google,
     )
     assert {gap.path for gap in checker.collect_gaps(root)} == {
-        "namespace_pkg.inner",
-        "namespace_pkg.inner.public",
+        "namespace_pkg.middle.inner",
+        "namespace_pkg.middle.inner.public",
     }
 
 
