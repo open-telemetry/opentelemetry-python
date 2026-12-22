@@ -1297,14 +1297,12 @@ source = { editable = "codegen/opentelemetry-codegen-json" }
 dependencies = [
     { name = "protobuf" },
     { name = "types-protobuf" },
-    { name = "typing-extensions" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "protobuf", specifier = ">=4.25.3" },
     { name = "types-protobuf", specifier = ">=4.24" },
-    { name = "typing-extensions", specifier = ">=4.5.0" },
 ]
 
 [[package]]
@@ -1673,12 +1671,6 @@ requires-dist = [{ name = "protobuf", specifier = ">=5.0,<8.0" }]
 [[package]]
 name = "opentelemetry-proto-json"
 source = { editable = "opentelemetry-proto-json" }
-dependencies = [
-    { name = "typing-extensions" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "typing-extensions", specifier = ">=4.5.0" }]
 
 [[package]]
 name = "opentelemetry-python"

@@ -30,8 +30,5 @@ pytest==9.0.3
     #   -r opentelemetry-proto-json/test-requirements.in
 tomli==2.4.1 ; python_full_version < '3.11'
     # via pytest
-typing-extensions==4.15.0
-    # via
-    #   -r opentelemetry-proto-json/test-requirements.in
-    #   exceptiongroup
-    #   opentelemetry-proto-json
+typing-extensions==4.15.0 ; python_full_version < '3.11'
+    # via exceptiongroup

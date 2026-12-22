@@ -29,7 +29,6 @@ classifiers = [
 dependencies = [
     "protobuf>=4.25.3",
     "types-protobuf>=4.24",
-    "typing-extensions>=4.5.0",
 ]
 
 [project.scripts]
