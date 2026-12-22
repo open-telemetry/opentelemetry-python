@@ -1664,8 +1664,8 @@ class Tracer(trace_api.Tracer):
                 current context.
             kind: Relationship between this span and its parent.
             attributes: Attributes to record on the span at creation. They are
-                handed to the sampler, and what reaches the span is what the
-                sampler returned, which may differ.
+                handed to the sampler, and the attributes the sampler returns are
+                added to them.
             links: Links to record on the span. ``None`` is treated as empty.
             start_time: Start of the span in nanoseconds since the Unix epoch.
                 ``None`` reads the clock now.
