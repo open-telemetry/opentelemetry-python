@@ -15,7 +15,7 @@ API change breaks existing implementations.
 
 import contextlib
 import unittest
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from typing import Any
 
 from opentelemetry import logs, metrics, trace
@@ -75,7 +75,7 @@ class FrozenTracer(trace.NoOpTracer):
         record_exception: bool = True,
         set_status_on_exception: bool = True,
         end_on_exit: bool = True,
-    ) -> Iterator[trace.Span]:
+    ) -> Generator[trace.Span, None, None]:
         self.spans.append((name, kind, attributes))
         yield trace.INVALID_SPAN
 
