@@ -79,7 +79,7 @@ class B3MultiFormat(TextMapPropagator):
             flags = _extract_first_element(getter.get(carrier, self.FLAGS_KEY))
 
             debug = flags == self._DEBUG_FLAGS_VALUE
-            sampling_state_alone = trace_id is None and span_id is None and bool(sampled or flags)
+            sampling_state_alone = trace_id is None and span_id is None and (debug or sampled in self._SAMPLED_VALUES)
 
             trace_id = trace.INVALID_TRACE_ID if trace_id is None else trace_id
             span_id = trace.INVALID_SPAN_ID if span_id is None else span_id
