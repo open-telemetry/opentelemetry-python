@@ -55,6 +55,18 @@ You can also run tox with `uv` support. By default [tox.ini](./tox.ini) will aut
 pip install tox-uv
 ```
 
+To run an individual check without syncing the full workspace into `.venv`, use `uvx` as CI does.
+
+```console
+uvx --with tox-uv tox -e spellcheck
+```
+
+The environments that use the `uv-venv-lock-runner` in [tox.ini](./tox.ini) each sync only their dependency groups from `uv.lock`.
+Each package defines a `lint` group, and a `benchmark` group if it has benchmarks, in its own `pyproject.toml`. List only what they need beyond the package's runtime dependencies, and run `uv lock` after changing a group. The root [pyproject.toml](./pyproject.toml) pins the shared tool versions.
+When adding a package, also map its `lint` and `benchmark` environments to the package directory under `package_root` in `tox.ini`. Otherwise they install the root project.
+The `test-some-package` environments install the package's `test-requirements` files instead, as do the `lint` and `docker-tests` environments for `opentelemetry-exporter-opencensus`, which requires an older protobuf version than `uv.lock`.
+Both `precommit` and `ruff` run all hooks using the `precommit` group.
+
 You can run `tox` with the following arguments:
 
 - `tox` to run all existing tox commands, including unit tests for all packages
@@ -66,6 +78,9 @@ You can run `tox` with the following arguments:
 - `tox -e spellcheck` to run a spellcheck on all the code
 - `tox -e lint-some-package` to run lint checks on `some-package`
 - `tox -e generate-workflows` to run creation of new CI workflows if tox environments have been updated
+- `tox -e generate-config-models` to regenerate configuration models from the local JSON schema
+- `tox -e generate-proto` and `tox -e generate-proto-json` to regenerate the OTLP protobuf and JSON code
+- `tox -e generate-zipkin-proto` to regenerate the Zipkin protobuf code
 - `tox -e ruff` to run ruff linter and formatter checks against the entire codebase
 - `tox -e typecheck` to run pyright against entire code base.
 - `tox -e public-symbols-check` to run public_symbols_checker.py.
@@ -105,23 +120,18 @@ The file should contain a one-line description of the change. For example, `.cha
 **Preview the changelog:**
 
 ```console
-towncrier build --draft --version Unreleased
+uv run --locked --only-group towncrier towncrier build --draft --version Unreleased
 ```
 
 The CI will verify that a changelog fragment exists and that `CHANGELOG.md` is not directly modified.
 
 If your change does not need a changelog entry, add the "Skip Changelog" label to the PR.
 
-`ruff check` and `ruff format` are executed when `tox -e ruff` is run. We strongly recommend you to configure [pre-commit](https://pre-commit.com/) locally to run `ruff` and `rstcheck` automatically before each commit by installing it as git hooks. You just need to [install pre-commit](https://pre-commit.com/#install) in your environment:
+We recommend installing [pre-commit](https://pre-commit.com/) hooks to run checks including `ruff` and `rstcheck` automatically before each commit.
+Run the following command from the repository root.
 
 ```console
-pip install pre-commit -c dev-requirements.txt
-```
-
-and run this command inside the git repository:
-
-```console
-pre-commit install
+uv run --locked --only-group precommit pre-commit install
 ```
 
 ### Virtual Environment
@@ -136,7 +146,8 @@ After installing `uv`, you can run the following command:
 uv sync
 ```
 
-This will create a virtual environment in the `.venv` directory and install all the necessary dependencies.
+This creates `.venv` with the workspace dependencies and the default `dev` group, which includes `tox`, `tox-uv` and `pre-commit`.
+To skip the workspace dependencies, use `uv sync --only-group dev` for all three tools or `uv sync --only-group tox` for `tox` and `tox-uv` alone.
 
 ### Public Symbols
 
