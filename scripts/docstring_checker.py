@@ -161,8 +161,12 @@ def gaps_of_object(obj: Object) -> list[Gap]:
         Every gap found.
     """
     gaps: list[Gap] = []
-    private_module: bool = isinstance(obj, Module) and any(part.startswith("_") for part in obj.path.split("."))
-    if obj.docstring is None and not private_module:
+    exempt_module: bool = isinstance(obj, Module) and (
+        any(part.startswith("_") for part in obj.path.split("."))
+        or obj.is_namespace_package
+        or obj.is_namespace_subpackage
+    )
+    if obj.docstring is None and not exempt_module:
         gaps.append(Gap(obj.path, "missing-docstring"))
 
     constructor_parameters: set[str] = set()

@@ -437,6 +437,21 @@ def test_against_reports_only_the_gaps_added_since_the_ref(tmp_path, monkeypatch
     assert "sample_pkg.old" not in report
 
 
+def test_namespace_packages_need_no_docstring(tmp_path):
+    inner = tmp_path / "namespace_pkg" / "inner"
+    inner.mkdir(parents=True)
+    (inner / "__init__.py").write_text("def public(): pass\n")
+    root = load(
+        "namespace_pkg",
+        search_paths=[str(tmp_path)],
+        docstring_parser=Parser.google,
+    )
+    assert {gap.path for gap in checker.collect_gaps(root)} == {
+        "namespace_pkg.inner",
+        "namespace_pkg.inner.public",
+    }
+
+
 def test_gap_renders_with_and_without_detail():
     assert str(checker.Gap("a.b", "missing-docstring")) == "a.b: missing-docstring"
     assert str(checker.Gap("a.b", "undocumented-parameter", "x")) == "a.b: undocumented-parameter (x)"
