@@ -1439,7 +1439,7 @@ def get_meter(
 
     Args:
         name: The name of the instrumenting module. See
-            `opentelemetry.metrics.MeterProvider.get_meter` for how to choose
+            :meth:`opentelemetry.metrics.MeterProvider.get_meter` for how to choose
             it.
         version: The version string of the instrumenting library.
         meter_provider: The meter provider to ask. If ``None``, the globally

@@ -35,7 +35,7 @@ Accepted values for ``OTEL_LOGS_EXPORTER`` are:
 
     Exporter packages may add entry points for group ``opentelemetry_logs_exporter`` which
     can then be used with this environment variable by name. The entry point should point to
-    a `opentelemetry.sdk.logs.export.LogRecordExporter` subclass; it must be constructable
+    a :class:`opentelemetry.sdk.logs.export.LogRecordExporter` subclass; it must be constructable
     without any required arguments. This mechanism is considered experimental and may change
     in the future.
 """

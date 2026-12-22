@@ -5,7 +5,9 @@
 An application usually needs more than one wire format at once, for example
 W3C trace context together with W3C baggage.
 :class:`CompositePropagator` presents several propagators as one. It is what
-:func:`opentelemetry.propagate.get_global_textmap` returns in every case, since
+:func:`opentelemetry.propagate.get_global_textmap` returns unless
+:func:`opentelemetry.propagate.set_global_textmap` has replaced it with another
+:class:`~opentelemetry.propagators.textmap.TextMapPropagator`.
 ``OTEL_PROPAGATORS`` naming a single propagator still produces a
 :class:`CompositePropagator` wrapping that one, and naming ``none`` produces
 one wrapping no propagator at all.
