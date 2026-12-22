@@ -29,6 +29,7 @@ Getting Started
 
     api/index
     sdk/index
+    configuration/index
 
 .. toctree::
     :maxdepth: 2
