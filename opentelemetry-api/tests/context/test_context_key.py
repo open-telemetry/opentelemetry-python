@@ -24,10 +24,10 @@ class TestContextKeyAndHelpers(unittest.TestCase):
         agent = ContextKey[str | None]("gen_ai.agent.name")
         nullable_with_default = ContextKey[str | None]("opt", default="fallback")
 
-        # Default values when absent (explicitly typed via overloads)
-        flag_val: bool = context.get_value(flag)
-        agent_val: str | None = context.get_value(agent)
-        opt_val: str | None = context.get_value(nullable_with_default)
+        # Default values when absent (typed via ContextKey[T])
+        flag_val: bool = flag.get()
+        agent_val: str | None = agent.get()
+        opt_val: str | None = nullable_with_default.get()
         self.assertIs(flag_val, False)
         self.assertIsNone(agent_val)
         self.assertEqual(opt_val, "fallback")
@@ -37,11 +37,10 @@ class TestContextKeyAndHelpers(unittest.TestCase):
         # Explicit set on snapshot without mutating ambient context
         ctx = flag.set(True)
         self.assertIs(flag.get(ctx), True)
-        self.assertIs(context.get_value(flag, ctx), True)
         self.assertIs(flag.get(), False)
 
         # Setting an explicit falsy / None value does not fall back to default
-        ctx_false = context.set_value(flag, False, ctx)
+        ctx_false = flag.set(False, ctx)
         self.assertIs(flag.get(ctx_false), False)
         ctx_none = nullable_with_default.set(None)
         self.assertIsNone(nullable_with_default.get(ctx_none))
@@ -55,47 +54,49 @@ class TestContextKeyAndHelpers(unittest.TestCase):
         self.assertEqual(hash(key_a), hash(key_a))
         self.assertIn("token", repr(key_a))
 
-        ctx = context.set_value(key_a, "secret")
-        self.assertEqual(context.get_value(key_a, ctx), "secret")
-        self.assertIsNone(context.get_value(key_b, ctx))
+        ctx = key_a.set("secret")
+        self.assertEqual(key_a.get(ctx), "secret")
+        self.assertIsNone(key_b.get(ctx))
         # Interoperates with raw string get_value / set_value via .key
         self.assertEqual(context.get_value(key_a.key, ctx), "secret")
+        raw_ctx = context.set_value(key_a.key, "from-raw")
+        self.assertEqual(key_a.get(raw_ctx), "from-raw")
 
     def test_use_context_block_and_exception(self) -> None:
         agent = ContextKey[str | None]("agent")
-        outer_ctx = context.set_value(agent, "outer")
-        self.assertIsNone(context.get_value(agent))
+        outer_ctx = agent.set("outer")
+        self.assertIsNone(agent.get())
 
         with use_context(outer_ctx) as active:
             self.assertIs(active, outer_ctx)
-            self.assertEqual(context.get_value(agent), "outer")
+            self.assertEqual(agent.get(), "outer")
             with self.assertRaises(RuntimeError):
-                with use_context(context.set_value(agent, "inner")):
-                    self.assertEqual(context.get_value(agent), "inner")
+                with use_context(agent.set("inner")):
+                    self.assertEqual(agent.get(), "inner")
                     raise RuntimeError("boom")
-            self.assertEqual(context.get_value(agent), "outer")
-        self.assertIsNone(context.get_value(agent))
+            self.assertEqual(agent.get(), "outer")
+        self.assertIsNone(agent.get())
 
     def test_use_context_decorator_sync_and_async(self) -> None:
         agent = ContextKey[str | None]("agent")
 
-        @use_context(context.set_value(agent, "sync-dec"))
+        @use_context(agent.set("sync-dec"))
         def sync_fn() -> str | None:
-            return context.get_value(agent)
+            return agent.get()
 
-        @use_context(context.set_value(agent, "async-dec"))
+        @use_context(agent.set("async-dec"))
         async def async_fn() -> str | None:
             await asyncio.sleep(0)
-            return context.get_value(agent)
+            return agent.get()
 
         # Call twice to confirm decorator recreates CM per invocation
         self.assertEqual(sync_fn(), "sync-dec")
         self.assertEqual(sync_fn(), "sync-dec")
-        self.assertIsNone(context.get_value(agent))
+        self.assertIsNone(agent.get())
 
         self.assertEqual(asyncio.run(async_fn()), "async-dec")
         self.assertEqual(asyncio.run(async_fn()), "async-dec")
-        self.assertIsNone(context.get_value(agent))
+        self.assertIsNone(agent.get())
 
     def test_context_key_use_block_and_decorators_preserve_call_time_context(
         self,
@@ -149,10 +150,10 @@ class TestContextKeyAndHelpers(unittest.TestCase):
             },
             context=base,
         )
-        self.assertEqual(context.get_value(agent, ctx), "researcher")
-        self.assertIs(context.get_value(include_content, ctx), True)
+        self.assertEqual(agent.get(ctx), "researcher")
+        self.assertIs(include_content.get(ctx), True)
         self.assertEqual(context.get_value(raw_key, ctx), 42)
-        self.assertIsNone(context.get_value(agent))
+        self.assertIsNone(agent.get())
 
         # Propagates automatically with use_context() and copy_context()
         with use_context(ctx):
@@ -162,8 +163,8 @@ class TestContextKeyAndHelpers(unittest.TestCase):
             result = pool.submit(
                 py_ctx.run,
                 lambda: (
-                    context.get_value(agent),
-                    context.get_value(include_content),
+                    agent.get(),
+                    include_content.get(),
                 ),
             ).result()
         self.assertEqual(result, ("researcher", True))
