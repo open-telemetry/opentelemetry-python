@@ -134,7 +134,7 @@ def gaps_of_function(function: Function, parameters_documented_elsewhere: set[st
     Returns:
         Every gap found.
     """
-    if function.docstring is None:
+    if function.docstring is None and function.name != "__init__":
         return [Gap(function.path, "missing-docstring")]
 
     gaps: list[Gap] = []
@@ -178,9 +178,6 @@ def gaps_of_object(obj: Object) -> list[Gap]:
             if member.name.startswith("__") and member.name != "__init__":
                 continue
             documented_elsewhere = constructor_parameters if member.name == "__init__" else set()
-            if member.name == "__init__" and member.docstring is None and constructor_parameters:
-                gaps.extend(gaps_of_function(member, documented_elsewhere)[1:])
-                continue
             gaps.extend(gaps_of_function(member, documented_elsewhere))
         elif isinstance(member, Class):
             gaps.extend(gaps_of_object(member))

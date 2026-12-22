@@ -226,6 +226,34 @@ def test_constructor_parameter_documented_nowhere_is_reported(tmp_path):
     assert ("sample_pkg.mod.Thing.__init__", "undocumented-parameter", "name") in gaps
 
 
+def test_init_needs_no_docstring_but_its_parameters_are_checked(tmp_path):
+    gaps = gaps_for(
+        tmp_path,
+        '''
+        """Module docstring."""
+
+
+        class Documented:
+            """Hold a name.
+
+            Args:
+                name: The name to hold.
+            """
+
+            def __init__(self, name: str, size: int):
+                self.name = name
+
+
+        class Empty:
+            """Hold nothing."""
+
+            def __init__(self):
+                pass
+        ''',
+    )
+    assert gaps == {("sample_pkg.mod.Documented.__init__", "undocumented-parameter", "size")}
+
+
 def test_self_and_cls_are_never_required(tmp_path):
     gaps = gaps_for(
         tmp_path,
