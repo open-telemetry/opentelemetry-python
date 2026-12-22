@@ -99,12 +99,6 @@
         matchPackageNames: ["pyright"],
       },
       {
-        // These versions determine which protobuf runtimes the generated code supports, so bump them by hand.
-        matchFileNames: ["pyproject.toml"],
-        matchPackageNames: ["grpcio-tools", "mypy-protobuf"],
-        enabled: false,
-      },
-      {
         groupName: "docs deps",
         matchFileNames: ["docs/**"],
         semanticCommitScope: "docs",
