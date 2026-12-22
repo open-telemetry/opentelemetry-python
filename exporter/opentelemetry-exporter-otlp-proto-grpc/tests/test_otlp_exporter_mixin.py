@@ -1,5 +1,6 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
+# pylint: disable=too-many-lines
 
 import math
 import os
@@ -644,6 +645,7 @@ class TestOTLPExporterMixin(TestCase):
         with patch.object(
             OTLPSpanExporterForTesting,
             "_rejected_and_error_message",
+            # pylint: disable-next=protected-access
             OTLPExporterMixin._rejected_and_error_message,
         ):
             with self.assertNoLogs(level=WARNING):
