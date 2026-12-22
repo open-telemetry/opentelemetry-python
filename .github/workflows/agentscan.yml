@@ -1,0 +1,30 @@
+name: AgentScan
+
+on:
+  # Only `opened`: on `reopened` the scan would close again a PR that a
+  # maintainer reopened after a false positive.
+  pull_request_target:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  agentscan:
+    name: close PRs from automated accounts
+    runs-on: ubuntu-latest
+    permissions:
+      # The action labels and closes through the issues API on the PR number,
+      # which this scope covers for pull requests.
+      pull-requests: write # to label and close PRs from automated accounts
+    steps:
+      # NOTE: do NOT add an actions/checkout step here. This workflow uses
+      # pull_request_target (which has write access) but must never
+      # execute code from the fork branch.
+      - uses: MatteoGabriele/agentscan-action@7ad606f1e21df2119da8be99b763f282a670a1c5 # v2.8.0
+        with:
+          mode: labels
+          auto-close: true
+          auto-close-classifications: automation
+          allowed-users: "dependabot[bot],renovate[bot],otelbot[bot],github-actions[bot]"
+          # GitHub reports approvers and maintainers as `member` of the org.
+          trusted-author-associations: "member,owner,collaborator"

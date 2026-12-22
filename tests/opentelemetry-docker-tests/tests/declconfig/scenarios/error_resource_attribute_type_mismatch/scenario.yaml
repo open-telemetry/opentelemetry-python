@@ -1,0 +1,13 @@
+description: >
+  A resource attribute value that doesn't match its declared `type` fails configuration.
+until:
+  - exited: {}
+expect:
+  - output:
+      stream: stderr
+      pattern: Failed to auto initialize OpenTelemetry
+  - output:
+      stream: stderr
+      pattern: "Resource attribute 'typed.bool' has value 'not-a-bool' that does not match type 'bool'"
+  - spans:
+      count: 0
