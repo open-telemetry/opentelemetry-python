@@ -1,4 +1,4 @@
-asgiref==3.7.2
+asgiref==3.12.1
 cachetools==5.5.2
 certifi==2026.10.19
 charset-normalizer==3.5.3
