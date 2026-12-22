@@ -37,6 +37,7 @@
 asgiref==3.7.2
     # via
     #   -c dev-requirements.txt
+    #   -r exporter/opentelemetry-exporter-otlp-proto-grpc/test-requirements.in
     #   opentelemetry-test-utils
 certifi==2026.11.20
     # via requests
@@ -87,7 +88,7 @@ pytest==9.0.3
     #   -r exporter/opentelemetry-exporter-otlp-proto-grpc/test-requirements.in
 requests==2.33.0
     # via
-    #   -c dev-requirements.txt
+    #   -r exporter/opentelemetry-exporter-otlp-proto-grpc/test-requirements.in
     #   opentelemetry-test-utils
 tomli==2.5.0 ; python_full_version < '3.11'
     # via pytest

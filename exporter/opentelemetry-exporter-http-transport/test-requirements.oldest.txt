@@ -20,7 +20,7 @@ h11==0.16.0
     # via mocket
 idna==2.10
     # via requests
-iniconfig==2.3.0
+iniconfig==2.3.1
     # via
     #   -r exporter/opentelemetry-exporter-http-transport/test-requirements.in
     #   pytest
@@ -50,11 +50,13 @@ tomli==2.4.1 ; python_full_version < '3.11'
     # via pytest
 typing-extensions==4.15.0
     # via
+    #   -r exporter/opentelemetry-exporter-http-transport/test-requirements.in
     #   exceptiongroup
     #   mocket
     #   opentelemetry-api
 urllib3==1.26.20
     # via
+    #   -r exporter/opentelemetry-exporter-http-transport/test-requirements.in
     #   mocket
     #   opentelemetry-exporter-http-transport
     #   requests
