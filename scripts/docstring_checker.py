@@ -175,6 +175,8 @@ def gaps_of_object(obj: Object) -> list[Gap]:
         if not member.is_public:
             continue
         if member.kind is Kind.ATTRIBUTE:
+            if "property" in member.labels and member.docstring is None:
+                gaps.append(Gap(member.path, "missing-docstring"))
             continue
         if isinstance(member, Function):
             if member.name.startswith("__") and member.name != "__init__":

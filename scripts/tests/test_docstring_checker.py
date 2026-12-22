@@ -333,6 +333,29 @@ def test_private_members_are_not_checked(tmp_path):
     assert gaps == set()
 
 
+def test_properties_need_a_docstring(tmp_path):
+    gaps = gaps_for(
+        tmp_path,
+        '''
+        """Module docstring."""
+
+
+        class Thing:
+            """Hold values."""
+
+            @property
+            def documented(self) -> int:
+                """The documented value."""
+                return 1
+
+            @property
+            def undocumented(self) -> int:
+                return 2
+        ''',
+    )
+    assert gaps == {("sample_pkg.mod.Thing.undocumented", "missing-docstring", "")}
+
+
 def test_dunder_methods_other_than_init_are_not_checked(tmp_path):
     gaps = gaps_for(
         tmp_path,
