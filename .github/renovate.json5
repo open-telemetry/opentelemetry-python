@@ -82,6 +82,15 @@
         semanticCommitScope: "docs",
       },
       {
+        // Sphinx 8.2+ and sphinx-autodoc-typehints 3.1+ require Python >= 3.11. Remove once Python 3.10 is dropped.
+        matchPackageNames: ["sphinx"],
+        allowedVersions: "<8.2",
+      },
+      {
+        matchPackageNames: ["sphinx-autodoc-typehints"],
+        allowedVersions: "<3.1",
+      },
+      {
         // asgiref 3.13+ requires Python >= 3.11. Remove once Python 3.10 is dropped.
         matchPackageNames: ["asgiref"],
         allowedVersions: "<3.13",
