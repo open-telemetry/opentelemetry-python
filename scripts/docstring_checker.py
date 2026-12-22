@@ -38,6 +38,7 @@ DIRECTORIES_NOT_SEARCHED: tuple[str, ...] = (
 )
 
 MODULES_NOT_CHECKED: tuple[str, ...] = (
+    "opentelemetry.configuration.models",
     "opentelemetry.proto",
     "opentelemetry.proto_json",
     "opentelemetry.semconv",
