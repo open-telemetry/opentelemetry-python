@@ -244,20 +244,10 @@ showcontent = true
 format-command="ruff format --stdin-filename {filename}"
 
 [dependency-groups]
+# Packages define their own benchmark groups. The versions here apply to all of them through uv.lock.
 benchmark = [
     { include-group = "pytest" },
     "pytest-benchmark==4.0.0",
-    "opentelemetry-api",
-    "opentelemetry-sdk",
-    "opentelemetry-semantic-conventions",
-    "opentelemetry-test-utils",
-    "opentelemetry-proto",
-    "opentelemetry-proto-json",
-    "opentelemetry-exporter-otlp-common",
-    "opentelemetry-exporter-otlp-json-common",
-    "opentelemetry-exporter-otlp-proto-common",
-    "opentelemetry-exporter-otlp-proto-grpc",
-    "opentelemetry-propagator-b3",
 ]
 dev = [
     { include-group = "tox" },

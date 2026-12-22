@@ -2355,6 +2355,10 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+benchmark = [
+    { name = "pytest" },
+    { name = "pytest-benchmark" },
+]
 lint = [
     { name = "opentelemetry-exporter-otlp-proto-common" },
     { name = "pylint" },
@@ -2368,6 +2372,10 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
+benchmark = [
+    { name = "pytest" },
+    { name = "pytest-benchmark" },
+]
 lint = [
     { name = "opentelemetry-exporter-otlp-proto-common", editable = "exporter/opentelemetry-exporter-otlp-proto-common" },
     { name = "pylint" },
@@ -2485,6 +2493,10 @@ gcp-auth = [
 ]
 
 [package.dev-dependencies]
+benchmark = [
+    { name = "pytest" },
+    { name = "pytest-benchmark" },
+]
 lint = [
     { name = "opentelemetry-test-utils" },
     { name = "pylint" },
@@ -2509,6 +2521,10 @@ requires-dist = [
 provides-extras = ["gcp-auth"]
 
 [package.metadata.requires-dev]
+benchmark = [
+    { name = "pytest" },
+    { name = "pytest-benchmark" },
+]
 lint = [
     { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
     { name = "pylint" },
@@ -2761,6 +2777,11 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+benchmark = [
+    { name = "opentelemetry-sdk" },
+    { name = "pytest" },
+    { name = "pytest-benchmark" },
+]
 lint = [
     { name = "opentelemetry-sdk" },
     { name = "pylint" },
@@ -2774,6 +2795,11 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
+benchmark = [
+    { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
+    { name = "pytest" },
+    { name = "pytest-benchmark" },
+]
 lint = [
     { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
     { name = "pylint" },
@@ -2875,17 +2901,6 @@ dependencies = [
 
 [package.dev-dependencies]
 benchmark = [
-    { name = "opentelemetry-api" },
-    { name = "opentelemetry-exporter-otlp-common" },
-    { name = "opentelemetry-exporter-otlp-json-common" },
-    { name = "opentelemetry-exporter-otlp-proto-common" },
-    { name = "opentelemetry-exporter-otlp-proto-grpc" },
-    { name = "opentelemetry-propagator-b3" },
-    { name = "opentelemetry-proto" },
-    { name = "opentelemetry-proto-json" },
-    { name = "opentelemetry-sdk" },
-    { name = "opentelemetry-semantic-conventions" },
-    { name = "opentelemetry-test-utils" },
     { name = "pytest" },
     { name = "pytest-benchmark" },
 ]
@@ -3081,17 +3096,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 benchmark = [
-    { name = "opentelemetry-api", editable = "opentelemetry-api" },
-    { name = "opentelemetry-exporter-otlp-common", editable = "exporter/opentelemetry-exporter-otlp-common" },
-    { name = "opentelemetry-exporter-otlp-json-common", editable = "exporter/opentelemetry-exporter-otlp-json-common" },
-    { name = "opentelemetry-exporter-otlp-proto-common", editable = "exporter/opentelemetry-exporter-otlp-proto-common" },
-    { name = "opentelemetry-exporter-otlp-proto-grpc", editable = "exporter/opentelemetry-exporter-otlp-proto-grpc" },
-    { name = "opentelemetry-propagator-b3", editable = "propagator/opentelemetry-propagator-b3" },
-    { name = "opentelemetry-proto", editable = "opentelemetry-proto" },
-    { name = "opentelemetry-proto-json", editable = "opentelemetry-proto-json" },
-    { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
-    { name = "opentelemetry-semantic-conventions", editable = "opentelemetry-semantic-conventions" },
-    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
     { name = "pytest", specifier = "==9.0.3" },
     { name = "pytest-benchmark", specifier = "==4.0.0" },
 ]
@@ -3255,6 +3259,10 @@ file-configuration = [
 ]
 
 [package.dev-dependencies]
+benchmark = [
+    { name = "pytest" },
+    { name = "pytest-benchmark" },
+]
 lint = [
     { name = "opentelemetry-test-utils" },
     { name = "pylint" },
@@ -3271,6 +3279,10 @@ requires-dist = [
 provides-extras = ["file-configuration"]
 
 [package.metadata.requires-dev]
+benchmark = [
+    { name = "pytest" },
+    { name = "pytest-benchmark" },
+]
 lint = [
     { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
     { name = "pylint" },

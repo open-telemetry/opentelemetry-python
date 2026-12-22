@@ -59,6 +59,10 @@ gcp-auth = [
 ]
 
 [dependency-groups]
+benchmark = [
+  "pytest",
+  "pytest-benchmark",
+]
 lint = [
   "pylint",
   "pytest",

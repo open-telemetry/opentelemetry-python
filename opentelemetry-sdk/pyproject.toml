@@ -93,6 +93,10 @@ Homepage = "https://github.com/open-telemetry/opentelemetry-python/tree/main/ope
 Repository = "https://github.com/open-telemetry/opentelemetry-python"
 
 [dependency-groups]
+benchmark = [
+  "pytest",
+  "pytest-benchmark",
+]
 lint = [
   "pylint",
   "pytest",
