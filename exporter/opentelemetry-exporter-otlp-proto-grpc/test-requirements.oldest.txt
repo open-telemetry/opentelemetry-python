@@ -26,6 +26,7 @@
     # via
     #   -r exporter/opentelemetry-exporter-otlp-proto-grpc/test-requirements.in
     #   opentelemetry-exporter-otlp-common
+    #   opentelemetry-exporter-otlp-proto-common
     #   opentelemetry-exporter-otlp-proto-grpc
     #   opentelemetry-test-utils
 -e opentelemetry-semantic-conventions
