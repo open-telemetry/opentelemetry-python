@@ -249,9 +249,10 @@ def search_paths() -> list[str]:
 RULE_EXPLANATIONS: dict[str, str] = {
     "missing-docstring": "Add a docstring.",
     "undocumented-parameter": (
-        "Add the parameter to the Args: section. Document constructor parameters in the class docstring."
+        "Add the parameter to the Args: section, with a blank line above the section. "
+        "Document constructor parameters in the class docstring."
     ),
-    "missing-returns": "Add a Returns: section, or a Yields: section for a generator.",
+    "missing-returns": "Add a Returns: section, or a Yields: section for a generator, with a blank line above it.",
 }
 
 
