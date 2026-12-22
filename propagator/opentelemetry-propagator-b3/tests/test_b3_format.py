@@ -387,6 +387,14 @@ class AbstractB3FormatTestCase:
 
         self.assertFalse(get_value(_DEBUG_FLAG_KEY, new_ctx))
 
+    def test_extract_keeps_a_debug_flag_for_an_invalid_single_header_sampling_state_sent_alone(self):
+        """An invalid sampling state sent on its own leaves a debug flag from an earlier carrier."""
+        propagator = self.get_propagator()
+        debug_ctx = propagator.extract({propagator.SINGLE_HEADER_KEY: "d"})
+        new_ctx = propagator.extract({propagator.SINGLE_HEADER_KEY: "x"}, debug_ctx)
+
+        self.assertTrue(get_value(_DEBUG_FLAG_KEY, new_ctx))
+
     def test_inject_debug_flag_received_without_ids(self):
         """A debug flag received with no ids is re-propagated onto the span that follows it."""
         propagator = self.get_propagator()

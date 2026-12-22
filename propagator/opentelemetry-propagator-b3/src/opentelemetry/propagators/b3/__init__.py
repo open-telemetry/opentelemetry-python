@@ -36,6 +36,7 @@ class B3MultiFormat(TextMapPropagator):
     _SAMPLE_PROPAGATE_VALUES = {"1", "True", "true", "d"}
     _DEBUG_SAMPLED_VALUE = "d"
     _DEBUG_FLAGS_VALUE = "1"
+    _SAMPLED_VALUES = {"0", "1"}
     _trace_id_regex = re_compile(r"[\da-fA-F]{16}|[\da-fA-F]{32}")
     _span_id_regex = re_compile(r"[\da-fA-F]{16}")
 
@@ -70,7 +71,7 @@ class B3MultiFormat(TextMapPropagator):
                 trace_id, span_id, sampled, _ = fields
 
             debug = sampled == self._DEBUG_SAMPLED_VALUE
-            sampling_state_alone = len(fields) == 1
+            sampling_state_alone = len(fields) == 1 and (debug or sampled in self._SAMPLED_VALUES)
         else:
             trace_id = _extract_first_element(getter.get(carrier, self.TRACE_ID_KEY))
             span_id = _extract_first_element(getter.get(carrier, self.SPAN_ID_KEY))
