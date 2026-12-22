@@ -371,7 +371,7 @@ twine = [
     "twine",
 ]
 typecheck = [
-    "pyright==1.1.405",
+    "pyright==1.1.414",
     "psutil",
     "types-PyYAML",
     "opentelemetry-api",
