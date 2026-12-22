@@ -140,7 +140,7 @@ def gaps_of_function(function: Function, parameters_documented_elsewhere: set[st
     gaps: list[Gap] = []
     documented: set[str] = documented_parameter_names(function) | parameters_documented_elsewhere
     for parameter in function.parameters:
-        if parameter.name in PARAMETERS_NEVER_DOCUMENTED:
+        if parameter.name in PARAMETERS_NEVER_DOCUMENTED or parameter.name.startswith("_"):
             continue
         if parameter.name not in documented:
             gaps.append(Gap(function.path, "undocumented-parameter", parameter.name))

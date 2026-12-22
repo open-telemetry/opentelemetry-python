@@ -273,7 +273,7 @@ def test_star_parameters_are_documented_with_their_stars(tmp_path):
     assert gaps == set()
 
 
-def test_self_and_cls_are_never_required(tmp_path):
+def test_self_cls_and_private_parameters_are_never_required(tmp_path):
     gaps = gaps_for(
         tmp_path,
         '''
@@ -283,7 +283,7 @@ def test_self_and_cls_are_never_required(tmp_path):
         class Thing:
             """Hold nothing."""
 
-            def method(self) -> None:
+            def method(self, _hidden: int = 0) -> None:
                 """Do nothing."""
 
             @classmethod
