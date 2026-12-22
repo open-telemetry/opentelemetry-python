@@ -21,7 +21,6 @@
     },
     ignorePaths: [
       ".github/renovate.json5",
-      "gen-requirements.txt",
       // pyproject.toml files are intentionally excluded: package versions are managed
       // by the release process and are not auto-updated by Renovate.
       "*/**/pyproject.toml",
