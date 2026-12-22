@@ -254,6 +254,50 @@ def test_dataclass_fields_may_be_documented_as_attributes_or_attribute_docstring
     assert gaps == {("sample_pkg.mod.Thing.__init__", "undocumented-parameter", "size")}
 
 
+def test_documented_base_classes_cover_subclasses(tmp_path):
+    gaps = gaps_for(
+        tmp_path,
+        '''
+        """Module docstring."""
+
+        from dataclasses import dataclass
+
+
+        @dataclass
+        class Base:
+            """Hold a name.
+
+            Attributes:
+                name: The name.
+            """
+
+            name: str
+
+            def export(self, value: int) -> int:
+                """Export a value.
+
+                Args:
+                    value: The value.
+
+                Returns:
+                    The exported value.
+                """
+                return value
+
+
+        @dataclass
+        class Child(Base):
+            """Hold a name and a size."""
+
+            size: int = 0
+
+            def export(self, value: int) -> int:
+                return value
+        ''',
+    )
+    assert gaps == {("sample_pkg.mod.Child.__init__", "undocumented-parameter", "size")}
+
+
 def test_constructor_parameter_documented_nowhere_is_reported(tmp_path):
     gaps = gaps_for(
         tmp_path,

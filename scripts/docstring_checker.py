@@ -172,11 +172,17 @@ def gaps_of_object(obj: Object) -> list[Gap]:
         gaps.append(Gap(obj.path, "missing-docstring"))
 
     constructor_parameters: set[str] = set()
+    documented_in_bases: set[str] = set()
     if isinstance(obj, Class):
-        constructor_parameters = documented_parameter_names(obj) | {
-            member.name
-            for member in obj.members.values()
-            if member.kind is Kind.ATTRIBUTE and member.docstring is not None
+        bases: list[Class] = obj.mro()
+        for cls in (obj, *bases):
+            constructor_parameters |= documented_parameter_names(cls) | {
+                member.name
+                for member in cls.members.values()
+                if member.kind is Kind.ATTRIBUTE and member.docstring is not None
+            }
+        documented_in_bases = {
+            name for base in bases for name, member in base.members.items() if member.docstring is not None
         }
 
     for member in obj.members.values():
@@ -190,6 +196,8 @@ def gaps_of_object(obj: Object) -> list[Gap]:
             continue
         if isinstance(member, Function):
             if member.name.startswith("__") and member.name != "__init__":
+                continue
+            if member.name != "__init__" and member.name in documented_in_bases:
                 continue
             documented_elsewhere = constructor_parameters if member.name == "__init__" else set()
             gaps.extend(gaps_of_function(member, documented_elsewhere))
