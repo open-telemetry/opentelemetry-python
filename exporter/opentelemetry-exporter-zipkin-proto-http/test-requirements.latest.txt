@@ -54,11 +54,11 @@ pluggy==1.6.0
     #   pytest
 protobuf==7.37.1
     # via opentelemetry-exporter-zipkin-proto-http
-pygments==2.21.0
+pygments==2.21.1
     # via pytest
 pytest==9.0.3
     # via -r exporter/opentelemetry-exporter-zipkin-proto-http/test-requirements.in
-requests==2.33.0
+requests==2.34.2
     # via
     #   opentelemetry-exporter-zipkin-json
     #   opentelemetry-exporter-zipkin-proto-http
