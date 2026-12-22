@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from importlib.util import module_from_spec, spec_from_file_location
+from io import StringIO
 from pathlib import Path
+from subprocess import run
 from sys import modules as sys_modules
 from sys import path as sys_path
 from textwrap import dedent
@@ -368,6 +370,30 @@ def test_generated_trees_are_not_walked_and_private_modules_need_no_docstring(tm
     assert "sample_pkg.kept" in walked
     assert "sample_pkg.generated" not in walked
     assert {gap.path for gap in checker.collect_gaps(root)} == {"sample_pkg.kept", "sample_pkg._private.public"}
+
+
+def test_against_reports_only_the_gaps_added_since_the_ref(tmp_path, monkeypatch):
+    package = tmp_path / "sample_pkg"
+    package.mkdir()
+    module = package / "__init__.py"
+    module.write_text('"""Package docstring."""\n\n\ndef old(): pass\n')
+    git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+    run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    run([*git, "add", "."], cwd=tmp_path, check=True)
+    run([*git, "commit", "-q", "-m", "first"], cwd=tmp_path, check=True)
+    module.write_text(module.read_text() + "\n\ndef new(): pass\n")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(checker, "search_paths", lambda: ["."])
+    output = StringIO()
+    monkeypatch.setattr(checker, "stderr", output)
+    monkeypatch.setattr(
+        sys_modules["sys"], "argv", ["docstring_checker.py", "--module", "sample_pkg", "--against", "HEAD"]
+    )
+    assert checker.main() == 1
+    report = output.getvalue()
+    assert "sample_pkg.new: missing-docstring" in report
+    assert "sample_pkg.old" not in report
 
 
 def test_gap_renders_with_and_without_detail():
