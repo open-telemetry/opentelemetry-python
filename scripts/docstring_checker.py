@@ -205,11 +205,17 @@ def gaps_of_object(obj: Object) -> list[Gap]:
             covered: set[str] = set()
             if overridden:
                 covered.add("missing-docstring")
-                if any(has_returns_section(base_member) for base_member in overridden):
+                if any(
+                    has_returns_section(base_member)
+                    or (isinstance(base_member, Function) and returns_a_value(base_member))
+                    for base_member in overridden
+                ):
                     covered.add("missing-returns")
             inherited_parameters: set[str] = set()
             for base_member in overridden:
                 inherited_parameters |= documented_parameter_names(base_member)
+                if isinstance(base_member, Function):
+                    inherited_parameters |= {parameter.name for parameter in base_member.parameters}
             gaps.extend(gap for gap in gaps_of_function(member, inherited_parameters) if gap.rule not in covered)
         elif isinstance(member, Class):
             gaps.extend(gaps_of_object(member))

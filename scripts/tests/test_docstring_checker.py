@@ -287,6 +287,10 @@ def test_documented_base_classes_cover_subclasses(tmp_path):
             def shutdown(self) -> None:
                 """Shut down."""
 
+            def flush(self, timeout: int = 0) -> bool:
+                """Flush."""
+                return True
+
             @property
             def kind(self) -> str:
                 """The kind."""
@@ -305,12 +309,17 @@ def test_documented_base_classes_cover_subclasses(tmp_path):
             def shutdown(self, timeout: float = 0) -> bool:
                 return True
 
+            def flush(self, timeout: int = 0) -> bool:
+                return True
+
             @property
             def kind(self) -> str:
                 return "child"
         ''',
     )
     assert gaps == {
+        ("sample_pkg.mod.Base.flush", "undocumented-parameter", "timeout"),
+        ("sample_pkg.mod.Base.flush", "missing-returns", ""),
         ("sample_pkg.mod.Child.__init__", "undocumented-parameter", "size"),
         ("sample_pkg.mod.Child.shutdown", "undocumented-parameter", "timeout"),
         ("sample_pkg.mod.Child.shutdown", "missing-returns", ""),
