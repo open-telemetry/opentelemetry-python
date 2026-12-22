@@ -46,6 +46,15 @@ Repository = "https://github.com/open-telemetry/opentelemetry-python"
 urllib3 = "opentelemetry.exporter.http.transport._urllib3:Urllib3HTTPTransport"
 requests = "opentelemetry.exporter.http.transport._requests:RequestsHTTPTransport"
 
+[dependency-groups]
+lint = [
+  "pylint",
+  "pytest",
+  "mocket",
+  "requests",
+  "urllib3",
+]
+
 [tool.hatch.version]
 path = "src/opentelemetry/exporter/http/transport/version/__init__.py"
 
