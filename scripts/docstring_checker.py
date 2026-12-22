@@ -87,7 +87,7 @@ def documented_parameter_names(obj: Object) -> set[str]:
     names: set[str] = set()
     for section in obj.docstring.parsed:
         if section.kind is DocstringSectionKind.parameters:
-            names.update(parameter.name for parameter in section.value)
+            names.update(parameter.name.lstrip("*") for parameter in section.value)
     return names
 
 

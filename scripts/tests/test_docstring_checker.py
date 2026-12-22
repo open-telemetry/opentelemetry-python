@@ -254,6 +254,25 @@ def test_init_needs_no_docstring_but_its_parameters_are_checked(tmp_path):
     assert gaps == {("sample_pkg.mod.Documented.__init__", "undocumented-parameter", "size")}
 
 
+def test_star_parameters_are_documented_with_their_stars(tmp_path):
+    gaps = gaps_for(
+        tmp_path,
+        '''
+        """Module docstring."""
+
+
+        def star(*args: int, **kwargs: int) -> None:
+            """Summarize.
+
+            Args:
+                *args: The positional values.
+                **kwargs: The keyword values.
+            """
+        ''',
+    )
+    assert gaps == set()
+
+
 def test_self_and_cls_are_never_required(tmp_path):
     gaps = gaps_for(
         tmp_path,
