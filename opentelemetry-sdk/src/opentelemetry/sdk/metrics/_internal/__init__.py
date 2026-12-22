@@ -559,6 +559,7 @@ class MeterProvider(APIMeterProvider):
         self._lock = Lock()
         self._meter_lock = Lock()
         type(self)._all_metric_readers_lock = Lock()
+        self._measurement_consumer._handle_fork()
         self._update_resource(_get_process_dependent_resource())
 
     def _set_meter_configurator(self, *, meter_configurator: _MeterConfiguratorT):

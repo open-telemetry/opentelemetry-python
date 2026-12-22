@@ -240,3 +240,9 @@ class _ViewInstrumentMatch:
         # does not consume a sequence and to be consistent with the rest of
         # collect methods that also return None.
         return data_points or None
+
+    def _handle_fork(self) -> None:
+        self._lock = Lock()
+        if not isinstance(self._instrument, Asynchronous):
+            self._attributes_aggregation = {}
+            self._previous_collection_start_nanos = None

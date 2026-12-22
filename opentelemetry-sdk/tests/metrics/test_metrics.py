@@ -213,6 +213,70 @@ class TestMeterProvider(ConcurrencyTestBase, TestCase):
             ["cached_counter", "new_counter"],
         )
 
+    @unittest.skipUnless(
+        hasattr(os, "fork") and hasattr(os, "register_at_fork"),
+        "requires os.fork and os.register_at_fork",
+    )
+    def test_synchronous_counter_resets_after_fork(self):
+        script = """
+import json
+import os
+import sys
+
+from opentelemetry.sdk.metrics import Counter, MeterProvider
+from opentelemetry.sdk.metrics.export import AggregationTemporality, InMemoryMetricReader
+
+mode = AggregationTemporality[sys.argv[1]]
+collect_first = sys.argv[2] == "1"
+reader = InMemoryMetricReader(preferred_temporality={Counter: mode})
+provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+counter = provider.get_meter("example").create_counter("requests")
+
+def read_value():
+    data = reader.get_metrics_data()
+    if data is None:
+        return None
+    return data.resource_metrics[0].scope_metrics[0].metrics[0].data.data_points[0].value
+
+counter.add(5)
+before = read_value() if collect_first else "skipped"
+pid = os.fork()
+if pid == 0:
+    counter.add(1)
+    print(json.dumps({"role": "child", "value": read_value()}), flush=True)
+    os._exit(0)
+
+_, status = os.waitpid(pid, 0)
+assert os.waitstatus_to_exitcode(status) == 0
+print(json.dumps({"role": "parent", "before": before, "value": read_value()}), flush=True)
+provider.shutdown()
+"""
+        cases = [
+            ("DELTA", False, "skipped", 1, 5),
+            ("DELTA", True, 5, 1, None),
+            ("CUMULATIVE", False, "skipped", 1, 5),
+            ("CUMULATIVE", True, 5, 1, 5),
+        ]
+        for mode, collect_first, expected_before, expected_child, expected_parent in cases:
+            with self.subTest(mode=mode, collect_first=collect_first):
+                result = subprocess.run(
+                    [sys.executable, "-c", script, mode, "1" if collect_first else "0"],
+                    capture_output=True,
+                    check=False,
+                    text=True,
+                )
+                self.assertEqual(
+                    result.returncode,
+                    0,
+                    f"stdout: {result.stdout}\nstderr: {result.stderr}",
+                )
+                lines = result.stdout.strip().splitlines()
+                child_payload = json.loads(lines[0])
+                parent_payload = json.loads(lines[1])
+                self.assertEqual(parent_payload["before"], expected_before)
+                self.assertEqual(child_payload["value"], expected_child)
+                self.assertEqual(parent_payload["value"], expected_parent)
+
     def test_get_meter(self):
         """
         `MeterProvider.get_meter` arguments are used to create an

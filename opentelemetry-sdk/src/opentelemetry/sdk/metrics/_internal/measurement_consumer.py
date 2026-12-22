@@ -83,6 +83,11 @@ class SynchronousMeasurementConsumer(MeasurementConsumer):
         for reader_storage in self._reader_storages.values():
             reader_storage.consume_measurement(measurement, should_sample_exemplar)
 
+    def _handle_fork(self) -> None:
+        self._lock = Lock()
+        for reader_storage in self._reader_storages.values():
+            reader_storage._handle_fork()
+
     def register_asynchronous_instrument(
         self,
         instrument: ("opentelemetry.sdk.metrics._internal.instrument._Asynchronous"),

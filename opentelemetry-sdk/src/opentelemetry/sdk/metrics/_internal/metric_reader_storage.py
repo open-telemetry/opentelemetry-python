@@ -137,6 +137,13 @@ class MetricReaderStorage:
         for view_instrument_match in self._get_or_init_view_instrument_match(measurement.instrument):
             view_instrument_match.consume_measurement(measurement, should_sample_exemplar)
 
+    def _handle_fork(self) -> None:
+        self._lock = RLock()
+        self._previous_collection_start_nanos = None
+        for view_instrument_matches in self._instrument_view_instrument_matches.values():
+            for view_instrument_match in view_instrument_matches:
+                view_instrument_match._handle_fork()
+
     def collect(self) -> MetricsData | None:
         # Use a list instead of yielding to prevent a slow reader from holding
         # SDK locks
