@@ -164,11 +164,12 @@ run.
 
 Every public module, class, function and method needs a docstring. Every parameter needs an entry
 in an `Args:` section, and every function annotated as returning a value needs a `Returns:` or
-`Yields:` section. Document constructor parameters in the class docstring, `__init__` docstrings
+`Yields:` section. Document constructor parameters in the class docstring. `__init__` docstrings
 are not rendered.
 
-`tox -e docstring-check -- --against main` lists the gaps your changes add, this is what CI runs.
-`tox -e docstring-check` lists every gap in the repository.
+`tox -e docstring-check -- --against upstream/main` lists the gaps your changes add compared with
+`upstream/main`. CI runs the same check against the base of the PR. `tox -e docstring-check` lists
+every gap in the repository.
 
 If a gap is intended, the PR will be labeled with `Approve Docstring check` so that this check is
 not run.
