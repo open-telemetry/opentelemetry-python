@@ -137,7 +137,7 @@ class LogRecordLimits:
 
     Only the two log record specific values are ever applied to a record.
     ``ReadWriteLogRecord.__post_init__`` reads
-    ``max_log_record_attributes`` and ``max_log_record_attribute_length``;
+    ``max_log_record_attributes`` and ``max_log_record_attribute_length``.
     ``max_attributes`` and ``max_attribute_length`` exist to supply their
     fallbacks and are not consulted again afterwards. The four resolved values
     are plain instance attributes, and changing one after construction has no
@@ -1255,7 +1255,7 @@ class LoggerProvider(APILoggerProvider):
             ``False``, a processor not finishing in time, and a processor that
             was already shut down, which is what a ``BatchLogRecordProcessor``
             reports after ``shutdown``. ``True`` only means every processor
-            claimed to have handed its records to its exporter; an export that
+            claimed to have handed its records to its exporter. An export that
             failed is logged and still counts as a successful flush.
         """
         return self._multi_log_record_processor.force_flush(timeout_millis)

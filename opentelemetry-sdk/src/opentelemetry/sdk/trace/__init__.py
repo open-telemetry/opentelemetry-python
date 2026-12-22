@@ -1187,7 +1187,7 @@ class Span(trace_api.Span, ReadableSpan):
         Returns:
             The span context the tracer assigned at creation. The cast only
             narrows the type the base class declares to one that cannot be
-            ``None``; no check is performed at runtime.
+            ``None``. No check is performed at runtime.
         """
         return typing.cast(trace_api.SpanContext, self._context)
 
@@ -1401,7 +1401,7 @@ class Span(trace_api.Span, ReadableSpan):
             status: Either a ready made ``Status``, or a ``StatusCode`` to be
                 paired with ``description``.
             description: Message to attach. Used only when ``status`` is a
-                ``StatusCode``; passing it alongside a ``Status`` logs a
+                ``StatusCode``. Passing it alongside a ``Status`` logs a
                 warning and drops the message.
         """
         if isinstance(status, Status):

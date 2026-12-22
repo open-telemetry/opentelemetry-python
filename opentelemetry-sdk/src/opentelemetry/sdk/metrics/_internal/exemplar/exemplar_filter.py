@@ -134,7 +134,7 @@ class TraceBasedExemplarFilter(ExemplarFilter):
                 measurement was taken
             attributes: The complete set of measurement attributes
             context: The Context of the measurement. This is the only
-                argument read; the other three are ignored.
+                argument read, the other three are ignored.
 
         Returns:
             ``True`` when a span is current in ``context`` and the

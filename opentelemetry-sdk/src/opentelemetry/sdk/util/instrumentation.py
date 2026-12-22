@@ -256,7 +256,7 @@ def _scope_name_matches_glob(
 
         Args:
             scope: The scope whose name is tested. Only the name is looked
-                at; the version, the schema url and the attributes are
+                at, the version, the schema url and the attributes are
                 ignored.
 
         Returns:

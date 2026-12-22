@@ -43,7 +43,7 @@ def get_dict_as_key(labels: Mapping[str, Any]) -> tuple[tuple[str, Any], ...]:
 
     Args:
         labels: The mapping to convert. A value that is a ``list`` is turned
-            into a ``tuple`` so that it hashes; any other value is stored as
+            into a ``tuple`` so that it hashes. Any other value is stored as
             it is and has to be hashable already.
 
     Returns:
@@ -142,7 +142,7 @@ class BoundedList(Sequence[_T]):
         Args:
             maxlen: The number of elements to keep, or ``None`` to keep every
                 element.
-            seq: The initial elements, in order. Any iterable is accepted; it
+            seq: The initial elements, in order. Any iterable is accepted, it
                 is materialised as a ``tuple`` first, so a generator works
                 here even though ``extend`` alone would reject it on a
                 bounded list.

@@ -166,7 +166,7 @@ class _Asynchronous(_Instrument, Asynchronous):
 
                         Args:
                             options: The collection options to send into the generator.
-                            callback: The generator to resume. Bound at definition time; a
+                            callback: The generator to resume. Bound at definition time, a
                                 caller never passes it.
 
                         Returns:

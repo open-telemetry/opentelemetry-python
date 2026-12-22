@@ -912,7 +912,7 @@ class MeterProvider(APIMeterProvider):
             registered under it. A ``NoOpMeter`` comes back instead when
             ``OTEL_SDK_DISABLED`` was true at construction, when this
             provider has been shut down, or when ``name`` is empty. The last
-            two are logged at warning level; the disabled case is silent.
+            two are logged at warning level, the disabled case is silent.
         """
         if self._disabled:
             return NoOpMeter(name, version=version, schema_url=schema_url)
