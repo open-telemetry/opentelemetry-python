@@ -321,7 +321,7 @@ lint = [
 ]
 lint-getting-started = [
     { include-group = "lint" },
-    "flask~=2.3",
+    "flask~=3.1",
     "requests~=2.7",
     "opentelemetry-api",
     "opentelemetry-sdk",
@@ -361,7 +361,7 @@ tox = [
 tracecontext = [
     { include-group = "pytest" },
     "aiohttp~=3.6",
-    "flask~=2.3",
+    "flask~=3.1",
     "requests~=2.7",
     "opentelemetry-api",
     "opentelemetry-sdk",
