@@ -102,11 +102,11 @@ ExporterArgsMap = Mapping[
 
 
 class _ConfigurationExporterSpanProcessorT(Protocol):
-    def __call__(self, span_exporter: SpanExporter, *args, **kwargs) -> SpanProcessor: ...
+    def __call__(self, span_exporter: SpanExporter, *args, **kwargs) -> SpanProcessor: ...  # pylint: disable=unnecessary-ellipsis
 
 
 class _ConfigurationExporterLogRecordProcessorT(Protocol):
-    def __call__(self, exporter: LogRecordExporter, *args, **kwargs) -> LogRecordProcessor: ...
+    def __call__(self, exporter: LogRecordExporter, *args, **kwargs) -> LogRecordProcessor: ...  # pylint: disable=unnecessary-ellipsis
 
 
 def _import_config_components(selected_components: Sequence[str], entry_point_name: str) -> list[tuple[str, type]]:
