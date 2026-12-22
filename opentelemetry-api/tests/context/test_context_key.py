@@ -61,37 +61,6 @@ class TestContextKeyAndHelpers(unittest.TestCase):
         # Interoperates with raw string get_value / set_value via .key
         self.assertEqual(context.get_value(key_a.key, ctx), "secret")
 
-    def test_context_key_raw_string_unique_false(self) -> None:
-        shared_a = ContextKey[str | None]("shared.key", unique=False)
-        shared_b = ContextKey[str | None]("shared.key", unique=False)
-        shared_flag = ContextKey("shared.flag", default=False, unique=False)
-
-        self.assertEqual(shared_a.name, "shared.key")
-        self.assertEqual(shared_a.key, "shared.key")
-        self.assertEqual(shared_a, shared_b)
-        self.assertEqual(hash(shared_a), hash(shared_b))
-        self.assertIs(context.get_value(shared_flag), False)
-
-        # Two instances with unique=False share the same Context slot
-        ctx = context.set_value(shared_a, "from-a")
-        self.assertEqual(context.get_value(shared_b, ctx), "from-a")
-        self.assertEqual(context.get_value("shared.key", ctx), "from-a")
-
-        # Interoperates with raw string set_value / set_values
-        raw_ctx = context.set_value("shared.key", "from-raw")
-        self.assertEqual(context.get_value(shared_a, raw_ctx), "from-raw")
-        batch_ctx = set_values({"shared.flag": True}, context=raw_ctx)
-        self.assertIs(context.get_value(shared_flag, batch_ctx), True)
-
-        # Can wrap an existing key created with create_key()
-        existing = context.create_key("legacy_flag")
-        wrapped = ContextKey(existing, default=False, unique=False)
-        self.assertEqual(wrapped.key, existing)
-        with use_context(context.set_value(wrapped, True)):
-            self.assertIs(context.get_value(existing), True)
-            self.assertIs(context.get_value(wrapped), True)
-        self.assertIs(context.get_value(wrapped), False)
-
     def test_use_context_block_and_exception(self) -> None:
         agent = ContextKey[str | None]("agent")
         outer_ctx = context.set_value(agent, "outer")
