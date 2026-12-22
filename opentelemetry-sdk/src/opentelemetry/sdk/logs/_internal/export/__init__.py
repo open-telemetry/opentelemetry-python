@@ -315,8 +315,7 @@ class BatchLogRecordProcessor(LogRecordProcessor):
             ``export``, and an exception from it is caught and logged.
         schedule_delay_millis: How long the worker waits between drains, in
             milliseconds. ``None`` reads ``OTEL_BLRP_SCHEDULE_DELAY``,
-            falling back to 1000. Zero means export on every emit, which
-            removes the batching.
+            falling back to 1000. Zero removes the scheduled wait.
         max_export_batch_size: Largest number of records handed to ``export``
             in one call. ``None`` reads
             ``OTEL_BLRP_MAX_EXPORT_BATCH_SIZE``, falling back to 512 or to
@@ -427,7 +426,7 @@ class BatchLogRecordProcessor(LogRecordProcessor):
         return self._batch_processor.emit(readable_log_record)
 
     def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
-        """Drain the queue, stop the worker thread and shut the exporter down."""
+        """Attempts to drain the queue, stops the worker thread and shuts the exporter down."""
         return self._batch_processor.shutdown(timeout_millis=timeout_millis)
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
