@@ -201,11 +201,11 @@ def set_values(
 ) -> Context:
     """Return a new ``Context`` with multiple entries set in a single copy.
 
-    Accepts both plain string keys (such as those from :func:`create_key`) and
-    :class:`ContextKey` instances.
-
     Args:
-        values: Mapping of keys to values to set.
+        values: A ``dict`` or ``Mapping`` whose keys are ``str`` (such as from
+            :func:`create_key`) or :class:`ContextKey` instances. Unlike
+            :meth:`ContextKey.set`, values are not statically type-checked
+            against each :class:`ContextKey`'s type parameter.
         context: The context to copy; if None, the current context is used.
 
     Returns:
