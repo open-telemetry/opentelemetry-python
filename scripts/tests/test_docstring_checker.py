@@ -98,6 +98,24 @@ def test_missing_docstrings_are_reported(tmp_path):
     assert ("sample_pkg.mod.Thing.method", "missing-docstring", "") in gaps
 
 
+def test_missing_docstring_does_not_hide_other_gaps(tmp_path):
+    gaps = gaps_for(
+        tmp_path,
+        '''
+        """Module docstring."""
+
+
+        def compute(value: int) -> int:
+            return value
+        ''',
+    )
+    assert gaps == {
+        ("sample_pkg.mod.compute", "missing-docstring", ""),
+        ("sample_pkg.mod.compute", "undocumented-parameter", "value"),
+        ("sample_pkg.mod.compute", "missing-returns", ""),
+    }
+
+
 def test_undocumented_parameter_is_reported(tmp_path):
     gaps = gaps_for(
         tmp_path,

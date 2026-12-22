@@ -135,10 +135,10 @@ def gaps_of_function(function: Function, parameters_documented_elsewhere: set[st
     Returns:
         Every gap found.
     """
-    if function.docstring is None and function.name != "__init__":
-        return [Gap(function.path, "missing-docstring")]
-
     gaps: list[Gap] = []
+    if function.docstring is None and function.name != "__init__":
+        gaps.append(Gap(function.path, "missing-docstring"))
+
     documented: set[str] = documented_parameter_names(function) | parameters_documented_elsewhere
     for parameter in function.parameters:
         if parameter.name in PARAMETERS_NEVER_DOCUMENTED or parameter.name.startswith("_"):
