@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # pylint: disable=too-many-ancestors, unused-import
+
 from __future__ import annotations
 
 import math
@@ -158,6 +159,20 @@ class _Asynchronous(_Instrument, Asynchronous):
                         options: CallbackOptions,
                         callback: Generator[Iterable[Observation], CallbackOptions, None] = callback,
                     ) -> Iterable[Observation]:
+                        """Resume the generator callback and return what it yields next.
+
+                        ``callback`` is bound as a default argument so that each iteration of
+                        the enclosing loop captures its own generator rather than the last one.
+
+                        Args:
+                            options: The collection options to send into the generator.
+                            callback: The generator to resume. Bound at definition time, a
+                                caller never passes it.
+
+                        Returns:
+                            The observations the generator yields, or an empty list once the
+                            generator is exhausted.
+                        """
                         try:
                             return callback.send(options)
                         except StopIteration:
@@ -195,6 +210,8 @@ class _Asynchronous(_Instrument, Asynchronous):
 
 
 class Counter(_Synchronous, APICounter):
+    """Synchronous instrument for a quantity that only ever increases."""
+
     def __new__(cls, *args, **kwargs):
         if cls is Counter:
             raise TypeError("Counter must be instantiated via a meter.")
@@ -206,6 +223,17 @@ class Counter(_Synchronous, APICounter):
         attributes: Attributes = None,
         context: Context | None = None,
     ):
+        """Add a non-negative increment to the counter.
+
+        Args:
+            amount: How much to add. It has to be finite and non-negative.
+            attributes: Attributes to attach to the measurement, which decide
+                which time series within the metric stream it lands in.
+                ``None`` means no attributes.
+            context: The context to associate with the measurement, which is
+                what a trace-based exemplar filter inspects. ``None`` means
+                the context current at the moment of the call.
+        """
         if not self._is_enabled():
             super().add(amount, attributes=attributes, context=context)
             return
@@ -233,6 +261,8 @@ class Counter(_Synchronous, APICounter):
 
 
 class UpDownCounter(_Synchronous, APIUpDownCounter):
+    """Synchronous instrument for a quantity that rises and falls."""
+
     def __new__(cls, *args, **kwargs):
         if cls is UpDownCounter:
             raise TypeError("UpDownCounter must be instantiated via a meter.")
@@ -244,6 +274,18 @@ class UpDownCounter(_Synchronous, APIUpDownCounter):
         attributes: Attributes = None,
         context: Context | None = None,
     ):
+        """Add a signed delta to the counter.
+
+        Args:
+            amount: How much to add. It may be negative, and has to be
+                finite.
+            attributes: Attributes to attach to the measurement, which decide
+                which time series within the metric stream it lands in.
+                ``None`` means no attributes.
+            context: The context to associate with the measurement, which is
+                what a trace-based exemplar filter inspects. ``None`` means
+                the context current at the moment of the call.
+        """
         if not self._is_enabled():
             super().add(amount, attributes=attributes, context=context)
             return
@@ -268,6 +310,8 @@ class UpDownCounter(_Synchronous, APIUpDownCounter):
 
 
 class ObservableCounter(_Asynchronous, APIObservableCounter):
+    """Asynchronous instrument whose callbacks report a running total."""
+
     def __new__(cls, *args, **kwargs):
         if cls is ObservableCounter:
             raise TypeError("ObservableCounter must be instantiated via a meter.")
@@ -275,6 +319,8 @@ class ObservableCounter(_Asynchronous, APIObservableCounter):
 
 
 class ObservableUpDownCounter(_Asynchronous, APIObservableUpDownCounter):
+    """Asynchronous instrument whose callbacks report an additive total."""
+
     def __new__(cls, *args, **kwargs):
         if cls is ObservableUpDownCounter:
             raise TypeError("ObservableUpDownCounter must be instantiated via a meter.")
@@ -282,6 +328,8 @@ class ObservableUpDownCounter(_Asynchronous, APIObservableUpDownCounter):
 
 
 class Histogram(_Synchronous, APIHistogram):
+    """Synchronous instrument for the distribution of recorded values."""
+
     def __new__(cls, *args, **kwargs):
         if cls is Histogram:
             raise TypeError("Histogram must be instantiated via a meter.")
@@ -293,6 +341,18 @@ class Histogram(_Synchronous, APIHistogram):
         attributes: Attributes = None,
         context: Context | None = None,
     ):
+        """Record one value into the distribution.
+
+        Args:
+            amount: The value to record. It has to be finite and
+                non-negative.
+            attributes: Attributes to attach to the measurement, which decide
+                which time series within the metric stream it lands in.
+                ``None`` means no attributes.
+            context: The context to associate with the measurement, which is
+                what a trace-based exemplar filter inspects. ``None`` means
+                the context current at the moment of the call.
+        """
         if not self._is_enabled():
             super().record(amount, attributes=attributes, context=context)
             return
@@ -358,6 +418,8 @@ class Gauge(_Synchronous, APIGauge):
 
 
 class ObservableGauge(_Asynchronous, APIObservableGauge):
+    """Asynchronous instrument whose callbacks report a current value."""
+
     def __new__(cls, *args, **kwargs):
         if cls is ObservableGauge:
             raise TypeError("ObservableGauge must be instantiated via a meter.")
