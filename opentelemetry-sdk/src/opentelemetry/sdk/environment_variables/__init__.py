@@ -1,6 +1,8 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+"""The names of the environment variables the SDK reads."""
+
 # Explicit re-exports of the public parsing helpers.
 # pylint: disable=useless-import-alias
 from opentelemetry.sdk.environment_variables._internal import (
