@@ -244,6 +244,13 @@ showcontent = true
 format-command="ruff format --stdin-filename {filename}"
 
 [dependency-groups]
+asv = [
+    "asv",
+]
+asv-bench = [
+    "fastapi",
+    "uv",
+]
 # Packages define their own benchmark groups. The versions here apply to all of them through uv.lock.
 benchmark = [
     { include-group = "pytest" },
