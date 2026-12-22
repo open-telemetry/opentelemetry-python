@@ -61,7 +61,10 @@ To run an individual check without syncing the full workspace into `.venv`, use 
 uvx --with tox-uv tox -e spellcheck
 ```
 
-The checks and generators that use the `uv-venv-lock-runner` in [tox.ini](./tox.ini) each sync only their dependency group from `uv.lock`.
+The environments that use the `uv-venv-lock-runner` in [tox.ini](./tox.ini) each sync only their dependency groups from `uv.lock`.
+Each package defines a `lint` group, and a `benchmark` group if it has benchmarks, in its own `pyproject.toml`. List only what they need beyond the package's runtime dependencies, and run `uv lock` after changing a group. The root [pyproject.toml](./pyproject.toml) pins the shared tool versions.
+When adding a package, also map its `lint` and `benchmark` environments to the package directory under `package_root` in `tox.ini`. Otherwise they install the root project.
+The `test-some-package` environments install the package's `test-requirements` files instead, as do the `lint` and `docker-tests` environments for `opentelemetry-exporter-opencensus`, which requires an older protobuf version than `uv.lock`.
 Both `precommit` and `ruff` run all hooks using the `precommit` group.
 
 You can run `tox` with the following arguments:

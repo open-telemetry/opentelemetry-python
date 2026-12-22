@@ -39,6 +39,13 @@ http = [
 Homepage = "https://github.com/open-telemetry/opentelemetry-python/tree/main/exporter/opentelemetry-exporter-otlp-common"
 Repository = "https://github.com/open-telemetry/opentelemetry-python"
 
+[dependency-groups]
+lint = [
+  "pylint",
+  "pytest",
+  "opentelemetry-exporter-http-transport[requests,urllib3]",
+]
+
 [tool.hatch.version]
 path = "src/opentelemetry/exporter/otlp/common/version/__init__.py"
 
