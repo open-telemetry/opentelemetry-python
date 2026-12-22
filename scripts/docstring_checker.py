@@ -69,7 +69,8 @@ class Gap:
         """Render the gap as one line of the report.
 
         Returns:
-            The qualified name, the rule and the detail, separated by spaces.
+            The qualified name, a colon, the rule, and the detail in
+            parentheses when there is one.
         """
         suffix: str = f" ({self.detail})" if self.detail else ""
         return f"{self.path}: {self.rule}{suffix}"
