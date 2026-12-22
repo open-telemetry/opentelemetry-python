@@ -243,6 +243,21 @@ showcontent = true
 format-command="ruff format --stdin-filename {filename}"
 
 [dependency-groups]
+benchmark = [
+    { include-group = "pytest" },
+    "pytest-benchmark==4.0.0",
+    "opentelemetry-api",
+    "opentelemetry-sdk",
+    "opentelemetry-semantic-conventions",
+    "opentelemetry-test-utils",
+    "opentelemetry-proto",
+    "opentelemetry-proto-json",
+    "opentelemetry-exporter-otlp-common",
+    "opentelemetry-exporter-otlp-json-common",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-exporter-otlp-proto-grpc",
+    "opentelemetry-propagator-b3",
+]
 dev = [
     { include-group = "tox" },
     { include-group = "precommit" },
@@ -268,12 +283,82 @@ docs = [
     "opentelemetry-exporter-otlp-proto-http[requests]",
     "opentelemetry-exporter-otlp-proto-grpc",
 ]
+docker-tests = [
+    { include-group = "pytest" },
+    "inline-snapshot==0.34.2",
+    "prometheus-client",
+    "opentelemetry-api",
+    "opentelemetry-sdk",
+    "opentelemetry-semantic-conventions",
+    "opentelemetry-test-utils",
+    "opentelemetry-proto",
+    "opentelemetry-proto-json",
+    "opentelemetry-exporter-http-transport[requests]",
+    "opentelemetry-exporter-otlp",
+    "opentelemetry-exporter-otlp-common",
+    "opentelemetry-exporter-otlp-json-common",
+    "opentelemetry-exporter-otlp-json-file",
+    "opentelemetry-exporter-otlp-json-http",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-exporter-otlp-proto-grpc",
+    "opentelemetry-exporter-otlp-proto-http",
+    "opentelemetry-exporter-prometheus",
+]
+docker-tests-declconfig = [
+    { include-group = "docker-tests" },
+    "pytest-xdist==3.8.0",
+    "testcontainers==4.13.3",
+    "cryptography",
+    "jsonschema",
+    "pyyaml",
+    "opentelemetry-configuration",
+    "opentelemetry-propagator-b3",
+    "opentelemetry-propagator-jaeger",
+]
 generate-config-models = [
     "datamodel-code-generator[ruff]",
 ]
 generate-workflows = [
     "tox",
     "Jinja2",
+]
+getting-started = [
+    "flask~=2.3",
+    "requests~=2.7",
+]
+license-header-check = []
+lint = [
+    { include-group = "pytest" },
+    "pylint==4.0.9",
+    "mocket==3.14.1",
+    "prometheus-client",
+    "psutil",
+    "PySocks",
+    "opentelemetry-api",
+    "opentelemetry-sdk",
+    "opentelemetry-configuration",
+    "opentelemetry-semantic-conventions",
+    "opentelemetry-test-utils",
+    "opentelemetry-proto",
+    "opentelemetry-proto-json",
+    "opentelemetry-codegen-json",
+    "opentelemetry-exporter-http-transport[urllib3,requests]",
+    "opentelemetry-exporter-otlp",
+    "opentelemetry-exporter-otlp-common",
+    "opentelemetry-exporter-otlp-json-common",
+    "opentelemetry-exporter-otlp-json-file",
+    "opentelemetry-exporter-otlp-json-http",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-exporter-otlp-proto-grpc",
+    "opentelemetry-exporter-otlp-proto-http",
+    "opentelemetry-exporter-prometheus",
+    "opentelemetry-exporter-zipkin",
+    "opentelemetry-exporter-zipkin-json",
+    "opentelemetry-exporter-zipkin-proto-http",
+    "opentelemetry-propagator-b3",
+    "opentelemetry-propagator-jaeger",
+    "opentelemetry-opencensus-shim",
+    "opentelemetry-opentracing-shim",
 ]
 precommit = [
     "pre-commit",
@@ -283,8 +368,18 @@ public-symbols-check = [
     "griffe~=1.15",
     { include-group = "toml" },
 ]
+pytest = [
+    "pytest==9.0.3",
+]
+shellcheck = [
+    "shellcheck-py",
+]
 spellcheck = [
     "codespell",
+]
+test-scripts = [
+    { include-group = "pytest" },
+    { include-group = "toml" },
 ]
 toml = [
     "toml",
@@ -295,6 +390,15 @@ towncrier = [
 tox = [
     "tox",
     "tox-uv>=1.30.0",
+]
+tracecontext = [
+    { include-group = "pytest" },
+    "aiohttp~=3.6",
+    "flask~=2.3",
+    "requests~=2.7",
+    "opentelemetry-api",
+    "opentelemetry-sdk",
+    "opentelemetry-semantic-conventions",
 ]
 twine = [
     "twine",
