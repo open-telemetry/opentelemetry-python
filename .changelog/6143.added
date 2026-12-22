@@ -1,0 +1,1 @@
+Add a `docstring-check` CI job that fails when a pull request adds an undocumented public API object
