@@ -62,7 +62,8 @@ uvx --with tox-uv tox -e spellcheck
 ```
 
 The environments that use the `uv-venv-lock-runner` in [tox.ini](./tox.ini) each sync only their dependency groups from `uv.lock`.
-All `lint` environments share the `lint` group and all `benchmark` environments share the `benchmark` group, so add any new dependency they need to that group in [pyproject.toml](./pyproject.toml) and run `uv lock`.
+Each package defines a `lint` group in its own `pyproject.toml` with what linting needs beyond the package's runtime dependencies. All `benchmark` environments share the `benchmark` group in the root [pyproject.toml](./pyproject.toml). Run `uv lock` after changing a group.
+When adding a package, also map its `lint` environment to the package directory under `package_root` in `tox.ini`. Otherwise the environment installs the root project.
 The `test-some-package` environments install the package's `test-requirements` files instead, as do the `lint` and `docker-tests` environments for `opentelemetry-exporter-opencensus`, which requires an older protobuf version than `uv.lock`.
 Both `precommit` and `ruff` run all hooks using the `precommit` group.
 

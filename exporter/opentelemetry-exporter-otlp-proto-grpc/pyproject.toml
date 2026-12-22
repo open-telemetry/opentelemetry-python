@@ -58,6 +58,13 @@ gcp-auth = [
   "opentelemetry-exporter-credential-provider-gcp >= 0.59b0",
 ]
 
+[dependency-groups]
+lint = [
+  "pylint",
+  "pytest",
+  "opentelemetry-test-utils",
+]
+
 [tool.hatch.version]
 path = "src/opentelemetry/exporter/otlp/proto/grpc/version/__init__.py"
 

@@ -28,6 +28,8 @@ members = [
     "opentelemetry-exporter-zipkin",
     "opentelemetry-exporter-zipkin-json",
     "opentelemetry-exporter-zipkin-proto-http",
+    "opentelemetry-opencensus-shim",
+    "opentelemetry-opentracing-shim",
     "opentelemetry-propagator-b3",
     "opentelemetry-propagator-jaeger",
     "opentelemetry-proto",
@@ -2151,8 +2153,22 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [{ name = "typing-extensions", specifier = ">=4.5.0" }]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
 
 [[package]]
 name = "opentelemetry-codegen-json"
@@ -2163,10 +2179,24 @@ dependencies = [
     { name = "types-protobuf" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "pylint" },
+    { name = "pytest" },
+    { name = "typing-extensions" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "protobuf", specifier = ">=4.25.3" },
     { name = "types-protobuf", specifier = ">=4.24" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "pylint" },
+    { name = "pytest" },
+    { name = "typing-extensions" },
 ]
 
 [[package]]
@@ -2179,12 +2209,24 @@ dependencies = [
     { name = "pyyaml" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "jsonschema", specifier = ">=4.0" },
     { name = "opentelemetry-api", editable = "opentelemetry-api" },
     { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
     { name = "pyyaml", specifier = ">=5.4" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -2217,6 +2259,15 @@ urllib3 = [
     { name = "urllib3" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "mocket" },
+    { name = "pylint" },
+    { name = "pytest" },
+    { name = "requests" },
+    { name = "urllib3" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-api", editable = "opentelemetry-api" },
@@ -2224,6 +2275,15 @@ requires-dist = [
     { name = "urllib3", marker = "extra == 'urllib3'", specifier = ">=1.26" },
 ]
 provides-extras = ["requests", "urllib3"]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "mocket" },
+    { name = "pylint" },
+    { name = "pytest" },
+    { name = "requests" },
+    { name = "urllib3" },
+]
 
 [[package]]
 name = "opentelemetry-exporter-otlp"
@@ -2233,10 +2293,24 @@ dependencies = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-exporter-otlp-proto-grpc", editable = "exporter/opentelemetry-exporter-otlp-proto-grpc" },
     { name = "opentelemetry-exporter-otlp-proto-http", editable = "exporter/opentelemetry-exporter-otlp-proto-http" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -2251,12 +2325,26 @@ http = [
     { name = "opentelemetry-exporter-http-transport" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-exporter-http-transport", extra = ["requests", "urllib3"] },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-exporter-http-transport", marker = "extra == 'http'", editable = "exporter/opentelemetry-exporter-http-transport" },
     { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
 ]
 provides-extras = ["http"]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-exporter-http-transport", extras = ["requests", "urllib3"], editable = "exporter/opentelemetry-exporter-http-transport" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
 
 [[package]]
 name = "opentelemetry-exporter-otlp-json-common"
@@ -2266,10 +2354,24 @@ dependencies = [
     { name = "opentelemetry-sdk" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-exporter-otlp-proto-common" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-proto-json", editable = "opentelemetry-proto-json" },
     { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-exporter-otlp-proto-common", editable = "exporter/opentelemetry-exporter-otlp-proto-common" },
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -2281,11 +2383,25 @@ dependencies = [
     { name = "opentelemetry-sdk" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-exporter-otlp-common", editable = "exporter/opentelemetry-exporter-otlp-common" },
     { name = "opentelemetry-exporter-otlp-json-common", editable = "exporter/opentelemetry-exporter-otlp-json-common" },
     { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -2299,6 +2415,14 @@ dependencies = [
     { name = "opentelemetry-sdk" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "mocket" },
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-exporter-http-transport", extras = ["urllib3"], editable = "exporter/opentelemetry-exporter-http-transport" },
@@ -2308,6 +2432,14 @@ requires-dist = [
     { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
 ]
 
+[package.metadata.requires-dev]
+lint = [
+    { name = "mocket" },
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [[package]]
 name = "opentelemetry-exporter-otlp-proto-common"
 source = { editable = "exporter/opentelemetry-exporter-otlp-proto-common" }
@@ -2315,8 +2447,22 @@ dependencies = [
     { name = "opentelemetry-proto" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [{ name = "opentelemetry-proto", editable = "opentelemetry-proto" }]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
 
 [[package]]
 name = "opentelemetry-exporter-otlp-proto-grpc"
@@ -2338,6 +2484,13 @@ gcp-auth = [
     { name = "opentelemetry-exporter-credential-provider-gcp" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "googleapis-common-protos", specifier = "~=1.57" },
@@ -2354,6 +2507,13 @@ requires-dist = [
     { name = "typing-extensions", specifier = ">=4.6.0" },
 ]
 provides-extras = ["gcp-auth"]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
 
 [[package]]
 name = "opentelemetry-exporter-otlp-proto-http"
@@ -2379,6 +2539,14 @@ requests = [
     { name = "requests" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "mocket" },
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "googleapis-common-protos", specifier = "~=1.52" },
@@ -2396,6 +2564,14 @@ requires-dist = [
 ]
 provides-extras = ["gcp-auth", "requests"]
 
+[package.metadata.requires-dev]
+lint = [
+    { name = "mocket" },
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [[package]]
 name = "opentelemetry-exporter-prometheus"
 source = { editable = "exporter/opentelemetry-exporter-prometheus" }
@@ -2405,11 +2581,25 @@ dependencies = [
     { name = "prometheus-client" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-api", editable = "opentelemetry-api" },
     { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
     { name = "prometheus-client", specifier = ">=0.5.0,<1.0.0" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -2420,10 +2610,22 @@ dependencies = [
     { name = "opentelemetry-exporter-zipkin-proto-http" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-exporter-zipkin-json", editable = "exporter/opentelemetry-exporter-zipkin-json" },
     { name = "opentelemetry-exporter-zipkin-proto-http", editable = "exporter/opentelemetry-exporter-zipkin-proto-http" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -2435,11 +2637,25 @@ dependencies = [
     { name = "requests" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-api", editable = "opentelemetry-api" },
     { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
     { name = "requests", specifier = "~=2.7" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -2453,6 +2669,13 @@ dependencies = [
     { name = "requests" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-api", editable = "opentelemetry-api" },
@@ -2460,6 +2683,13 @@ requires-dist = [
     { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
     { name = "protobuf", specifier = ">=3.20,<8.0" },
     { name = "requests", specifier = "~=2.7" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -2471,11 +2701,25 @@ dependencies = [
     { name = "wrapt" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-sdk" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opencensus", specifier = ">=0.11.0" },
-    { name = "opentelemetry-api", specifier = "~=1.3" },
+    { name = "opentelemetry-api", editable = "opentelemetry-api" },
     { name = "wrapt", specifier = "~=1.0" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -2487,11 +2731,25 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
-    { name = "opentelemetry-api", specifier = "~=1.3" },
+    { name = "opentelemetry-api", editable = "opentelemetry-api" },
     { name = "opentracing", specifier = "~=2.0" },
     { name = "typing-extensions", specifier = ">=4.5.0" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -2502,10 +2760,24 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-sdk" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-api", editable = "opentelemetry-api" },
     { name = "typing-extensions", specifier = ">=4.5.0" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -2515,8 +2787,22 @@ dependencies = [
     { name = "opentelemetry-api" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [{ name = "opentelemetry-api", editable = "opentelemetry-api" }]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
 
 [[package]]
 name = "opentelemetry-proto"
@@ -2525,12 +2811,38 @@ dependencies = [
     { name = "protobuf" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [{ name = "protobuf", specifier = ">=5.0,<8.0" }]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "pylint" },
+    { name = "pytest" },
+]
 
 [[package]]
 name = "opentelemetry-proto-json"
 source = { editable = "opentelemetry-proto-json" }
+
+[package.dev-dependencies]
+lint = [
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "pylint" },
+    { name = "pytest" },
+]
 
 [[package]]
 name = "opentelemetry-python"
@@ -2661,42 +2973,18 @@ generate-workflows = [
     { name = "jinja2" },
     { name = "tox" },
 ]
-getting-started = [
-    { name = "flask" },
-    { name = "requests" },
-]
 lint = [
-    { name = "mocket" },
-    { name = "opentelemetry-api" },
-    { name = "opentelemetry-codegen-json" },
-    { name = "opentelemetry-configuration" },
-    { name = "opentelemetry-exporter-http-transport", extra = ["requests", "urllib3"] },
-    { name = "opentelemetry-exporter-otlp" },
-    { name = "opentelemetry-exporter-otlp-common" },
-    { name = "opentelemetry-exporter-otlp-json-common" },
-    { name = "opentelemetry-exporter-otlp-json-file" },
-    { name = "opentelemetry-exporter-otlp-json-http" },
-    { name = "opentelemetry-exporter-otlp-proto-common" },
-    { name = "opentelemetry-exporter-otlp-proto-grpc" },
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-exporter-prometheus" },
-    { name = "opentelemetry-exporter-zipkin" },
-    { name = "opentelemetry-exporter-zipkin-json" },
-    { name = "opentelemetry-exporter-zipkin-proto-http" },
-    { name = "opentelemetry-opencensus-shim" },
-    { name = "opentelemetry-opentracing-shim" },
-    { name = "opentelemetry-propagator-b3" },
-    { name = "opentelemetry-propagator-jaeger" },
-    { name = "opentelemetry-proto" },
-    { name = "opentelemetry-proto-json" },
-    { name = "opentelemetry-sdk" },
-    { name = "opentelemetry-semantic-conventions" },
-    { name = "opentelemetry-test-utils" },
-    { name = "prometheus-client" },
-    { name = "psutil" },
     { name = "pylint" },
-    { name = "pysocks" },
     { name = "pytest" },
+]
+lint-getting-started = [
+    { name = "flask" },
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-exporter-otlp-proto-grpc" },
+    { name = "opentelemetry-sdk" },
+    { name = "pylint" },
+    { name = "pytest" },
+    { name = "requests" },
 ]
 precommit = [
     { name = "pre-commit" },
@@ -2886,43 +3174,19 @@ generate-workflows = [
     { name = "jinja2" },
     { name = "tox" },
 ]
-getting-started = [
-    { name = "flask", specifier = "~=2.3" },
-    { name = "requests", specifier = "~=2.7" },
-]
 license-header-check = []
 lint = [
-    { name = "mocket", specifier = "==3.14.1" },
-    { name = "opentelemetry-api", editable = "opentelemetry-api" },
-    { name = "opentelemetry-codegen-json", editable = "codegen/opentelemetry-codegen-json" },
-    { name = "opentelemetry-configuration", editable = "opentelemetry-configuration" },
-    { name = "opentelemetry-exporter-http-transport", extras = ["urllib3", "requests"], editable = "exporter/opentelemetry-exporter-http-transport" },
-    { name = "opentelemetry-exporter-otlp", editable = "exporter/opentelemetry-exporter-otlp" },
-    { name = "opentelemetry-exporter-otlp-common", editable = "exporter/opentelemetry-exporter-otlp-common" },
-    { name = "opentelemetry-exporter-otlp-json-common", editable = "exporter/opentelemetry-exporter-otlp-json-common" },
-    { name = "opentelemetry-exporter-otlp-json-file", editable = "exporter/opentelemetry-exporter-otlp-json-file" },
-    { name = "opentelemetry-exporter-otlp-json-http", editable = "exporter/opentelemetry-exporter-otlp-json-http" },
-    { name = "opentelemetry-exporter-otlp-proto-common", editable = "exporter/opentelemetry-exporter-otlp-proto-common" },
-    { name = "opentelemetry-exporter-otlp-proto-grpc", editable = "exporter/opentelemetry-exporter-otlp-proto-grpc" },
-    { name = "opentelemetry-exporter-otlp-proto-http", editable = "exporter/opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-exporter-prometheus", editable = "exporter/opentelemetry-exporter-prometheus" },
-    { name = "opentelemetry-exporter-zipkin", editable = "exporter/opentelemetry-exporter-zipkin" },
-    { name = "opentelemetry-exporter-zipkin-json", editable = "exporter/opentelemetry-exporter-zipkin-json" },
-    { name = "opentelemetry-exporter-zipkin-proto-http", editable = "exporter/opentelemetry-exporter-zipkin-proto-http" },
-    { name = "opentelemetry-opencensus-shim", editable = "shim/opentelemetry-opencensus-shim" },
-    { name = "opentelemetry-opentracing-shim", editable = "shim/opentelemetry-opentracing-shim" },
-    { name = "opentelemetry-propagator-b3", editable = "propagator/opentelemetry-propagator-b3" },
-    { name = "opentelemetry-propagator-jaeger", editable = "propagator/opentelemetry-propagator-jaeger" },
-    { name = "opentelemetry-proto", editable = "opentelemetry-proto" },
-    { name = "opentelemetry-proto-json", editable = "opentelemetry-proto-json" },
-    { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
-    { name = "opentelemetry-semantic-conventions", editable = "opentelemetry-semantic-conventions" },
-    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
-    { name = "prometheus-client" },
-    { name = "psutil" },
     { name = "pylint", specifier = "==4.0.9" },
-    { name = "pysocks" },
     { name = "pytest", specifier = "==9.0.3" },
+]
+lint-getting-started = [
+    { name = "flask", specifier = "~=2.3" },
+    { name = "opentelemetry-api", editable = "opentelemetry-api" },
+    { name = "opentelemetry-exporter-otlp-proto-grpc", editable = "exporter/opentelemetry-exporter-otlp-proto-grpc" },
+    { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
+    { name = "pylint", specifier = "==4.0.9" },
+    { name = "pytest", specifier = "==9.0.3" },
+    { name = "requests", specifier = "~=2.7" },
 ]
 precommit = [{ name = "pre-commit" }]
 public-symbols-check = [
@@ -2990,6 +3254,13 @@ file-configuration = [
     { name = "opentelemetry-configuration" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-api", editable = "opentelemetry-api" },
@@ -2999,6 +3270,13 @@ requires-dist = [
 ]
 provides-extras = ["file-configuration"]
 
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-test-utils", editable = "tests/opentelemetry-test-utils" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [[package]]
 name = "opentelemetry-semantic-conventions"
 source = { editable = "opentelemetry-semantic-conventions" }
@@ -3007,10 +3285,22 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-api", editable = "opentelemetry-api" },
     { name = "typing-extensions", specifier = ">=4.5.0" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -3023,12 +3313,28 @@ dependencies = [
     { name = "requests" },
 ]
 
+[package.dev-dependencies]
+lint = [
+    { name = "opentelemetry-exporter-otlp-proto-grpc" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "pylint" },
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "asgiref", specifier = "~=3.0" },
     { name = "opentelemetry-api", editable = "opentelemetry-api" },
     { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
     { name = "requests", specifier = "~=2.28" },
+]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "opentelemetry-exporter-otlp-proto-grpc", editable = "exporter/opentelemetry-exporter-otlp-proto-grpc" },
+    { name = "opentelemetry-exporter-otlp-proto-http", editable = "exporter/opentelemetry-exporter-otlp-proto-http" },
+    { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [[package]]
@@ -3733,15 +4039,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/fb/6c/ba4bbee22e76af700ea593a1d8701e3225080956753bee9750dcc25e2649/pyright-1.1.405.tar.gz", hash = "sha256:5c2a30e1037af27eb463a1cc0b9f6d65fec48478ccf092c1ac28385a15c55763", size = 4068319, upload-time = "2025-09-04T03:37:06.776Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d5/1a/524f832e1ff1962a22a1accc775ca7b143ba2e9f5924bb6749dce566784a/pyright-1.1.405-py3-none-any.whl", hash = "sha256:a2cb13700b5508ce8e5d4546034cb7ea4aedb60215c6c33f56cec7f53996035a", size = 5905038, upload-time = "2025-09-04T03:37:04.913Z" },
-]
-
-[[package]]
-name = "pysocks"
-version = "1.7.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/bd/11/293dd436aea955d45fc4e8a35b6ae7270f5b8e00b53cf6c024c83b657a11/PySocks-1.7.1.tar.gz", hash = "sha256:3f8804571ebe159c380ac6de37643bb4685970655d3bba243530d6558b799aa0", size = 284429, upload-time = "2019-09-20T02:07:35.714Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/8d/59/b4572118e098ac8e46e399a1dd0f2d85403ce8bbaad9ec79373ed6badaf9/PySocks-1.7.1-py3-none-any.whl", hash = "sha256:2725bd0a9925919b9b51739eea5f9e2bae91e83288108a9ad338b2e3a4435ee5", size = 16725, upload-time = "2019-09-20T02:06:22.938Z" },
 ]
 
 [[package]]
