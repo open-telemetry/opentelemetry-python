@@ -306,6 +306,10 @@ docker-tests-declconfig = [
     "opentelemetry-propagator-b3",
     "opentelemetry-propagator-jaeger",
 ]
+docstring-check = [
+    "griffe~=1.15",
+    { include-group = "toml" },
+]
 generate-config-models = [
     "datamodel-code-generator[ruff]",
 ]
@@ -345,6 +349,7 @@ spellcheck = [
     "codespell",
 ]
 test-scripts = [
+    "griffe~=1.15",
     { include-group = "pytest" },
     { include-group = "toml" },
 ]
