@@ -76,6 +76,8 @@ You can run `tox` with the following arguments:
 - `tox -e lint-some-package` to run lint checks on `some-package`
 - `tox -e generate-workflows` to run creation of new CI workflows if tox environments have been updated
 - `tox -e generate-config-models` to regenerate configuration models from the local JSON schema
+- `tox -e generate-proto` and `tox -e generate-proto-json` to regenerate the OTLP protobuf and JSON code
+- `tox -e generate-zipkin-proto` to regenerate the Zipkin protobuf code
 - `tox -e ruff` to run ruff linter and formatter checks against the entire codebase
 - `tox -e typecheck` to run pyright against entire code base.
 - `tox -e public-symbols-check` to run public_symbols_checker.py.

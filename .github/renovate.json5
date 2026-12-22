@@ -21,7 +21,6 @@
     },
     ignorePaths: [
       ".github/renovate.json5",
-      "gen-requirements.txt",
       // pyproject.toml files are intentionally excluded: package versions are managed
       // by the release process and are not auto-updated by Renovate.
       "*/**/pyproject.toml",
@@ -98,6 +97,12 @@
         // Keep type checker upgrades out of the patch group so typecheck changes are reviewed on their own.
         groupName: "pyright",
         matchPackageNames: ["pyright"],
+      },
+      {
+        // These versions determine which protobuf runtimes the generated code supports, so bump them by hand.
+        matchFileNames: ["pyproject.toml"],
+        matchPackageNames: ["grpcio-tools", "mypy-protobuf"],
+        enabled: false,
       },
       {
         groupName: "docs deps",

@@ -31,6 +31,12 @@ dependencies = [
 [tool.uv]
 package = false # https://docs.astral.sh/uv/reference/settings/#package
 required-version = ">=0.6.0"
+# grpcio-tools in generate-proto requires protobuf 5. Without these entries uv would
+# lock protobuf 5 for every other group too.
+conflicts = [
+  [{ group = "generate-proto" }, { group = "docs" }],
+  [{ group = "generate-proto" }, { group = "typecheck" }],
+]
 
 [tool.uv.sources]
 opentelemetry-api = { workspace = true}
@@ -270,6 +276,14 @@ docs = [
 ]
 generate-config-models = [
     "datamodel-code-generator[ruff]",
+]
+generate-proto = [
+    # Use caution when bumping this version to ensure compatibility with the currently supported protobuf version.
+    # Pinning this to the oldest grpcio version that supports protobuf 5 helps avoid RuntimeWarning messages
+    # from the generated protobuf code and ensures continued stability for newer grpcio versions.
+    "grpcio-tools==1.63.2",
+    "mypy-protobuf~=3.5.0",
+    "opentelemetry-codegen-json",
 ]
 generate-workflows = [
     "tox",

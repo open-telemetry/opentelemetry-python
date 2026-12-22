@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.10"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -8,6 +8,13 @@ resolution-markers = [
     "python_full_version >= '3.11' and python_full_version < '3.13'",
     "python_full_version < '3.11'",
 ]
+conflicts = [[
+    { package = "opentelemetry-python", group = "docs" },
+    { package = "opentelemetry-python", group = "generate-proto" },
+], [
+    { package = "opentelemetry-python", group = "generate-proto" },
+    { package = "opentelemetry-python", group = "typecheck" },
+]]
 
 [manifest]
 members = [
@@ -69,7 +76,7 @@ name = "asgiref"
 version = "3.12.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "typing-extensions", marker = "python_full_version < '3.11'" },
+    { name = "typing-extensions", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/e6/26/3b59f2bdae5f640389becb1f673cded775287f5fc4f816309d9ca9a3f93d/asgiref-3.12.1.tar.gz", hash = "sha256:59dcb51c272ad209d59bed5708a64a333083e86017d7fcdd67498eeab7784340", size = 42378, upload-time = "2026-07-14T09:56:18.087Z" }
 wheels = [
@@ -111,14 +118,14 @@ resolution-markers = [
     "python_full_version < '3.11'",
 ]
 dependencies = [
-    { name = "click" },
-    { name = "mypy-extensions" },
-    { name = "packaging" },
-    { name = "pathspec" },
-    { name = "platformdirs" },
-    { name = "pytokens" },
-    { name = "tomli" },
-    { name = "typing-extensions" },
+    { name = "click", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "mypy-extensions", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "packaging", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "pathspec", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "platformdirs", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "pytokens", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "tomli", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/f8/65/a9611a6ec0a8c88d86e59385da02d68d9533f7e86a05913d20c67be54029/black-26.10.1.tar.gz", hash = "sha256:5f9f83beae62437e060dafd53d7f1fc327e3d3494f74d72ee5c2b73eb90fc4e7", size = 741979, upload-time = "2026-10-10T04:13:40.776Z" }
 wheels = [
@@ -161,12 +168,12 @@ resolution-markers = [
     "python_full_version >= '3.11' and python_full_version < '3.13'",
 ]
 dependencies = [
-    { name = "click" },
-    { name = "mypy-extensions" },
-    { name = "packaging" },
-    { name = "pathspec" },
-    { name = "platformdirs" },
-    { name = "pytokens" },
+    { name = "click", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "mypy-extensions", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "packaging", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "pathspec", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "platformdirs", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "pytokens", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/ae/75/6e8df782e8cb88333caac12ec491cd45e350acb6829d6287015fa0f2257e/black-26.12.0.tar.gz", hash = "sha256:2b60cd9e63f3d3e792766392fcefc6319a5d061d087a923e4d794df908c53824", size = 803196, upload-time = "2026-12-06T03:35:54.514Z" }
 wheels = [
@@ -221,7 +228,7 @@ name = "cffi"
 version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9e/ef/008a1939e372c06329a3fce4279c02f328488f3526744906eeec3da7ad5f/cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be", size = 530807, upload-time = "2026-08-03T21:21:18.939Z" }
 wheels = [
@@ -427,7 +434,7 @@ name = "click"
 version = "8.4.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32'" },
+    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/76/d4/81420972a676e8ffea40450d8c8c92943e7218a78fe9b64359836cc9876b/click-8.4.2.tar.gz", hash = "sha256:9a6cea6e60b17ebe0a44c5cc636d94f09bd66142c1cd7d8b4cd731c4917a15f6", size = 338000, upload-time = "2026-06-24T17:45:15.148Z" }
 wheels = [
@@ -457,8 +464,8 @@ name = "cryptography"
 version = "50.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cffi", marker = "platform_python_implementation != 'PyPy'" },
-    { name = "typing-extensions", marker = "python_full_version < '3.11'" },
+    { name = "cffi", marker = "platform_python_implementation != 'PyPy' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/de/41/6cbdcf9142d00fe82836fbb51e503e58088575cf7a0fe1dbff6695bf0840/cryptography-50.0.0.tar.gz", hash = "sha256:eeac2acb5a20ed25e0ad6d1df9891a520b78b404266b6d11778f25d5d691a6c9", size = 880201, upload-time = "2026-07-31T14:25:10.11Z" }
 wheels = [
@@ -517,16 +524,16 @@ resolution-markers = [
     "python_full_version < '3.11'",
 ]
 dependencies = [
-    { name = "argcomplete" },
-    { name = "black", version = "26.10.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'emscripten'" },
-    { name = "genson" },
-    { name = "inflect" },
-    { name = "isort", marker = "sys_platform != 'emscripten'" },
-    { name = "jinja2" },
-    { name = "pydantic", version = "2.13.4", source = { registry = "https://pypi.org/simple" } },
-    { name = "pyyaml" },
-    { name = "tomli" },
-    { name = "typing-extensions" },
+    { name = "argcomplete", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "black", version = "26.10.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' and sys_platform != 'emscripten') or (python_full_version >= '3.11' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (python_full_version >= '3.11' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck') or (sys_platform == 'emscripten' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (sys_platform == 'emscripten' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "genson", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "inflect", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "isort", marker = "(python_full_version < '3.11' and sys_platform != 'emscripten') or (python_full_version >= '3.11' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (python_full_version >= '3.11' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck') or (sys_platform == 'emscripten' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (sys_platform == 'emscripten' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "jinja2", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "pydantic", version = "2.13.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "pyyaml", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "tomli", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/b1/1b/1102c045161715e2dc3cf1664b8dbc71b5681e91b6cd368d4386447580eb/datamodel_code_generator-0.92.0.tar.gz", hash = "sha256:1f4537e6a5970d104b781d833443b3ba34b246105de396e5368f8a58bc7bd9c2", size = 9489462, upload-time = "2026-11-10T03:38:35.45Z" }
 wheels = [
@@ -535,7 +542,7 @@ wheels = [
 
 [package.optional-dependencies]
 ruff = [
-    { name = "ruff" },
+    { name = "ruff", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 
 [[package]]
@@ -549,16 +556,16 @@ resolution-markers = [
     "python_full_version >= '3.11' and python_full_version < '3.13'",
 ]
 dependencies = [
-    { name = "argcomplete" },
-    { name = "black", version = "26.12.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'emscripten'" },
-    { name = "genson" },
-    { name = "inflect" },
-    { name = "isort", marker = "sys_platform != 'emscripten'" },
-    { name = "jinja2" },
-    { name = "pydantic", version = "2.13.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
-    { name = "pydantic", version = "2.14.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
-    { name = "pyyaml" },
-    { name = "typing-extensions" },
+    { name = "argcomplete", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "black", version = "26.12.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and sys_platform != 'emscripten') or (python_full_version < '3.11' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (python_full_version < '3.11' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck') or (sys_platform == 'emscripten' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (sys_platform == 'emscripten' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "genson", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "inflect", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "isort", marker = "(python_full_version >= '3.11' and sys_platform != 'emscripten') or (python_full_version < '3.11' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (python_full_version < '3.11' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck') or (sys_platform == 'emscripten' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (sys_platform == 'emscripten' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "jinja2", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "pydantic", version = "2.13.4", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and python_full_version < '3.15') or (python_full_version < '3.11' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (python_full_version < '3.11' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck') or (python_full_version >= '3.15' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (python_full_version >= '3.15' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "pydantic", version = "2.14.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "pyyaml", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "typing-extensions", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/cb/43/23efbc72adf82c2a3f6e78fd088c2123d6a9a018bce2defdfc53a366f356/datamodel_code_generator-0.110.0.tar.gz", hash = "sha256:06c9ee97fae828f42171f42833a1d7ff3af6456fc8a0e8cc6bbd18fc63943a96", size = 15197413, upload-time = "2026-12-08T17:33:13.539Z" }
 wheels = [
@@ -567,7 +574,7 @@ wheels = [
 
 [package.optional-dependencies]
 ruff = [
-    { name = "ruff" },
+    { name = "ruff", marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 
 [[package]]
@@ -654,10 +661,10 @@ version = "2.46.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "google-auth" },
-    { name = "googleapis-common-protos" },
+    { name = "googleapis-common-protos", version = "1.75.1", source = { registry = "https://pypi.org/simple" } },
     { name = "opentelemetry-api" },
     { name = "proto-plus" },
-    { name = "protobuf" },
+    { name = "protobuf", version = "7.35.1", source = { registry = "https://pypi.org/simple" } },
     { name = "requests" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/32/28/cf3f3082e69cb8aaa230a67fd0c346e9147ae362584497ac971b6799f646/google_api_core-2.46.2.tar.gz", hash = "sha256:5904871e1779d85dbf44768ec8f3927c736816bc4a18ad824e2aa18e9e91623f", size = 319589, upload-time = "2026-12-15T19:27:28.25Z" }
@@ -680,10 +687,36 @@ wheels = [
 
 [[package]]
 name = "googleapis-common-protos"
+version = "1.75.0"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.15'",
+    "python_full_version == '3.14.*'",
+    "python_full_version == '3.13.*'",
+    "python_full_version >= '3.11' and python_full_version < '3.13'",
+    "python_full_version < '3.11'",
+]
+dependencies = [
+    { name = "protobuf", version = "5.29.6", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-20-opentelemetry-python-generate-proto'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b5/c8/f439cffde755cffa462bfbb156278fa6f9d09119719af9814b858fd4f81f/googleapis_common_protos-1.75.0.tar.gz", hash = "sha256:53a062ff3c32552fbd62c11fe23768b78e4ddf0494d5e5fd97d3f4689c75fbbd", size = 151035, upload-time = "2026-05-07T08:04:49.423Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e7/c8/e2645aa8ed02fd4c7a2f59d68783b65b1f3cbdfe39a6308e156509d1fee8/googleapis_common_protos-1.75.0-py3-none-any.whl", hash = "sha256:961ed60399c457ceb0ee8f285a84c870aabc9c6a832b9d37bb281b5bebde43ed", size = 300631, upload-time = "2026-05-07T08:03:30.345Z" },
+]
+
+[[package]]
+name = "googleapis-common-protos"
 version = "1.75.1"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.15'",
+    "python_full_version == '3.14.*'",
+    "python_full_version == '3.13.*'",
+    "python_full_version >= '3.11' and python_full_version < '3.13'",
+    "python_full_version < '3.11'",
+]
 dependencies = [
-    { name = "protobuf" },
+    { name = "protobuf", version = "7.35.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-20-opentelemetry-python-docs' or extra != 'group-20-opentelemetry-python-generate-proto' or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/72/73/74bcab964c9a7a61f2bb71e8179b0f13e6fa98f7ce00fd168aab291e4a2e/googleapis_common_protos-1.75.1.tar.gz", hash = "sha256:d3042c6c5a2d4e67113104d6b6818b59b6bd92a197f2a91508e801fe815cf071", size = 150967, upload-time = "2026-08-06T06:24:51.972Z" }
 wheels = [
@@ -713,7 +746,7 @@ resolution-markers = [
     "python_full_version < '3.11'",
 ]
 dependencies = [
-    { name = "typing-extensions" },
+    { name = "typing-extensions", marker = "python_full_version < '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/0c/98/304898ac4e04e2d5e4e4c2eadc178b1f2a16d5f4bc2f91306c87d64680b9/grpcio-1.83.0.tar.gz", hash = "sha256:7674587248fbbb2ac6e4eecf83a8a0f3d91a928f941de571acfd3a2f007fbc24", size = 13428824, upload-time = "2026-07-23T15:20:37.759Z" }
 wheels = [
@@ -777,7 +810,7 @@ resolution-markers = [
     "python_full_version >= '3.15'",
 ]
 dependencies = [
-    { name = "typing-extensions" },
+    { name = "typing-extensions", marker = "python_full_version >= '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/5b/34/60907c03ef43039c1e91ed5bdfae41ada5648264f013cabc3f186600e571/grpcio-1.85.0.tar.gz", hash = "sha256:8aa2647afcbe5a87783e9626a2ece6277db33c6604c21690d19b5bd15609e36d", size = 14084753, upload-time = "2026-10-26T06:20:17.622Z" }
 wheels = [
@@ -844,6 +877,47 @@ wheels = [
 ]
 
 [[package]]
+name = "grpcio-tools"
+version = "1.63.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "grpcio", version = "1.83.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.15' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "grpcio", version = "1.85.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.15' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "protobuf", version = "5.29.6", source = { registry = "https://pypi.org/simple" } },
+    { name = "setuptools" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/26/4f/0d1abd84cf4029697a5c23ebcae94d440066d1e11675845b61fcc58a4008/grpcio_tools-1.63.2.tar.gz", hash = "sha256:21f46ba172654f964c7c730ef7b2d2b304a4437ff71d1734fedc47c69c97da4a", size = 5026709, upload-time = "2024-08-06T00:16:40.47Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7b/20/fa62355af6b332a5fc09d04c74ef46d2f98ca86651f9644115669c061da9/grpcio_tools-1.63.2-cp310-cp310-linux_armv7l.whl", hash = "sha256:84d02e786287dc9c708eb502076ffde3dd6e2eb0a7ce4f36c8240d866ac38d5e", size = 2238341, upload-time = "2024-08-06T00:13:24.953Z" },
+    { url = "https://files.pythonhosted.org/packages/87/8b/82bca0e7247f41c812152be431ff1bbf980c303e798e33eea3cbce89825e/grpcio_tools-1.63.2-cp310-cp310-macosx_12_0_universal2.whl", hash = "sha256:8076eaebca2725e501ecc1fa5d92afad48b65b19a33b450f50c00aeae2988c12", size = 5322888, upload-time = "2024-08-06T00:13:27.584Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/0b/e95571fd7001acedd676317c9382fb2ebbf4d4a4a24c10906af07db99891/grpcio_tools-1.63.2-cp310-cp310-manylinux_2_17_aarch64.whl", hash = "sha256:bb34e12766f575dafdea0fd0cca3d33ec2fad201afeeb10a4d9caf5bc759682b", size = 2212392, upload-time = "2024-08-06T00:13:30.349Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/07/983dfabd19fe10499b7440371ee3b1beb362965d0cf159667bbdf8e9f4c2/grpcio_tools-1.63.2-cp310-cp310-manylinux_2_17_i686.manylinux2014_i686.whl", hash = "sha256:5aab40cc74f4418809e8a48063e3680963986a662ebd78baf5a2ec1ce5ca1659", size = 2546808, upload-time = "2024-08-06T00:13:32.443Z" },
+    { url = "https://files.pythonhosted.org/packages/de/bf/c6e82817f5f7f2aef6ab1f04abbde975ce46a0688224915d8c3d4a4eb703/grpcio_tools-1.63.2-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:5696186a5be375bda825d12e0bcee0bfcae0dcfb44d8c4f06ec4c3f057e876fc", size = 2348496, upload-time = "2024-08-06T00:13:34.632Z" },
+    { url = "https://files.pythonhosted.org/packages/1f/d8/5ff951320dd08a9c6f175468d76f326d7e853efda7e15664e6a38e394fc8/grpcio_tools-1.63.2-cp310-cp310-musllinux_1_1_i686.whl", hash = "sha256:c62a1e6bca9b2a225bccafd89200681da0ad2302cfa0a519707429b3d2a88f18", size = 3142832, upload-time = "2024-08-06T00:13:36.978Z" },
+    { url = "https://files.pythonhosted.org/packages/da/4c/dec95dc588eff4baca7647ca74f9a4a42754542acc308ea468d58dd3a4c1/grpcio_tools-1.63.2-cp310-cp310-musllinux_1_1_x86_64.whl", hash = "sha256:fbe764ef328839acbea291097dddf8f1f2164e60e0f023d28bdd67794410e99a", size = 2795723, upload-time = "2024-08-06T00:13:39.551Z" },
+    { url = "https://files.pythonhosted.org/packages/13/68/2dfa470c6f2e737f764f33fe0a1bae59b444684a94deee5a1989aea2496b/grpcio_tools-1.63.2-cp310-cp310-win32.whl", hash = "sha256:c2ebc08d78ab1c18aea57c7dc2a0653eb47e876f3c7613572454f4c46272ffa9", size = 923349, upload-time = "2024-08-06T00:13:42.18Z" },
+    { url = "https://files.pythonhosted.org/packages/1f/89/bb4c9817e7a6a598de76316b0cc87caa098f619ce4c342cf7b92132d1890/grpcio_tools-1.63.2-cp310-cp310-win_amd64.whl", hash = "sha256:dbca2f89d5a6833f15ef994632aab5985db1f8f1ec50c6339a573fdb438deca7", size = 1074736, upload-time = "2024-08-06T00:13:45.153Z" },
+    { url = "https://files.pythonhosted.org/packages/12/1a/eb2fb1601b36fb1193a66bc508e3dfcd42bd052af0048bf2437be909f824/grpcio_tools-1.63.2-cp311-cp311-linux_armv7l.whl", hash = "sha256:fc75161273879dd54181522647f1ea8f39364e765ee69c3e3630a3c3202f76c3", size = 2238422, upload-time = "2024-08-06T00:13:48.935Z" },
+    { url = "https://files.pythonhosted.org/packages/16/00/4d192d48af6cc158ad51032ec192c6d080bc3213212dc39b2477e8db3c49/grpcio_tools-1.63.2-cp311-cp311-macosx_10_9_universal2.whl", hash = "sha256:2ea8cf90fcee1d6aeb4f3c972cc994757ecde32f189ccba02ed2bb9cd7963f75", size = 5348030, upload-time = "2024-08-06T00:13:52.497Z" },
+    { url = "https://files.pythonhosted.org/packages/9e/c5/f3952e3c16f210d811d64ed64a506dd430a315cfc484e1bdefcff223f60b/grpcio_tools-1.63.2-cp311-cp311-manylinux_2_17_aarch64.whl", hash = "sha256:20aa57b26ab9c05169ea6dd50b8f90a112a6c1bea44a862156149c230c3fd6dd", size = 2212273, upload-time = "2024-08-06T00:13:54.947Z" },
+    { url = "https://files.pythonhosted.org/packages/da/eb/1c7cf294f8622934deca6f6341dc2f0184cdd54bbc2e21c63c6ffd0934cc/grpcio_tools-1.63.2-cp311-cp311-manylinux_2_17_i686.manylinux2014_i686.whl", hash = "sha256:9f75787ac78e80881b3f6bdd06819145598dd8ba1995949e2373173fb8f6b3c3", size = 2547044, upload-time = "2024-08-06T00:13:57.335Z" },
+    { url = "https://files.pythonhosted.org/packages/79/4e/1c18b305f140b30106161e9b6e13dc06737fcc074c378ed0902e2440b48d/grpcio_tools-1.63.2-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:a70d9ef4b70eb07a8d158d2d6e8e548977575021e30cd8e52d316f374c582083", size = 2348743, upload-time = "2024-08-06T00:14:03.488Z" },
+    { url = "https://files.pythonhosted.org/packages/75/16/df988d552642ea153345c626df267c7c1928c1989b6b7c086f7f7dbce653/grpcio_tools-1.63.2-cp311-cp311-musllinux_1_1_i686.whl", hash = "sha256:cda55608731c2693e66d0b1dda88c5060b6027af6a6f3de6d80e8bdaf3bf5f29", size = 3142929, upload-time = "2024-08-06T00:14:05.841Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/a5/bd5925454a478993a14b76a6437c49216d9cf0632a03c7e076b0d43e42de/grpcio_tools-1.63.2-cp311-cp311-musllinux_1_1_x86_64.whl", hash = "sha256:fd0f31d3522a792fab375040c6d6c32921a3358ca65f14bb8e274545b1c3c261", size = 2796112, upload-time = "2024-08-06T00:14:18.609Z" },
+    { url = "https://files.pythonhosted.org/packages/08/89/9e3917909aebf604f01112730e910e34e744eb4916d720be122a5caedde5/grpcio_tools-1.63.2-cp311-cp311-win32.whl", hash = "sha256:96acada44d205e572b4d3241593f2da799dac4377295acecb2274871e95ceb04", size = 923353, upload-time = "2024-08-06T00:14:28.237Z" },
+    { url = "https://files.pythonhosted.org/packages/ac/92/156dda30d34b96f571b665ac4dd3bf1cd7793bbeaf55443839fa87d15ca6/grpcio_tools-1.63.2-cp311-cp311-win_amd64.whl", hash = "sha256:fc96604413884ca6fbbaef56fb03929603f6d4591f9962a276027018179da9af", size = 1074664, upload-time = "2024-08-06T00:14:33.094Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/23/4c7b121bfdea847dd33c85979a7e4041b2ad043b6cf785f5f83ea670cfb8/grpcio_tools-1.63.2-cp312-cp312-linux_armv7l.whl", hash = "sha256:b081ec5b37038fb717a8cf48a1aa77074801b35f7e1cdf7aa3e74cfe3f463752", size = 2239106, upload-time = "2024-08-06T00:14:46.264Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/d4/50d26c25f3a71c7995ee34dc82625e4bc8057752e7d75332673336dce518/grpcio_tools-1.63.2-cp312-cp312-macosx_10_9_universal2.whl", hash = "sha256:eec948544b51a0046bc74be81c91951714fdf6788c3f275a2a3271715d29c9f6", size = 5347766, upload-time = "2024-08-06T00:15:03.985Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/43/e745ef74232ba84ea04aa88eb304d5acc411fedd93b44e9add6ba0b61fae/grpcio_tools-1.63.2-cp312-cp312-manylinux_2_17_aarch64.whl", hash = "sha256:56f99753ed4136e60f22ce536264262a7f23c5027e6d0aef7f85e5e8f09fdccd", size = 2214104, upload-time = "2024-08-06T00:15:07.002Z" },
+    { url = "https://files.pythonhosted.org/packages/80/01/9b3629b3a084459b8af128503342ee744f238a58b01bf4bddcc5d74e618c/grpcio_tools-1.63.2-cp312-cp312-manylinux_2_17_i686.manylinux2014_i686.whl", hash = "sha256:8de97a19ed44e1ea9438bb13dd3d8746a4e89b0ff31e9e3a01b429f41a3c5e93", size = 2548301, upload-time = "2024-08-06T00:15:10.41Z" },
+    { url = "https://files.pythonhosted.org/packages/e2/19/57511bba92d6450a79d49e944235152e4e05a4d2ae7cba700dd6d30c0d78/grpcio_tools-1.63.2-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:f74f463c974200d3a349cbead8ef9cc0c52fedbc48ce305d4c82e48ce4070002", size = 2349351, upload-time = "2024-08-06T00:15:13.118Z" },
+    { url = "https://files.pythonhosted.org/packages/51/cf/728b61c4ccfa96e0cdf3e9e37d1edfcfd583b29b7ab7972fd81fa76c0d25/grpcio_tools-1.63.2-cp312-cp312-musllinux_1_1_i686.whl", hash = "sha256:27a2454a8ce3e3758f9b3b7759efc0c77d8d608acf3ae9892211e2f9e922077b", size = 3143751, upload-time = "2024-08-06T00:15:16.219Z" },
+    { url = "https://files.pythonhosted.org/packages/15/6f/3c8d57637b4be70c36fd76380d63bf40982cd7ba0ff962a77d000be00a06/grpcio_tools-1.63.2-cp312-cp312-musllinux_1_1_x86_64.whl", hash = "sha256:71d1a1e2609f044c396e4ac650f03cd9718bc5133200a5d7a54c12432dd6a7e6", size = 2796610, upload-time = "2024-08-06T00:15:19.709Z" },
+    { url = "https://files.pythonhosted.org/packages/15/7c/ad9142576ba650ed7c9d595027bac2e0594167a1daadd236a573eec8206b/grpcio_tools-1.63.2-cp312-cp312-win32.whl", hash = "sha256:b09ba8ddc02526bf2c77e3982ad456718a711390c99f0d4707cee79f0429c7b9", size = 922990, upload-time = "2024-08-06T00:15:22.386Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/63/82a65d87aed2dbe6643eccd97da8bced17c03c1b00c4f2252894b4d38904/grpcio_tools-1.63.2-cp312-cp312-win_amd64.whl", hash = "sha256:a09d7e6424285f3a314be8c6c57b6249742c6db138505aeb5af292443e2b72fc", size = 1074205, upload-time = "2024-08-06T00:15:25.941Z" },
+]
+
+[[package]]
 name = "hatchling"
 version = "1.33.0"
 source = { registry = "https://pypi.org/simple" }
@@ -851,7 +925,7 @@ dependencies = [
     { name = "packaging" },
     { name = "pathspec" },
     { name = "pluggy" },
-    { name = "tomli", marker = "python_full_version < '3.11'" },
+    { name = "tomli", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "tomlkit" },
     { name = "trove-classifiers" },
 ]
@@ -907,7 +981,7 @@ resolution-markers = [
     "python_full_version < '3.11'",
 ]
 dependencies = [
-    { name = "zipp" },
+    { name = "zipp", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/6f/7e/1e7e8dc30634b93ebb3d58a3dea569ad146e656218d3960ab04f62047b29/importlib_metadata-9.0.1.tar.gz", hash = "sha256:ab830580bc0ef3db61ce8fae716389e5462b67e033018bab6d8f80ef17172f99", size = 59124, upload-time = "2026-08-28T15:30:34.646Z" }
 wheels = [
@@ -922,8 +996,8 @@ resolution-markers = [
     "python_full_version >= '3.11' and python_full_version < '3.13'",
 ]
 dependencies = [
-    { name = "lazy-importer" },
-    { name = "zipp" },
+    { name = "lazy-importer", marker = "(python_full_version >= '3.11' and python_full_version < '3.13') or (python_full_version < '3.11' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (python_full_version < '3.11' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck') or (python_full_version >= '3.13' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (python_full_version >= '3.13' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "zipp", marker = "(python_full_version >= '3.11' and python_full_version < '3.13') or (python_full_version < '3.11' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (python_full_version < '3.11' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck') or (python_full_version >= '3.13' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (python_full_version >= '3.13' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a6/91/0ef39e4ef4407de276289a3759977ac3a8cc546f59c55d725750eae3f41b/importlib_metadata-10.2.0.tar.gz", hash = "sha256:9413a2029fd9ca5669d27f1386071bbfe3c7ebca0545692ec975088241fe1d79", size = 72457, upload-time = "2026-11-09T19:09:10.915Z" }
 wheels = [
@@ -969,7 +1043,7 @@ name = "jaraco-context"
 version = "6.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "backports-tarfile", marker = "python_full_version < '3.12'" },
+    { name = "backports-tarfile", marker = "python_full_version < '3.12' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/af/50/4763cd07e722bb6285316d390a164bc7e479db9d90daa769f22578f698b4/jaraco_context-6.1.2.tar.gz", hash = "sha256:f1a6c9d391e661cc5b8d39861ff077a7dc24dc23833ccee564b234b81c82dfe3", size = 16801, upload-time = "2026-03-20T22:13:33.922Z" }
 wheels = [
@@ -1017,8 +1091,8 @@ dependencies = [
     { name = "attrs" },
     { name = "jsonschema-specifications" },
     { name = "referencing" },
-    { name = "rpds-py", version = "0.30.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "rpds-py", version = "2026.6.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "rpds-py", version = "0.30.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "rpds-py", version = "2026.6.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/b3/fc/e067678238fa451312d4c62bf6e6cf5ec56375422aee02f9cb5f909b3047/jsonschema-4.26.0.tar.gz", hash = "sha256:0c26707e2efad8aa1bfc5b7ce170f3fccc2e4918ff85989ba9ffa9facb2be326", size = 366583, upload-time = "2026-01-07T13:41:07.246Z" }
 wheels = [
@@ -1042,14 +1116,14 @@ name = "keyring"
 version = "25.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "importlib-metadata", version = "9.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "importlib-metadata", version = "10.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "importlib-metadata", version = "9.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "importlib-metadata", version = "10.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "jaraco-classes" },
     { name = "jaraco-context" },
     { name = "jaraco-functools" },
-    { name = "jeepney", marker = "sys_platform == 'linux'" },
-    { name = "pywin32-ctypes", marker = "sys_platform == 'win32'" },
-    { name = "secretstorage", marker = "sys_platform == 'linux'" },
+    { name = "jeepney", marker = "sys_platform == 'linux' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "pywin32-ctypes", marker = "sys_platform == 'win32' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "secretstorage", marker = "sys_platform == 'linux' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/43/4b/674af6ef2f97d56f0ab5153bf0bfa28ccb6c3ed4d1babf4305449668807b/keyring-25.7.0.tar.gz", hash = "sha256:fe01bd85eb3f8fb3dd0405defdeac9a5b4f6f0439edbb3149577f244a2e8245b", size = 63516, upload-time = "2025-11-16T16:26:09.482Z" }
 wheels = [
@@ -1190,6 +1264,19 @@ wheels = [
 ]
 
 [[package]]
+name = "mypy-protobuf"
+version = "3.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "protobuf", version = "5.29.6", source = { registry = "https://pypi.org/simple" } },
+    { name = "types-protobuf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/61/10/585b0a5494c8bc6e4fe33a92eadc4f750ab192ecbdfd1d9f7fc4545c2985/mypy-protobuf-3.5.0.tar.gz", hash = "sha256:21f270da0a9792a9dac76b0df463c027e561664ab6973c59be4e4d064dfe67dc", size = 24418, upload-time = "2023-07-29T00:23:23.567Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b3/b8/10a141d38da112507c633eee498aa9939df34dfb417c93f0a246c4931eb7/mypy_protobuf-3.5.0-py3-none-any.whl", hash = "sha256:0d0548c6b9a6faf14ce1a9ce2831c403a5c1f2a9363e85b1e2c51d5d57aa8393", size = 16435, upload-time = "2023-07-29T00:23:21.753Z" },
+]
+
+[[package]]
 name = "nh3"
 version = "0.3.8"
 source = { registry = "https://pypi.org/simple" }
@@ -1295,7 +1382,8 @@ name = "opentelemetry-codegen-json"
 version = "0.0.0"
 source = { editable = "codegen/opentelemetry-codegen-json" }
 dependencies = [
-    { name = "protobuf" },
+    { name = "protobuf", version = "5.29.6", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-20-opentelemetry-python-generate-proto'" },
+    { name = "protobuf", version = "7.35.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-20-opentelemetry-python-docs' or extra != 'group-20-opentelemetry-python-generate-proto' or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "types-protobuf" },
 ]
 
@@ -1329,8 +1417,8 @@ version = "0.65b0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "google-auth" },
-    { name = "grpcio", version = "1.83.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
-    { name = "grpcio", version = "1.85.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
+    { name = "grpcio", version = "1.83.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "grpcio", version = "1.85.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "requests" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/07/b3/47849add32e1bb8265c830b64d24b402e350c75fb67e4aa28d7e493aff43/opentelemetry_exporter_credential_provider_gcp-0.65b0.tar.gz", hash = "sha256:4715920a33e816ddcff1d086cf8f679e43fa1ef0611c0eb951168077dc49db38", size = 7130, upload-time = "2026-07-16T15:25:48.498Z" }
@@ -1458,9 +1546,10 @@ requires-dist = [{ name = "opentelemetry-proto", editable = "opentelemetry-proto
 name = "opentelemetry-exporter-otlp-proto-grpc"
 source = { editable = "exporter/opentelemetry-exporter-otlp-proto-grpc" }
 dependencies = [
-    { name = "googleapis-common-protos" },
-    { name = "grpcio", version = "1.83.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
-    { name = "grpcio", version = "1.85.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
+    { name = "googleapis-common-protos", version = "1.75.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-20-opentelemetry-python-generate-proto'" },
+    { name = "googleapis-common-protos", version = "1.75.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-20-opentelemetry-python-docs' or extra != 'group-20-opentelemetry-python-generate-proto' or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "grpcio", version = "1.83.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "grpcio", version = "1.85.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-common" },
     { name = "opentelemetry-exporter-otlp-proto-common" },
@@ -1495,7 +1584,8 @@ provides-extras = ["gcp-auth"]
 name = "opentelemetry-exporter-otlp-proto-http"
 source = { editable = "exporter/opentelemetry-exporter-otlp-proto-http" }
 dependencies = [
-    { name = "googleapis-common-protos" },
+    { name = "googleapis-common-protos", version = "1.75.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-20-opentelemetry-python-generate-proto'" },
+    { name = "googleapis-common-protos", version = "1.75.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-20-opentelemetry-python-docs' or extra != 'group-20-opentelemetry-python-generate-proto' or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-http-transport", extra = ["requests"] },
     { name = "opentelemetry-exporter-otlp-common" },
@@ -1585,7 +1675,8 @@ dependencies = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-zipkin-json" },
     { name = "opentelemetry-sdk" },
-    { name = "protobuf" },
+    { name = "protobuf", version = "5.29.6", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-20-opentelemetry-python-generate-proto'" },
+    { name = "protobuf", version = "7.35.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-20-opentelemetry-python-docs' or extra != 'group-20-opentelemetry-python-generate-proto' or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "requests" },
 ]
 
@@ -1658,7 +1749,8 @@ requires-dist = [{ name = "opentelemetry-api", editable = "opentelemetry-api" }]
 name = "opentelemetry-proto"
 source = { editable = "opentelemetry-proto" }
 dependencies = [
-    { name = "protobuf" },
+    { name = "protobuf", version = "5.29.6", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-20-opentelemetry-python-generate-proto'" },
+    { name = "protobuf", version = "7.35.1", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-20-opentelemetry-python-docs' or extra != 'group-20-opentelemetry-python-generate-proto' or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 
 [package.metadata]
@@ -1712,7 +1804,7 @@ docs = [
     { name = "opentelemetry-exporter-otlp-common" },
     { name = "opentelemetry-exporter-otlp-proto-common" },
     { name = "opentelemetry-exporter-otlp-proto-grpc" },
-    { name = "opentelemetry-exporter-otlp-proto-http", extra = ["requests"] },
+    { name = "opentelemetry-exporter-otlp-proto-http", extra = ["requests"], marker = "extra == 'group-20-opentelemetry-python-docs' or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "opentelemetry-opencensus-shim" },
     { name = "opentelemetry-opentracing-shim" },
     { name = "opentelemetry-proto" },
@@ -1725,8 +1817,13 @@ docs = [
     { name = "sphinx-rtd-theme" },
 ]
 generate-config-models = [
-    { name = "datamodel-code-generator", version = "0.92.0", source = { registry = "https://pypi.org/simple" }, extra = ["ruff"], marker = "python_full_version < '3.11'" },
-    { name = "datamodel-code-generator", version = "0.110.0", source = { registry = "https://pypi.org/simple" }, extra = ["ruff"], marker = "python_full_version >= '3.11'" },
+    { name = "datamodel-code-generator", version = "0.92.0", source = { registry = "https://pypi.org/simple" }, extra = ["ruff"], marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "datamodel-code-generator", version = "0.110.0", source = { registry = "https://pypi.org/simple" }, extra = ["ruff"], marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+]
+generate-proto = [
+    { name = "grpcio-tools" },
+    { name = "mypy-protobuf" },
+    { name = "opentelemetry-codegen-json" },
 ]
 generate-workflows = [
     { name = "jinja2" },
@@ -1831,6 +1928,11 @@ docs = [
     { name = "sphinx-rtd-theme", specifier = "~=3.1" },
 ]
 generate-config-models = [{ name = "datamodel-code-generator", extras = ["ruff"] }]
+generate-proto = [
+    { name = "grpcio-tools", specifier = "==1.63.2" },
+    { name = "mypy-protobuf", specifier = "~=3.5.0" },
+    { name = "opentelemetry-codegen-json", editable = "codegen/opentelemetry-codegen-json" },
+]
 generate-workflows = [
     { name = "jinja2" },
     { name = "tox" },
@@ -1999,7 +2101,7 @@ name = "proto-plus"
 version = "1.29.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "protobuf" },
+    { name = "protobuf", version = "7.35.1", source = { registry = "https://pypi.org/simple" } },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/46/70/783e33ffbb4466cc154a94f79b869b92a451e2bd45605054e68ff68b7af6/proto_plus-1.29.0.tar.gz", hash = "sha256:cfb4e62ad7e13dd18f346cabbda00cab39930d36a05791fd81ddb074d6ee884f", size = 58592, upload-time = "2026-09-29T19:26:15.963Z" }
 wheels = [
@@ -2008,8 +2110,36 @@ wheels = [
 
 [[package]]
 name = "protobuf"
+version = "5.29.6"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.15'",
+    "python_full_version == '3.14.*'",
+    "python_full_version == '3.13.*'",
+    "python_full_version >= '3.11' and python_full_version < '3.13'",
+    "python_full_version < '3.11'",
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7e/57/394a763c103e0edf87f0938dafcd918d53b4c011dfc5c8ae80f3b0452dbb/protobuf-5.29.6.tar.gz", hash = "sha256:da9ee6a5424b6b30fd5e45c5ea663aef540ca95f9ad99d1e887e819cdf9b8723", size = 425623, upload-time = "2026-02-04T22:54:40.584Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d4/88/9ee58ff7863c479d6f8346686d4636dd4c415b0cbeed7a6a7d0617639c2a/protobuf-5.29.6-cp310-abi3-win32.whl", hash = "sha256:62e8a3114992c7c647bce37dcc93647575fc52d50e48de30c6fcb28a6a291eb1", size = 423357, upload-time = "2026-02-04T22:54:25.805Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/66/2dc736a4d576847134fb6d80bd995c569b13cdc7b815d669050bf0ce2d2c/protobuf-5.29.6-cp310-abi3-win_amd64.whl", hash = "sha256:7e6ad413275be172f67fdee0f43484b6de5a904cc1c3ea9804cb6fe2ff366eda", size = 435175, upload-time = "2026-02-04T22:54:28.592Z" },
+    { url = "https://files.pythonhosted.org/packages/06/db/49b05966fd208ae3f44dcd33837b6243b4915c57561d730a43f881f24dea/protobuf-5.29.6-cp38-abi3-macosx_10_9_universal2.whl", hash = "sha256:b5a169e664b4057183a34bdc424540e86eea47560f3c123a0d64de4e137f9269", size = 418619, upload-time = "2026-02-04T22:54:30.266Z" },
+    { url = "https://files.pythonhosted.org/packages/b7/d7/48cbf6b0c3c39761e47a99cb483405f0fde2be22cf00d71ef316ce52b458/protobuf-5.29.6-cp38-abi3-manylinux2014_aarch64.whl", hash = "sha256:a8866b2cff111f0f863c1b3b9e7572dc7eaea23a7fae27f6fc613304046483e6", size = 320284, upload-time = "2026-02-04T22:54:31.782Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/dd/cadd6ec43069247d91f6345fa7a0d2858bef6af366dbd7ba8f05d2c77d3b/protobuf-5.29.6-cp38-abi3-manylinux2014_x86_64.whl", hash = "sha256:e3387f44798ac1106af0233c04fb8abf543772ff241169946f698b3a9a3d3ab9", size = 320478, upload-time = "2026-02-04T22:54:32.909Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/cb/e3065b447186cb70aa65acc70c86baf482d82bf75625bf5a2c4f6919c6a3/protobuf-5.29.6-py3-none-any.whl", hash = "sha256:6b9edb641441b2da9fa8f428760fc136a49cf97a52076010cf22a2ff73438a86", size = 173126, upload-time = "2026-02-04T22:54:39.462Z" },
+]
+
+[[package]]
+name = "protobuf"
 version = "7.35.1"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.15'",
+    "python_full_version == '3.14.*'",
+    "python_full_version == '3.13.*'",
+    "python_full_version >= '3.11' and python_full_version < '3.13'",
+    "python_full_version < '3.11'",
+]
 sdist = { url = "https://files.pythonhosted.org/packages/da/01/9ef0afd7999eb9badb3a768b4aedd78c86d4c65cfaf1958ab276199e76b4/protobuf-7.35.1.tar.gz", hash = "sha256:ce115a26fe0c39a2c29973d914d327e516a6455464489fe3cd1e51a1b354f81a", size = 458717, upload-time = "2026-06-11T21:55:40.257Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/10/03/8aeeb7458d22546bf64b5250ca1daeb5ff757d900e8e4a7476c6f0db843e/protobuf-7.35.1-cp310-abi3-macosx_10_9_universal2.whl", hash = "sha256:24f857477359a85c0c235261b8ba905fd51b2562f4a64ca1df5473f29850cbf6", size = 433226, upload-time = "2026-06-11T21:55:31.719Z" },
@@ -2090,10 +2220,10 @@ resolution-markers = [
     "python_full_version < '3.11'",
 ]
 dependencies = [
-    { name = "annotated-types" },
-    { name = "pydantic-core", version = "2.46.4", source = { registry = "https://pypi.org/simple" } },
-    { name = "typing-extensions" },
-    { name = "typing-inspection", version = "0.4.2", source = { registry = "https://pypi.org/simple" } },
+    { name = "annotated-types", marker = "python_full_version < '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "pydantic-core", version = "2.46.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "typing-inspection", version = "0.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/18/a5/b60d21ac674192f8ab0ba4e9fd860690f9b4a6e51ca5df118733b487d8d6/pydantic-2.13.4.tar.gz", hash = "sha256:c40756b57adaa8b1efeeced5c196f3f3b7c435f90e84ea7f443901bec8099ef6", size = 844775, upload-time = "2026-05-06T13:43:05.343Z" }
 wheels = [
@@ -2108,10 +2238,10 @@ resolution-markers = [
     "python_full_version >= '3.15'",
 ]
 dependencies = [
-    { name = "annotated-types" },
-    { name = "pydantic-core", version = "2.50.5", source = { registry = "https://pypi.org/simple" } },
-    { name = "typing-extensions" },
-    { name = "typing-inspection", version = "0.4.5", source = { registry = "https://pypi.org/simple" } },
+    { name = "annotated-types", marker = "python_full_version >= '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "pydantic-core", version = "2.50.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "typing-extensions", marker = "python_full_version >= '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "typing-inspection", version = "0.4.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/8e/25/3ec212432a6031b65f043eaca9c820ddf87c0d0aa330023e64f79fcb5db6/pydantic-2.14.4.tar.gz", hash = "sha256:7c19f1d46f8accf55a4617a6116e1ade64840870f397b846a2c53fb9019414ba", size = 927354, upload-time = "2026-11-19T12:57:39.767Z" }
 wheels = [
@@ -2129,7 +2259,7 @@ resolution-markers = [
     "python_full_version < '3.11'",
 ]
 dependencies = [
-    { name = "typing-extensions" },
+    { name = "typing-extensions", marker = "python_full_version < '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9d/56/921726b776ace8d8f5db44c4ef961006580d91dc52b803c489fafd1aa249/pydantic_core-2.46.4.tar.gz", hash = "sha256:62f875393d7f270851f20523dd2e29f082bcc82292d66db2b64ea71f64b6e1c1", size = 471464, upload-time = "2026-05-06T13:37:06.98Z" }
 wheels = [
@@ -2248,7 +2378,7 @@ resolution-markers = [
     "python_full_version >= '3.15'",
 ]
 dependencies = [
-    { name = "typing-extensions" },
+    { name = "typing-extensions", marker = "python_full_version >= '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/fb/63/0ceb815a7762576027ce388544c573d440574f95afb1302a2496b96db548/pydantic_core-2.50.5.tar.gz", hash = "sha256:1e740886083ff95530d694e6a3f09ed914bcf92a496d16acd307c6c3484fc36d", size = 523285, upload-time = "2026-11-19T12:56:38.067Z" }
 wheels = [
@@ -2408,7 +2538,7 @@ version = "1.11.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "packaging" },
-    { name = "tomli", marker = "python_full_version < '3.11'" },
+    { name = "tomli", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/ab/bd/2f985c12bf33fdd8637e3a8f9418d6806f177601dee7c4924d0b2bb28650/pyproject_api-1.11.0.tar.gz", hash = "sha256:b8807d85a293e6c9f133e6575946fed45f1d42b22d58c780b33aa2421a799549", size = 23787, upload-time = "2026-07-21T13:09:33.744Z" }
 wheels = [
@@ -2433,8 +2563,8 @@ name = "python-discovery"
 version = "1.9.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "filelock", version = "4.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "filelock", version = "4.7.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "filelock", version = "4.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "filelock", version = "4.7.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/ff/70/524200ff00d059fc41c264af018c275bbd7619ddf01698655acc50e989ee/python_discovery-1.9.10.tar.gz", hash = "sha256:048422aae4cada8777488c9925f653e6831130016fa0809d6e07fa2c87df5dd1", size = 153865, upload-time = "2026-12-04T15:44:02.451Z" }
 wheels = [
@@ -2573,9 +2703,9 @@ version = "0.37.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
-    { name = "rpds-py", version = "0.30.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "rpds-py", version = "2026.6.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
+    { name = "rpds-py", version = "0.30.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "rpds-py", version = "2026.6.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/22/f5/df4e9027acead3ecc63e50fe1e36aca1523e1719559c499951bb4b53188f/referencing-0.37.0.tar.gz", hash = "sha256:44aefc3142c5b842538163acb373e24cce6632bd54bdb01b21ad5863489f50d8", size = 78036, upload-time = "2025-10-13T15:30:48.871Z" }
 wheels = [
@@ -2924,6 +3054,15 @@ wheels = [
 ]
 
 [[package]]
+name = "setuptools"
+version = "84.2.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/70/b3/c19426f783614d625699a4b247faf628ea9ab1db228674491767b417f9e1/setuptools-84.2.1.tar.gz", hash = "sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc", size = 1230289, upload-time = "2026-10-20T19:01:37.742Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl", hash = "sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2", size = 876263, upload-time = "2026-10-20T19:01:35.678Z" },
+]
+
+[[package]]
 name = "six"
 version = "1.17.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3158,7 +3297,7 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "jinja2" },
-    { name = "tomli", marker = "python_full_version < '3.11'" },
+    { name = "tomli", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/c2/eb/5bf25a34123698d3bbab39c5bc5375f8f8bcbcc5a136964ade66935b8b9d/towncrier-25.8.0.tar.gz", hash = "sha256:eef16d29f831ad57abb3ae32a0565739866219f1ebfbdd297d32894eb9940eb1", size = 76322, upload-time = "2025-08-30T11:41:55.393Z" }
 wheels = [
@@ -3172,16 +3311,16 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cachetools" },
     { name = "colorama" },
-    { name = "filelock", version = "4.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "filelock", version = "4.7.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "filelock", version = "4.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "filelock", version = "4.7.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "packaging" },
     { name = "platformdirs" },
     { name = "pluggy" },
     { name = "pyproject-api" },
     { name = "python-discovery" },
-    { name = "tomli", marker = "python_full_version < '3.11'" },
+    { name = "tomli", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "tomli-w" },
-    { name = "typing-extensions", marker = "python_full_version < '3.11'" },
+    { name = "typing-extensions", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "virtualenv" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/6e/8e/4d2b1b2a81f4de1cd4e54fa40df1ab5f9bb88fe2e37461fc44aba8f9d302/tox-4.58.0.tar.gz", hash = "sha256:ab0b126a04dd56bc18e6d216386db09335247f2289b54cf534deb5c4ae3a8d2e", size = 296926, upload-time = "2026-07-21T13:10:36.622Z" }
@@ -3207,7 +3346,7 @@ version = "1.36.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "packaging" },
-    { name = "tomli", marker = "python_full_version < '3.11'" },
+    { name = "tomli", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "tox" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/56/df/9f90a59de8c87cece6e691eee53dc1cb0a824d73aea8f380ae2f6ecb71de/tox_uv_bare-1.36.0.tar.gz", hash = "sha256:d9b0a2fd0f74fa65d9597108f8a0ef7abb08651c9196a998a6073b781b45cfd0", size = 32548, upload-time = "2026-07-21T13:09:56.435Z" }
@@ -3230,7 +3369,7 @@ version = "7.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "id" },
-    { name = "keyring", marker = "platform_machine != 'ppc64le' and platform_machine != 's390x'" },
+    { name = "keyring", marker = "(platform_machine != 'ppc64le' and platform_machine != 's390x') or (platform_machine == 'ppc64le' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (platform_machine == 'ppc64le' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck') or (platform_machine == 's390x' and extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (platform_machine == 's390x' and extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "packaging" },
     { name = "readme-renderer" },
     { name = "requests" },
@@ -3294,7 +3433,7 @@ resolution-markers = [
     "python_full_version < '3.11'",
 ]
 dependencies = [
-    { name = "typing-extensions" },
+    { name = "typing-extensions", marker = "python_full_version < '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/55/e3/70399cb7dd41c10ac53367ae42139cf4b1ca5f36bb3dc6c9d33acdb43655/typing_inspection-0.4.2.tar.gz", hash = "sha256:ba561c48a67c5958007083d386c3295464928b01faa735ab8547c5692e87f464", size = 75949, upload-time = "2025-10-01T02:14:41.687Z" }
 wheels = [
@@ -3309,7 +3448,7 @@ resolution-markers = [
     "python_full_version >= '3.15'",
 ]
 dependencies = [
-    { name = "typing-extensions" },
+    { name = "typing-extensions", marker = "python_full_version >= '3.15' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/ff/50/0195198eb1d75bab716bb0a813abea4cc394bfa17a92a189f021a34859af/typing_inspection-0.4.5.tar.gz", hash = "sha256:7f16c411e7930dc79596d42ab44672a3fe5f60eb34b781a1647e7872363120c7", size = 81194, upload-time = "2026-11-04T14:13:23.774Z" }
 wheels = [
@@ -3357,12 +3496,12 @@ version = "21.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "distlib" },
-    { name = "filelock", version = "4.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "filelock", version = "4.7.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "filelock", version = "4.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
+    { name = "filelock", version = "4.7.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
     { name = "packaging" },
     { name = "platformdirs" },
     { name = "python-discovery" },
-    { name = "typing-extensions", marker = "python_full_version < '3.11'" },
+    { name = "typing-extensions", marker = "python_full_version < '3.11' or (extra == 'group-20-opentelemetry-python-docs' and extra == 'group-20-opentelemetry-python-generate-proto') or (extra == 'group-20-opentelemetry-python-generate-proto' and extra == 'group-20-opentelemetry-python-typecheck')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9e/6c/e31a792707522130d4952a6a02c685514a31aee339bb88537badb39b021b/virtualenv-21.16.0.tar.gz", hash = "sha256:7a8d8b57159e6db1079a22a0e18fde320ff542a007dabe14737eb9e3d3d232fc", size = 3057716, upload-time = "2026-12-05T04:35:36.407Z" }
 wheels = [
