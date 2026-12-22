@@ -21,8 +21,12 @@ class TestContextKeyAndHelpers(unittest.TestCase):
 
     def test_context_key_defaults_and_typing(self) -> None:
         flag = ContextKey("include_content", default=False)
-        agent = ContextKey[str | None]("gen_ai.agent.name")
+        agent = ContextKey[str | None]("gen_ai.agent.name", default=None)
         nullable_with_default = ContextKey[str | None]("opt", default="fallback")
+
+        # default is a required keyword-only argument
+        with self.assertRaises(TypeError):
+            ContextKey("missing_default")  # type: ignore[call-arg]
 
         # Default values when absent (typed via ContextKey[T])
         flag_val: bool = flag.get()
@@ -46,8 +50,8 @@ class TestContextKeyAndHelpers(unittest.TestCase):
         self.assertIsNone(nullable_with_default.get(ctx_none))
 
     def test_context_key_uniqueness_and_interop(self) -> None:
-        key_a = ContextKey[str | None]("token")
-        key_b = ContextKey[str | None]("token")
+        key_a = ContextKey[str | None]("token", default=None)
+        key_b = ContextKey[str | None]("token", default=None)
         self.assertNotEqual(key_a.key, key_b.key)
         self.assertNotEqual(key_a, key_b)
         self.assertEqual(key_a, key_a)
@@ -63,7 +67,7 @@ class TestContextKeyAndHelpers(unittest.TestCase):
         self.assertEqual(key_a.get(raw_ctx), "from-raw")
 
     def test_use_context_block_and_exception(self) -> None:
-        agent = ContextKey[str | None]("agent")
+        agent = ContextKey[str | None]("agent", default=None)
         outer_ctx = agent.set("outer")
         self.assertIsNone(agent.get())
 
@@ -78,7 +82,7 @@ class TestContextKeyAndHelpers(unittest.TestCase):
         self.assertIsNone(agent.get())
 
     def test_use_context_decorator_sync_and_async(self) -> None:
-        agent = ContextKey[str | None]("agent")
+        agent = ContextKey[str | None]("agent", default=None)
 
         @use_context(agent.set("sync-dec"))
         def sync_fn() -> str | None:
@@ -101,8 +105,8 @@ class TestContextKeyAndHelpers(unittest.TestCase):
     def test_context_key_use_block_and_decorators_preserve_call_time_context(
         self,
     ) -> None:
-        agent = ContextKey[str | None]("agent")
-        tenant = ContextKey[str | None]("tenant")
+        agent = ContextKey[str | None]("agent", default=None)
+        tenant = ContextKey[str | None]("tenant", default=None)
 
         with agent.use("outer") as outer_ctx:
             self.assertEqual(agent.get(), "outer")
@@ -133,13 +137,23 @@ class TestContextKeyAndHelpers(unittest.TestCase):
         self.assertIsNone(tenant.get())
 
     def test_set_values_batch_and_propagation(self) -> None:
-        agent = ContextKey[str | None]("gen_ai.agent.name")
+        agent = ContextKey[str | None]("gen_ai.agent.name", default=None)
         include_content = ContextKey("include_content", default=False)
         raw_key = context.create_key("raw")
 
         # Empty mapping returns base context unchanged
         base = Context()
         self.assertIs(set_values({}, context=base), base)
+
+        # Typed dict variables with narrower key types (Mapping key invariance check)
+        str_values = {"a": 1, "b": 2}
+        ctx_str = set_values(str_values, context=base)
+        self.assertEqual(context.get_value("a", ctx_str), 1)
+        self.assertEqual(context.get_value("b", ctx_str), 2)
+
+        typed_values = {include_content: True}
+        ctx_typed = set_values(typed_values, context=base)
+        self.assertIs(include_content.get(ctx_typed), True)
 
         # Single-copy batch update mixing ContextKey and str keys
         ctx = set_values(

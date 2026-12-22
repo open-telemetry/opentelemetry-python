@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator
 from contextvars import Token
-from typing import Any, Generic, TypeVar, cast
+from typing import Any, Generic, Protocol, TypeVar, cast
 from uuid import uuid4
 
 # pylint: disable=wrong-import-position
@@ -100,29 +100,9 @@ def set_value(key: str, value: object, context: Context | None = None) -> Contex
 class ContextKey(Generic[_T]):
     """A typed key for storing and retrieving values in an OpenTelemetry ``Context``.
 
-    Provides ``ContextVar``-like typed ergonomics (``.get()``, ``.set()``,
-    ``.use()``) and works with :func:`set_values`, giving static type safety,
-    default values, and clear absent-vs-``None`` semantics while keeping state
-    inside OpenTelemetry's immutable ``Context`` so it propagates automatically
-    with :func:`get_current`, explicit ``context=...`` APIs (such as
-    ``start_span`` and ``SpanProcessor.on_start``), and
-    ``contextvars.copy_context()``.
-
-    Each instance allocates a unique underlying key via :func:`create_key` to
-    prevent accidental collisions.
-
-    When to use ``ContextKey`` vs. :class:`contextvars.ContextVar`:
-        OpenTelemetry's ``Context`` is a single immutable snapshot restored as
-        a whole when a scoped block exits, whereas each ``ContextVar`` is an
-        independent mutable slot.
-
-        * Use ``ContextKey`` for lexically scoped telemetry or cross-cutting
-          state that should travel with OTel ``Context`` snapshots.
-        * Use :class:`contextvars.ContextVar` for non-telemetry application or
-          framework state, or when code inside a nested ``with`` block (such as
-          ``start_as_current_span``) needs to imperatively set a value that
-          must outlive that block (since exiting an OTel ``with`` block rolls
-          back the entire ``Context`` snapshot).
+    Provides ``.get()``, ``.set()``, and ``.use()`` methods with static type
+    safety, default values, and absent-vs-``None`` semantics. Each instance
+    allocates a unique underlying key via :func:`create_key`.
     """
 
     __slots__ = ("_default", "_key", "_name")
@@ -131,7 +111,7 @@ class ContextKey(Generic[_T]):
         self,
         name: str,
         *,
-        default: _T = None,  # type: ignore[assignment]
+        default: _T,
     ) -> None:
         self._name = name
         self._key = create_key(name)
@@ -162,9 +142,7 @@ class ContextKey(Generic[_T]):
             The stored value if present, otherwise :attr:`default`.
         """
         target = get_current() if context is None else context
-        if self._key in target:
-            return cast("_T", target[self._key])
-        return self._default
+        return cast("_T", target.get(self._key, self._default))
 
     def set(self, value: _T, context: Context | None = None) -> Context:
         """Return a new ``Context`` with this key set to ``value``.
@@ -211,8 +189,14 @@ class ContextKey(Generic[_T]):
         return f"ContextKey(name={self._name!r}, key={self._key!r})"
 
 
+class _ContextValues(Protocol):
+    def __len__(self) -> int: ...
+
+    def items(self) -> Iterable[tuple[str | ContextKey[Any], object]]: ...
+
+
 def set_values(
-    values: Mapping[str | ContextKey[Any], object],
+    values: _ContextValues,
     context: Context | None = None,
 ) -> Context:
     """Return a new ``Context`` with multiple entries set in a single copy.
