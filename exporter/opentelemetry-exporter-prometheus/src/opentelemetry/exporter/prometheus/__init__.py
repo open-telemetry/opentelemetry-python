@@ -497,18 +497,14 @@ class _CustomCollector:
         values: list[float | dict[str, Any]] = []
 
         for point in metric_data.data_points:
-            colliding_labels: dict[str, list[tuple[str, AnyValue]]] = defaultdict(list)
-            for key, value in {
-                **resource_attrs,
-                **scope_attrs,
-                **(point.attributes or {}),
-            }.items():
-                colliding_labels[sanitize_attribute(key)].append((key, value))
-
-            labels: dict[str, str] = {}
-            for label, pairs in colliding_labels.items():
-                keys.add(label)
-                labels[label] = ";".join(self._check_value(v) for _, v in sorted(pairs, key=lambda x: x[0]))
+            labels = self._sanitize_labels(
+                {
+                    **resource_attrs,
+                    **scope_attrs,
+                    **(point.attributes or {}),
+                }
+            )
+            keys.update(labels)
             rows.append(labels)
 
             if isinstance(point, HistogramDataPoint):
@@ -528,6 +524,15 @@ class _CustomCollector:
         label_rows = [[labels.get(k, "") for k in label_keys] for labels in rows]
         return label_keys, label_rows, values
 
+    def _sanitize_labels(self, attributes: Mapping[str, AnyValue]) -> dict[str, str]:
+        colliding_labels: dict[str, list[tuple[str, AnyValue]]] = defaultdict(list)
+        for key, value in attributes.items():
+            colliding_labels[sanitize_attribute(key)].append((key, value))
+        return {
+            label: ";".join(self._check_value(v) for _, v in sorted(pairs, key=lambda x: x[0]))
+            for label, pairs in colliding_labels.items()
+        }
+
     # pylint: disable=no-self-use
     def _check_value(self, value: AnyValue) -> str:
         """Check the label value and return is appropriate representation"""
@@ -538,14 +543,7 @@ class _CustomCollector:
     def _create_info_metric(self, name: str, description: str, attributes: Mapping[str, AnyValue]) -> InfoMetricFamily:
         """Create an Info Metric Family with list of attributes"""
         # sanitize the attribute names according to Prometheus rule
-        colliding_labels: dict[str, list[tuple[str, AnyValue]]] = defaultdict(list)
-        for key, value in attributes.items():
-            colliding_labels[sanitize_attribute(key)].append((key, value))
-
-        labels = {
-            label: ";".join(self._check_value(v) for _, v in sorted(pairs, key=lambda x: x[0]))
-            for label, pairs in colliding_labels.items()
-        }
+        labels = self._sanitize_labels(attributes)
         info = InfoMetricFamily(name, description, labels=list(labels.keys()))
         info.add_metric(labels=list(labels.keys()), value=labels)
         return info
