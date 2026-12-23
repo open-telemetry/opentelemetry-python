@@ -452,7 +452,7 @@ def _is_valid_link(context: SpanContext, attributes: types.Attributes) -> bool:
 class ReadableSpan:
     """Provides read-only access to span attributes.
 
-    Users should NOT be creating these objects directly. `ReadableSpan`s are created as
+    Users should NOT be creating these objects directly. `ReadableSpan` objects are created as
     a direct result from using the tracing pipeline via the `Tracer`.
 
     """

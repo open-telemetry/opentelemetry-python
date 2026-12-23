@@ -32,7 +32,8 @@ from opentelemetry.proto_json.trace.v1.trace import (
 from opentelemetry.proto_json.trace.v1.trace import Status as JSONStatus
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.trace import Link, SpanKind
-from opentelemetry.trace.span import SpanContext, Status, TraceState
+from opentelemetry.trace.span import SpanContext, TraceState
+from opentelemetry.trace.status import Status
 
 # pylint: disable=E1101
 _SPAN_KIND_MAP = {
