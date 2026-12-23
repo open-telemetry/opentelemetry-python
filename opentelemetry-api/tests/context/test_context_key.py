@@ -26,7 +26,7 @@ class TestContextKeyAndHelpers(unittest.TestCase):
 
         # default is a required keyword-only argument
         with self.assertRaises(TypeError):
-            ContextKey("missing_default")  # type: ignore[call-arg]
+            ContextKey("missing_default")  # type: ignore[call-arg]  # pylint: disable=missing-kwoa
 
         # Default values when absent (typed via ContextKey[T])
         flag_val: bool = flag.get()
