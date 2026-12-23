@@ -63,6 +63,10 @@ _logger = logging.getLogger(__name__)
 
 _YAML_STR_TAG = "tag:yaml.org,2002:str"
 
+# Aliases share one composed node, but schema validation and model conversion
+# process it once per reference, so a small file can expand exponentially.
+_MAX_ALIAS_EXPANSION_NODES = 10_000
+
 # A configuration value whose entire content is a single ``${VAR}`` /
 # ``${VAR:-default}`` reference, optionally with the ``env:`` prefix. Only such
 # standalone references (when unquoted) have their type re-interpreted after
@@ -70,6 +74,39 @@ _YAML_STR_TAG = "tag:yaml.org,2002:str"
 # configuration spec. A leading ``$$`` escape does not match, so ``$${VAR}`` is
 # treated as an embedded (string) value.
 _STANDALONE_ENV_REF = re.compile(r"\A\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}\Z")
+
+
+def _check_yaml_aliases(root: yaml.Node) -> None:
+    """Reject cyclic aliases and excessive alias expansion.
+
+    Raises:
+        ConfigurationError: If an alias refers to a node that contains it, or
+            if aliases add more than ``_MAX_ALIAS_EXPANSION_NODES`` nodes.
+    """
+    # Expanded size by node id; ``None`` while the node is still being visited.
+    sizes: dict[int, int | None] = {}
+
+    def expanded_size(node: yaml.Node) -> int:
+        if id(node) in sizes:
+            size = sizes[id(node)]
+            if size is None:
+                raise ConfigurationError("Configuration contains a cyclic YAML alias")
+            return size
+        sizes[id(node)] = None
+        size = 1
+        if isinstance(node, yaml.SequenceNode):
+            for item in node.value:
+                size += expanded_size(item)
+        elif isinstance(node, yaml.MappingNode):
+            for key_node, value_node in node.value:
+                size += expanded_size(key_node) + expanded_size(value_node)
+        sizes[id(node)] = size
+        return size
+
+    if expanded_size(root) - len(sizes) > _MAX_ALIAS_EXPANSION_NODES:
+        raise ConfigurationError(
+            f"Configuration YAML aliases expand to more than {_MAX_ALIAS_EXPANSION_NODES} additional nodes"
+        )
 
 
 def _substitute_env_in_yaml_node(
@@ -191,8 +228,9 @@ def _parse_config_content(content: str, suffix: str, file_path: str | os.PathLik
     references.
 
     Raises:
-        ConfigurationError: If the content cannot be parsed or substitution of
-            a required environment variable fails.
+        ConfigurationError: If the content cannot be parsed, is too deeply
+            nested, contains cyclic or excessively expanding YAML aliases, or
+            substitution of a required environment variable fails.
     """
     try:
         if suffix == ".json":
@@ -202,6 +240,7 @@ def _parse_config_content(content: str, suffix: str, file_path: str | os.PathLik
             root_node = yaml_loader.get_single_node()
             if root_node is None:
                 return None
+            _check_yaml_aliases(root_node)
             _substitute_env_in_yaml_node(root_node, yaml_loader)
             return yaml_loader.construct_document(root_node)
         finally:
@@ -212,6 +251,9 @@ def _parse_config_content(content: str, suffix: str, file_path: str | os.PathLik
     except json.JSONDecodeError as exc:
         _logger.exception("Failed to parse JSON from %s", file_path)
         raise ConfigurationError(f"Failed to parse JSON: {exc}") from exc
+    except RecursionError as exc:
+        _logger.exception("Configuration is too deeply nested: %s", file_path)
+        raise ConfigurationError("Configuration is too deeply nested") from exc
 
 
 def load_config_file(
@@ -291,7 +333,8 @@ def _validate_schema(data: dict) -> None:
     """Validate configuration dict against the OTel configuration JSON schema.
 
     Raises:
-        ConfigurationError: If the data does not conform to the schema.
+        ConfigurationError: If the data does not conform to the schema or is
+            too deeply nested to validate.
     """
     try:
         jsonschema.validate(
@@ -307,6 +350,8 @@ def _validate_schema(data: dict) -> None:
         ) from exc
     except jsonschema.SchemaError as exc:
         raise ConfigurationError(f"Invalid configuration schema: {exc.message}") from exc
+    except RecursionError as exc:
+        raise ConfigurationError("Configuration is too deeply nested") from exc
 
 
 def _validate_file_format(data: dict) -> None:
