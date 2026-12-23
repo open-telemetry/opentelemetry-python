@@ -681,7 +681,7 @@ class ServiceInstanceIdResourceDetector(ResourceDetector):
     Note: because this detector is process dependent, providers refresh it
     automatically after a fork and merge the newly detected value on top of
     the existing resource. This means that if a user explicitly sets
-    `service.instance.id` (e.g. via OTEL_RESOURCE_ATTRIBUTES or
+    ``service.instance.id`` (e.g. via OTEL_RESOURCE_ATTRIBUTES or
     Resource.create(attributes=...)), that value will be overwritten with a
     newly generated UUID the next time the process forks. This differs from
     Resource.create(), which does preserve user supplied overrides.

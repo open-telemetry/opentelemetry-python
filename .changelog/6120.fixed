@@ -1,0 +1,1 @@
+`opentelemetry-configuration`: handle Windows drive-letter file URIs in OTLP file exporters

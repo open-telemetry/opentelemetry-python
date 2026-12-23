@@ -61,7 +61,10 @@ To run an individual check without syncing the full workspace into `.venv`, use 
 uvx --with tox-uv tox -e spellcheck
 ```
 
-The checks and generators that use the `uv-venv-lock-runner` in [tox.ini](./tox.ini) each sync only their dependency group from `uv.lock`.
+The environments that use the `uv-venv-lock-runner` in [tox.ini](./tox.ini) each sync only their dependency groups from `uv.lock`.
+Each package defines a `lint` group, and a `benchmark` group if it has benchmarks, in its own `pyproject.toml`. List only what they need beyond the package's runtime dependencies, and run `uv lock` after changing a group. The root [pyproject.toml](./pyproject.toml) pins the shared tool versions.
+When adding a package, also map its `lint` and `benchmark` environments to the package directory under `package_root` in `tox.ini`. Otherwise they install the root project.
+The `test-some-package` environments install the package's `test-requirements` files instead, as do the `lint` and `docker-tests` environments for `opentelemetry-exporter-opencensus`, which requires an older protobuf version than `uv.lock`.
 Both `precommit` and `ruff` run all hooks using the `precommit` group.
 
 You can run `tox` with the following arguments:
@@ -76,6 +79,8 @@ You can run `tox` with the following arguments:
 - `tox -e lint-some-package` to run lint checks on `some-package`
 - `tox -e generate-workflows` to run creation of new CI workflows if tox environments have been updated
 - `tox -e generate-config-models` to regenerate configuration models from the local JSON schema
+- `tox -e generate-proto` and `tox -e generate-proto-json` to regenerate the OTLP protobuf and JSON code
+- `tox -e generate-zipkin-proto` to regenerate the Zipkin protobuf code
 - `tox -e ruff` to run ruff linter and formatter checks against the entire codebase
 - `tox -e typecheck` to run pyright against entire code base.
 - `tox -e public-symbols-check` to run public_symbols_checker.py.
@@ -215,6 +220,23 @@ Make sure the test file is under the `benchmarks/` folder of
 the package it is benchmarking and further has a path that corresponds to the
 file in the package it is testing. Make sure that the file name begins with
 `test_benchmark_`. (e.g. `opentelemetry-sdk/benchmarks/trace/propagation/test_benchmark_b3_format.py`)
+
+#### End-to-End & Historical Benchmarks (ASV)
+
+While `pytest-benchmark` is for fast, per-helper microbenchmarks, [airspeed velocity (ASV)](https://asv.readthedocs.io/) benchmarks under `benchmarks/asv/` track commit-over-commit SDK wall time, Peak RSS (`peakmem_*`), and end-to-end FastAPI request latency in isolated environments without changing your working tree:
+
+```sh
+# Stateless before/after comparison of main vs HEAD (note: --quick still persists 1-sample results to .asv/results/)
+uv run tox -e benchmark-asv -- continuous --quick main HEAD
+
+# Benchmark and compare specific tags or commits (omit --quick so results are saved)
+uv run tox -e benchmark-asv -- run "v1.46.2^! main^!"
+uv run tox -e benchmark-asv -- compare v1.46.2 main
+
+# Generate and view local HTML graphs
+uv run tox -e benchmark-asv -- publish
+uv run tox -e benchmark-asv -- preview
+```
 
 ## Pull Requests
 

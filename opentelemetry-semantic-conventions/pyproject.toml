@@ -35,6 +35,12 @@ dependencies = [
 Homepage = "https://github.com/open-telemetry/opentelemetry-python/tree/main/opentelemetry-semantic-conventions"
 Repository = "https://github.com/open-telemetry/opentelemetry-python"
 
+[dependency-groups]
+lint = [
+  "pylint",
+  "pytest",
+]
+
 [tool.hatch.version]
 path = "src/opentelemetry/semconv/version/__init__.py"
 

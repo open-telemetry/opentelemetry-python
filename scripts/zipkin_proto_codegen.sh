@@ -4,8 +4,9 @@
 # https://github.com/openzipkin/zipkin-api
 #
 # To use, update ZIPKIN_API_REPO_BRANCH_OR_COMMIT variable below to a commit hash or
-# tag in zipkin-api repo that you want to build off of. Then, just run this script
-# to update the generated files in opentelemetry-exporter-zipkin-proto-http.
+# tag in zipkin-api repo that you want to build off of. Then, just run
+# `tox -e generate-zipkin-proto` to update the generated files in
+# opentelemetry-exporter-zipkin-proto-http.
 #
 # Optional envars:
 #   ZIPKIN_API_REPO_DIR - the path to an existing checkout of the zipkin-api repo
@@ -20,11 +21,7 @@ ZIPKIN_API_REPO_DIR=${ZIPKIN_API_REPO_DIR:-"/tmp/zipkin-api"}
 repo_root="$(git rev-parse --show-toplevel)"
 
 protoc() {
-    uvx -c $repo_root/gen-requirements.txt \
-        --python 3.12 \
-        --from grpcio-tools \
-        --with mypy-protobuf \
-        python -m grpc_tools.protoc "$@"
+    python -m grpc_tools.protoc "$@"
 }
 
 protoc --version

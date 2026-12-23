@@ -40,8 +40,8 @@ opentelemetry-proto = { workspace = true }
 opentelemetry-proto-json = { workspace = true }
 opentelemetry-semantic-conventions = { workspace = true }
 opentelemetry-test-utils = { workspace = true }
-opentelemetry-opencensus-shim = { path = "shim/opentelemetry-opencensus-shim", editable = true }
-opentelemetry-opentracing-shim = { path = "shim/opentelemetry-opentracing-shim", editable = true }
+opentelemetry-opencensus-shim = { workspace = true }
+opentelemetry-opentracing-shim = { workspace = true }
 opentelemetry-exporter-http-transport = { workspace = true }
 opentelemetry-exporter-otlp = { workspace = true }
 opentelemetry-exporter-otlp-json-file = { workspace = true }
@@ -69,6 +69,7 @@ members = [
   "opentelemetry-proto-json",
   "exporter/*",
   "propagator/*",
+  "shim/*",
   "codegen/*",
   "tests/opentelemetry-test-utils",
 ]
@@ -243,6 +244,18 @@ showcontent = true
 format-command="ruff format --stdin-filename {filename}"
 
 [dependency-groups]
+asv = [
+    "asv",
+]
+asv-bench = [
+    "fastapi",
+    "uv",
+]
+# Packages define their own benchmark groups. The versions here apply to all of them through uv.lock.
+benchmark = [
+    { include-group = "pytest" },
+    "pytest-benchmark==4.0.0",
+]
 dev = [
     { include-group = "tox" },
     { include-group = "precommit" },
@@ -251,9 +264,9 @@ build = [
     "hatchling",
 ]
 docs = [
-    "sphinx~=8.1.0",
-    "sphinx-rtd-theme~=3.1",
-    "sphinx-autodoc-typehints~=1.25",
+    "sphinx==8.1.3",
+    "sphinx-rtd-theme==3.1.1",
+    "sphinx-autodoc-typehints==3.0.1",
     "prometheus-client",
     "opentelemetry-api",
     "opentelemetry-semantic-conventions",
@@ -268,12 +281,58 @@ docs = [
     "opentelemetry-exporter-otlp-proto-http[requests]",
     "opentelemetry-exporter-otlp-proto-grpc",
 ]
+docker-tests = [
+    { include-group = "pytest" },
+    "inline-snapshot==0.34.2",
+    "prometheus-client",
+    "opentelemetry-api",
+    "opentelemetry-sdk",
+    "opentelemetry-semantic-conventions",
+    "opentelemetry-test-utils",
+    "opentelemetry-proto",
+    "opentelemetry-proto-json",
+    "opentelemetry-exporter-http-transport[requests]",
+    "opentelemetry-exporter-otlp",
+    "opentelemetry-exporter-otlp-common",
+    "opentelemetry-exporter-otlp-json-common",
+    "opentelemetry-exporter-otlp-json-file",
+    "opentelemetry-exporter-otlp-json-http",
+    "opentelemetry-exporter-otlp-proto-common",
+    "opentelemetry-exporter-otlp-proto-grpc",
+    "opentelemetry-exporter-otlp-proto-http",
+    "opentelemetry-exporter-prometheus",
+]
+docker-tests-declconfig = [
+    { include-group = "docker-tests" },
+    "pytest-xdist==3.8.0",
+    "testcontainers==4.13.3",
+    "cryptography",
+    "jsonschema",
+    "pyyaml",
+    "opentelemetry-configuration",
+    "opentelemetry-propagator-b3",
+    "opentelemetry-propagator-jaeger",
+]
 generate-config-models = [
     "datamodel-code-generator[ruff]",
 ]
 generate-workflows = [
     "tox",
     "Jinja2",
+]
+license-header-check = []
+# Packages define their own lint groups. The pylint version here applies to all of them through uv.lock.
+lint = [
+    { include-group = "pytest" },
+    "pylint==4.0.9",
+]
+lint-getting-started = [
+    { include-group = "lint" },
+    "flask~=3.1",
+    "requests~=2.7",
+    "opentelemetry-api",
+    "opentelemetry-sdk",
+    "opentelemetry-exporter-otlp-proto-grpc",
 ]
 precommit = [
     "pre-commit",
@@ -283,8 +342,18 @@ public-symbols-check = [
     "griffe~=1.15",
     { include-group = "toml" },
 ]
+pytest = [
+    "pytest==9.0.3",
+]
+shellcheck = [
+    "shellcheck-py",
+]
 spellcheck = [
     "codespell",
+]
+test-scripts = [
+    { include-group = "pytest" },
+    { include-group = "toml" },
 ]
 toml = [
     "toml",
@@ -296,11 +365,20 @@ tox = [
     "tox",
     "tox-uv>=1.30.0",
 ]
+tracecontext = [
+    { include-group = "pytest" },
+    "aiohttp~=3.6",
+    "flask~=3.1",
+    "requests~=2.7",
+    "opentelemetry-api",
+    "opentelemetry-sdk",
+    "opentelemetry-semantic-conventions",
+]
 twine = [
     "twine",
 ]
 typecheck = [
-    "pyright==1.1.405",
+    "pyright==1.1.414",
     "psutil",
     "types-PyYAML",
     "opentelemetry-api",
