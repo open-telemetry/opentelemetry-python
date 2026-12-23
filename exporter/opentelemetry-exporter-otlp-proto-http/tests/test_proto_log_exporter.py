@@ -169,7 +169,7 @@ class TestOTLPHTTPLogExporter(unittest.TestCase):
         exporter = OTLPLogExporter(session=session)
 
         self.assertIsInstance(exporter._client._transport, RequestsHTTPTransport)
-        self.assertIs(exporter._client._transport._session, session)
+        self.assertIs(exporter._client._transport._session.headers, session.headers)
 
     @patch.dict(
         os.environ,
@@ -184,7 +184,7 @@ class TestOTLPHTTPLogExporter(unittest.TestCase):
         exporter = OTLPLogExporter()
 
         self.assertIsInstance(exporter._client._transport, RequestsHTTPTransport)
-        self.assertIs(exporter._client._transport._session, credential)
+        self.assertIs(exporter._client._transport._session.headers, credential.headers)
 
     @patch.dict(
         os.environ,

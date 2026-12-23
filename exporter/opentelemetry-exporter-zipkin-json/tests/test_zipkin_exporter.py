@@ -6,13 +6,12 @@ import io
 import ipaddress
 import os
 import unittest
-from unittest.mock import ANY, patch
+from unittest.mock import patch
 
 import requests
 import urllib3
 
 from opentelemetry import trace
-from opentelemetry.exporter.zipkin._response import _MAX_RESPONSE_SIZE
 from opentelemetry.exporter.zipkin.encoder import Protocol
 from opentelemetry.exporter.zipkin.json import DEFAULT_ENDPOINT, ZipkinExporter
 from opentelemetry.exporter.zipkin.json.v2 import JsonV2Encoder
@@ -224,8 +223,6 @@ class TestZipkinExporter(unittest.TestCase):
             data="[]",
             timeout=2,
             allow_redirects=False,
-            stream=True,
-            hooks=ANY,
         )
 
     @patch("requests.adapters.HTTPAdapter.send")
@@ -244,9 +241,10 @@ class TestZipkinExporter(unittest.TestCase):
         self.assertEqual(SpanExportResult.FAILURE, status)
         mock_send.assert_called_once()
 
+    @patch("opentelemetry.exporter.zipkin._response._MAX_RESPONSE_SIZE", 10)
     @patch("requests.adapters.HTTPAdapter.send")
     def test_export_truncates_large_response(self, mock_send):
-        body = gzip.compress(b"a" * (_MAX_RESPONSE_SIZE + 1))
+        body = gzip.compress(b"a" * 11)
         for status, expected in ((200, SpanExportResult.SUCCESS), (500, SpanExportResult.FAILURE)):
             with self.subTest(status=status):
                 response = requests.Response()
@@ -256,7 +254,7 @@ class TestZipkinExporter(unittest.TestCase):
                 )
                 mock_send.return_value = response
                 self.assertEqual(ZipkinExporter().export([]), expected)
-                self.assertEqual(len(response.content), _MAX_RESPONSE_SIZE)
+                self.assertEqual(response.content, b"a" * 10)
 
 
 class TestZipkinNodeEndpoint(unittest.TestCase):

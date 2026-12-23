@@ -4,9 +4,10 @@
 import gzip
 import unittest
 from json import JSONDecodeError
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import requests
+import requests.auth
 import requests.exceptions
 import requests.structures
 from mocket import Mocket, Mocketizer, mocketize
@@ -167,11 +168,9 @@ class TestRequestsHTTPTransport(unittest.TestCase):
         ]
         for timeout in cases:
             with self.subTest(timeout=timeout):
-                mock_session = MagicMock(spec=requests.Session())
-                mock_session.request.return_value = MagicMock(status_code=200, reason="OK")
-                transport = RequestsHTTPTransport(session=mock_session)
-                transport.request("POST", _TEST_URL, timeout=timeout)
-                timeout_kwarg = mock_session.request.call_args.kwargs["timeout"]
+                with patch("requests.Session.request") as mock_request:
+                    RequestsHTTPTransport().request("POST", _TEST_URL, timeout=timeout)
+                timeout_kwarg = mock_request.call_args.kwargs["timeout"]
                 self.assertEqual(timeout_kwarg, timeout)
 
     def test_request_catches_exception(self):
@@ -206,7 +205,7 @@ class TestRequestsHTTPTransport(unittest.TestCase):
             (ValueError("error"), False),
             (None, False),
         ]
-        transport = RequestsHTTPTransport(session=MagicMock(spec=requests.Session))
+        transport = RequestsHTTPTransport()
         for exception, expected in cases:
             with self.subTest(error_type=type(exception).__name__):
                 self.assertEqual(transport.is_connection_error(exception), expected)
@@ -246,16 +245,19 @@ class TestRequestsHTTPTransport(unittest.TestCase):
                 RequestsHTTPTransport(max_response_size=value)
 
     @mocketize
-    def test_session_response_hooks_are_kept(self):
-        Entry.single_register(Entry.POST, _TEST_URL, status=200, body="hello")
-        for as_list in (True, False):
-            with self.subTest(as_list=as_list):
-                hook = MagicMock(return_value=None)
-                session = requests.Session()
-                session.hooks["response"] = [hook] if as_list else hook
-                result = RequestsHTTPTransport(session=session).request("POST", _TEST_URL)
-                hook.assert_called_once()
-                self.assertEqual(result.content(), b"hello")
+    def test_oversized_digest_challenge_is_not_answered(self):
+        Entry.single_register(
+            Entry.POST,
+            _TEST_URL,
+            status=401,
+            headers={"WWW-Authenticate": 'Digest realm="test", nonce="abc", qop="auth"'},
+            body=b"too large",
+        )
+        session = requests.Session()
+        session.auth = requests.auth.HTTPDigestAuth("user", "password")
+        result = RequestsHTTPTransport(session=session, max_response_size=1).request("POST", _TEST_URL)
+        self.assertIsInstance(result.error, ResponseTooLargeError)
+        self.assertEqual(len(Mocket.request_list()), 1)
 
     def test_verify_sets_session_verify(self):
         cases = [
@@ -265,14 +267,14 @@ class TestRequestsHTTPTransport(unittest.TestCase):
         ]
         for verify, expected in cases:
             with self.subTest(verify=verify):
-                mock_session = MagicMock(spec=requests.Session)
-                RequestsHTTPTransport(verify=verify, session=mock_session)
-                self.assertEqual(mock_session.verify, expected)
+                transport = RequestsHTTPTransport(verify=verify)
+                self.assertEqual(transport._session.verify, expected)
 
     def test_cert_none_does_not_set_session_cert(self):
-        mock_session = MagicMock(spec=requests.Session)
-        RequestsHTTPTransport(cert=None, session=mock_session)
-        self.assertFalse(hasattr(mock_session, "cert"))
+        session = requests.Session()
+        session.cert = "/path/to/session-cert.pem"
+        transport = RequestsHTTPTransport(cert=None, session=session)
+        self.assertEqual(transport._session.cert, "/path/to/session-cert.pem")
 
     def test_cert_sets_session_cert(self):
         cases = [
@@ -281,21 +283,30 @@ class TestRequestsHTTPTransport(unittest.TestCase):
         ]
         for cert in cases:
             with self.subTest(cert=cert):
-                mock_session = MagicMock(spec=requests.Session)
-                RequestsHTTPTransport(cert=cert, session=mock_session)
-                self.assertEqual(mock_session.cert, cert)
+                transport = RequestsHTTPTransport(cert=cert)
+                self.assertEqual(transport._session.cert, cert)
 
-    def test_custom_session_is_used(self):
-        mock_session = MagicMock(spec=requests.Session())
-        mock_session.request.return_value = MagicMock(status_code=200, reason="OK")
-        transport = RequestsHTTPTransport(session=mock_session)
-        result = transport.request("POST", _TEST_URL)
-        mock_session.request.assert_called_once()
+    @mocketize
+    def test_custom_session_is_used_and_not_modified(self):
+        class TokenSession(requests.Session):
+            def __init__(self, token):
+                super().__init__()
+                self.token = token
+
+            def request(self, *args, **kwargs):
+                kwargs["headers"] = {"x-token": self.token}
+                return super().request(*args, **kwargs)
+
+        Entry.single_register(Entry.POST, _TEST_URL, status=200)
+        session = TokenSession("secret")
+        adapters = dict(session.adapters)
+        result = RequestsHTTPTransport(verify=False, session=session).request("POST", _TEST_URL)
         self.assertEqual(result.status_code, 200)
-        self.assertEqual(result.reason, "OK")
+        self.assertEqual(Mocket.last_request().headers["x-token"], "secret")
+        self.assertEqual(session.adapters, adapters)
+        self.assertTrue(session.verify)
 
     def test_close_closes_session(self):
-        mock_session = MagicMock(spec=requests.Session)
-        transport = RequestsHTTPTransport(session=mock_session)
-        transport.close()
-        mock_session.close.assert_called_once()
+        with patch("requests.Session.close") as mock_close:
+            RequestsHTTPTransport().close()
+        mock_close.assert_called_once()

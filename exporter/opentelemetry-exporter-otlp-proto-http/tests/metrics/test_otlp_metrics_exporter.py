@@ -294,7 +294,7 @@ class TestOTLPMetricExporter(TestCase):
         exporter = OTLPMetricExporter(session=session)
 
         self.assertIsInstance(exporter._client._transport, RequestsHTTPTransport)
-        self.assertIs(exporter._client._transport._session, session)
+        self.assertIs(exporter._client._transport._session.headers, session.headers)
 
     @patch.dict(
         environ,
@@ -309,7 +309,7 @@ class TestOTLPMetricExporter(TestCase):
         exporter = OTLPMetricExporter()
 
         self.assertIsInstance(exporter._client._transport, RequestsHTTPTransport)
-        self.assertIs(exporter._client._transport._session, credential)
+        self.assertIs(exporter._client._transport._session.headers, credential.headers)
 
     @patch.dict(
         environ,

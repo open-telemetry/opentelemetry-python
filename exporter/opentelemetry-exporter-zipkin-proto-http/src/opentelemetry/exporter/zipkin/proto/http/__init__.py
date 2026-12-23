@@ -66,7 +66,7 @@ from os import environ
 
 import requests
 
-from opentelemetry.exporter.zipkin._response import _truncating_hooks
+from opentelemetry.exporter.zipkin._response import _truncate_responses
 from opentelemetry.exporter.zipkin.node_endpoint import IpInput, NodeEndpoint
 from opentelemetry.exporter.zipkin.proto.http.v2 import ProtobufEncoder
 from opentelemetry.sdk.environment_variables import (
@@ -136,7 +136,7 @@ class ZipkinExporter(SpanExporter):
 
         self.encoder = ProtobufEncoder(max_tag_value_length)
 
-        self.session = session or requests.Session()
+        self.session = _truncate_responses(session or requests.Session())
         self.session.headers.update({"Content-Type": self.encoder.content_type()})
         self._closed = False
         self.timeout = timeout or _timeout_from_env()
@@ -161,8 +161,6 @@ class ZipkinExporter(SpanExporter):
             data=self.encoder.serialize(spans, self.local_node),
             timeout=self.timeout,
             allow_redirects=False,
-            stream=True,
-            hooks=_truncating_hooks(self.session),
         )
 
         if result.status_code not in REQUESTS_SUCCESS_STATUS_CODES:
