@@ -85,7 +85,9 @@ def configure_sdk(config: OpenTelemetryConfiguration) -> None:
     exposing the ``instrumentation/development`` config node as a read view
     (empty when absent) for instrumentation libraries to consume. That view
     holds the node as the file wrote it, so a caller can tell a key the file
-    omitted from a key the file set to null.
+    omitted from a key the file set to null. Changes made to
+    ``config.instrumentation_development`` after ``load_config_file`` are not
+    reflected in that view.
 
     Honors the top-level ``disabled`` flag: when true, the function returns
     early without setting any globals. Otherwise the ``log_level`` field is
