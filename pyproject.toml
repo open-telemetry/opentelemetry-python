@@ -316,6 +316,9 @@ docker-tests-declconfig = [
 generate-config-models = [
     "datamodel-code-generator[ruff]",
 ]
+generate-config-validator = [
+    "fastjsonschema==2.22.2",
+]
 generate-workflows = [
     "tox",
     "Jinja2",
@@ -381,6 +384,7 @@ typecheck = [
     "pyright==1.1.414",
     "psutil",
     "types-PyYAML",
+    "fastjsonschema==2.22.2",
     "opentelemetry-api",
     "opentelemetry-semantic-conventions",
     "opentelemetry-sdk",
