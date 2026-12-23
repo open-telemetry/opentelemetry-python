@@ -116,7 +116,7 @@ class Span(abc.ABC):
 
         Adds a single `Event` with the name and, optionally, a timestamp and
         attributes passed as arguments. Implementations should generate a
-        timestamp if the `timestamp` argument is omitted.
+        timestamp if the ``timestamp`` argument is omitted.
         """
 
     def add_link(  # pylint: disable=no-self-use

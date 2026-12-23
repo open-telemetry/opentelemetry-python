@@ -221,6 +221,23 @@ the package it is benchmarking and further has a path that corresponds to the
 file in the package it is testing. Make sure that the file name begins with
 `test_benchmark_`. (e.g. `opentelemetry-sdk/benchmarks/trace/propagation/test_benchmark_b3_format.py`)
 
+#### End-to-End & Historical Benchmarks (ASV)
+
+While `pytest-benchmark` is for fast, per-helper microbenchmarks, [airspeed velocity (ASV)](https://asv.readthedocs.io/) benchmarks under `benchmarks/asv/` track commit-over-commit SDK wall time, Peak RSS (`peakmem_*`), and end-to-end FastAPI request latency in isolated environments without changing your working tree:
+
+```sh
+# Stateless before/after comparison of main vs HEAD (note: --quick still persists 1-sample results to .asv/results/)
+uv run tox -e benchmark-asv -- continuous --quick main HEAD
+
+# Benchmark and compare specific tags or commits (omit --quick so results are saved)
+uv run tox -e benchmark-asv -- run "v1.46.2^! main^!"
+uv run tox -e benchmark-asv -- compare v1.46.2 main
+
+# Generate and view local HTML graphs
+uv run tox -e benchmark-asv -- publish
+uv run tox -e benchmark-asv -- preview
+```
+
 ## Pull Requests
 
 ### How to Structure Pull Requests
