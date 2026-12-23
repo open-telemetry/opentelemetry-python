@@ -30,7 +30,6 @@ dependencies = [
   "opentelemetry-api == 1.47.0.dev",
   "opentelemetry-sdk == 1.47.0.dev",
   "pyyaml >= 5.4",
-  "jsonschema >= 4.0",
 ]
 
 [project.urls]
@@ -41,6 +40,8 @@ Repository = "https://github.com/open-telemetry/opentelemetry-python"
 lint = [
   "pylint",
   "pytest",
+  "jsonschema",
+  "fastjsonschema==2.22.2",
 ]
 
 [tool.hatch.version]

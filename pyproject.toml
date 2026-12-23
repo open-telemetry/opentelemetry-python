@@ -90,6 +90,7 @@ force-exclude = true
 extend-exclude = [
   "*_pb2*.py*",
   "opentelemetry-proto-json/src/*",
+  "opentelemetry-configuration/src/opentelemetry/configuration/_validator.py",
 ]
 output-format = "concise"
 extension = { added = "markdown", changed = "markdown", deprecated = "markdown", removed = "markdown", fixed = "markdown" }
@@ -167,6 +168,7 @@ include = [
 exclude = [
   "opentelemetry-sdk/tests",
   "opentelemetry-configuration/tests",
+  "opentelemetry-configuration/src/opentelemetry/configuration/_validator.py",
   "opentelemetry-sdk/benchmarks",
   "exporter/opentelemetry-exporter-http-transport/tests",
   "exporter/opentelemetry-exporter-otlp-proto-grpc/tests",
@@ -315,6 +317,7 @@ docker-tests-declconfig = [
 ]
 generate-config-models = [
     "datamodel-code-generator[ruff]",
+    "fastjsonschema==2.22.2",
 ]
 generate-workflows = [
     "tox",
@@ -381,6 +384,7 @@ typecheck = [
     "pyright==1.1.414",
     "psutil",
     "types-PyYAML",
+    "fastjsonschema==2.22.2",
     "opentelemetry-api",
     "opentelemetry-semantic-conventions",
     "opentelemetry-sdk",
