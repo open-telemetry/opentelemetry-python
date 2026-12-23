@@ -12,7 +12,7 @@ _MAX_RESPONSE_SIZE = 4 * 1024 * 1024
 _READ_CHUNK_SIZE = 4096
 
 
-class _TruncatingAdapter(BaseAdapter):
+class _LimitedAdapter(BaseAdapter):
     """Truncates response bodies to a maximum size, before requests itself can read them."""
 
     def __init__(self, adapter: BaseAdapter) -> None:
@@ -45,12 +45,10 @@ class _TruncatingAdapter(BaseAdapter):
         self._adapter.close()
 
 
-def _truncate_responses(session: Session) -> Session:
-    """Return a shallow copy of *session* that truncates responses, so other uses of *session* are unaffected."""
+def _limit_session(session: Session) -> Session:
+    """Return a shallow copy of *session* that limits response sizes, so other uses of *session* are unaffected."""
     # copy.copy() would drop attributes defined by Session subclasses.
     limited = object.__new__(type(session))
     limited.__dict__.update(session.__dict__)
-    limited.adapters = OrderedDict(
-        (prefix, _TruncatingAdapter(adapter)) for prefix, adapter in session.adapters.items()
-    )
+    limited.adapters = OrderedDict((prefix, _LimitedAdapter(adapter)) for prefix, adapter in session.adapters.items())
     return limited

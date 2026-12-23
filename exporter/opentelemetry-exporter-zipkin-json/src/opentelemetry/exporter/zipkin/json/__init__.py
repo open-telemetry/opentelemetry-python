@@ -67,7 +67,7 @@ from os import environ
 
 import requests
 
-from opentelemetry.exporter.zipkin._response import _truncate_responses
+from opentelemetry.exporter.zipkin._requests_adapter import _limit_session
 from opentelemetry.exporter.zipkin.encoder import Protocol
 from opentelemetry.exporter.zipkin.json.v1 import JsonV1Encoder
 from opentelemetry.exporter.zipkin.json.v2 import JsonV2Encoder
@@ -143,7 +143,7 @@ class ZipkinExporter(SpanExporter):
         elif version == Protocol.V2:
             self.encoder = JsonV2Encoder(max_tag_value_length)
 
-        self.session = _truncate_responses(session or requests.Session())
+        self.session = _limit_session(session or requests.Session())
         self.session.headers.update({"Content-Type": self.encoder.content_type()})
         self._closed = False
         self.timeout = timeout or _timeout_from_env()

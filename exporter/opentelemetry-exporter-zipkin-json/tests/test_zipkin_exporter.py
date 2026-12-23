@@ -241,7 +241,7 @@ class TestZipkinExporter(unittest.TestCase):
         self.assertEqual(SpanExportResult.FAILURE, status)
         mock_send.assert_called_once()
 
-    @patch("opentelemetry.exporter.zipkin._response._MAX_RESPONSE_SIZE", 10)
+    @patch("opentelemetry.exporter.zipkin._requests_adapter._MAX_RESPONSE_SIZE", 10)
     @patch("requests.adapters.HTTPAdapter.send")
     def test_export_truncates_large_response(self, mock_send):
         body = gzip.compress(b"a" * 11)

@@ -13,7 +13,7 @@ from opentelemetry.exporter.http.transport._base import (
     _READ_CHUNK_SIZE,
     BaseHTTPResult,
     BaseHTTPTransport,
-    _read_limited,
+    _read_body_with_limit,
     _resolve_max_response_size,
 )
 
@@ -178,7 +178,7 @@ class Urllib3HTTPTransport(BaseHTTPTransport):
                 redirect=False,
             )
             chunks = response.stream(_READ_CHUNK_SIZE, decode_content=True)
-            body = _read_limited(response, chunks, self._max_response_size)
+            body = _read_body_with_limit(response, chunks, self._max_response_size)
         # pylint: disable-next=broad-exception-caught
         except Exception as error:
             # pylint: disable-next=unexpected-keyword-arg

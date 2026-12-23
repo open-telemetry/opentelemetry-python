@@ -10,7 +10,7 @@ from requests import PreparedRequest, Response, Session
 from requests.adapters import BaseAdapter
 
 # pylint: disable-next=import-error
-from opentelemetry.exporter.http.transport._base import _READ_CHUNK_SIZE, _read_limited
+from opentelemetry.exporter.http.transport._base import _READ_CHUNK_SIZE, _read_body_with_limit
 
 if TYPE_CHECKING:
     from requests.adapters import HTTPAdapter
@@ -37,7 +37,9 @@ class _LimitedAdapter(BaseAdapter):
         # Authentication handlers resend requests through this attribute.
         response.connection = cast("HTTPAdapter", self)
         # pylint: disable-next=protected-access
-        response._content = _read_limited(response, response.iter_content(_READ_CHUNK_SIZE), self._max_response_size)
+        response._content = _read_body_with_limit(
+            response, response.iter_content(_READ_CHUNK_SIZE), self._max_response_size
+        )
         return response
 
     def close(self) -> None:

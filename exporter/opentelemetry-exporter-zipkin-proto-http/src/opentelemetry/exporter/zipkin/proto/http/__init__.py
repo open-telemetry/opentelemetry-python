@@ -66,7 +66,7 @@ from os import environ
 
 import requests
 
-from opentelemetry.exporter.zipkin._response import _truncate_responses
+from opentelemetry.exporter.zipkin._requests_adapter import _limit_session
 from opentelemetry.exporter.zipkin.node_endpoint import IpInput, NodeEndpoint
 from opentelemetry.exporter.zipkin.proto.http.v2 import ProtobufEncoder
 from opentelemetry.sdk.environment_variables import (
@@ -136,7 +136,7 @@ class ZipkinExporter(SpanExporter):
 
         self.encoder = ProtobufEncoder(max_tag_value_length)
 
-        self.session = _truncate_responses(session or requests.Session())
+        self.session = _limit_session(session or requests.Session())
         self.session.headers.update({"Content-Type": self.encoder.content_type()})
         self._closed = False
         self.timeout = timeout or _timeout_from_env()

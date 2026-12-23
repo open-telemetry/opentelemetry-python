@@ -32,7 +32,7 @@ def _resolve_max_response_size(max_response_size: int | None) -> int:
     return max_response_size
 
 
-def _read_limited(response: Response | BaseHTTPResponse, chunks: Iterable[bytes], max_size: int) -> bytes:
+def _read_body_with_limit(response: Response | BaseHTTPResponse, chunks: Iterable[bytes], max_size: int) -> bytes:
     """Join the decoded body *chunks*, closing *response* and raising if they exceed *max_size* bytes."""
     body = bytearray()
     for chunk in chunks:
