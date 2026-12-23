@@ -33,9 +33,7 @@ class _LimitedAdapter(BaseAdapter):
         cert: Any = None,
         proxies: Any = None,
     ) -> Response:
-        response = self._adapter.send(
-            request, stream=True, timeout=timeout, verify=verify, cert=cert, proxies=proxies
-        )
+        response = self._adapter.send(request, stream=True, timeout=timeout, verify=verify, cert=cert, proxies=proxies)
         # Authentication handlers resend requests through this attribute.
         response.connection = cast("HTTPAdapter", self)
         # pylint: disable-next=protected-access
