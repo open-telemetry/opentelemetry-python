@@ -6,6 +6,7 @@ This package implements [OpenTelemetry file-based configuration](https://opentel
 
 - `schema.json`: vendored copy of the [OpenTelemetry configuration JSON schema](https://github.com/open-telemetry/opentelemetry-configuration)
 - `models.py`: Python dataclasses generated from `schema.json` by [datamodel-code-generator](https://github.com/koxudaxi/datamodel-code-generator), using a custom template from `opentelemetry-configuration/codegen/` (see that directory's README for details)
+- `_generated_validator.py` and `_validation_exceptions.py`: a validator generated from `schema.json` by [fastjsonschema](https://github.com/horejsek/python-fastjsonschema), and the exception classes it raises, copied from fastjsonschema. `opentelemetry-configuration/codegen/_generate_validator.py` writes both files, do not edit them by hand. This keeps `jsonschema` and `fastjsonschema` out of the runtime dependencies of this package.
 
 ## Spec conformance
 
@@ -21,9 +22,17 @@ Which fields of the configuration schema the Python SDK actually applies at runt
    tox -e generate-config-models
    ```
 
-3. Bump `_SUPPORTED_SCHEMA_MAJOR` / `_SUPPORTED_SCHEMA_MINOR` in `file/_loader.py` to the version of the vendored schema.
+3. Regenerate the validator:
 
-4. Update any version string references in tests and source:
+   ```sh
+   tox -e generate-config-validator
+   ```
+
+   `opentelemetry-configuration/tests/test_generated_validator.py` fails if the committed validator does not match `schema.json`. It also fails if the schema starts using a keyword fastjsonschema ignores, such as `prefixItems` or `unevaluatedProperties`.
+
+4. Bump `_SUPPORTED_SCHEMA_MAJOR` / `_SUPPORTED_SCHEMA_MINOR` in `file/_loader.py` to the version of the vendored schema.
+
+5. Update any version string references in tests and source:
 
    ```sh
    grep -r "OLD_VERSION" opentelemetry-configuration/

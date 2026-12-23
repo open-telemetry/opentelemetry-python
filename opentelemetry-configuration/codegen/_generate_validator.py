@@ -3,40 +3,10 @@
 
 """Generate a dependency-free JSON Schema validator from ``schema.json``.
 
-Validating a configuration file with ``jsonschema`` costs four extra runtime
-dependencies: ``attrs``, ``referencing``, ``jsonschema-specifications`` and
-``rpds-py``. The last of those is a compiled extension, so a distribution that
-needs its installed tree to stay pure Python cannot use it, and ``jsonschema``'s
-own floors (``attrs >= 22.2.0`` among them) can force an upgrade of a package
-the application being instrumented has already pinned.
-
-``fastjsonschema`` turns a schema into plain Python source instead. Running it
-here, at development time rather than at import time, keeps ``fastjsonschema``
-out of the runtime dependency set as well: the generated module imports
-``decimal`` and the exception classes vendored next to it, and nothing else.
-
-``detailed_exceptions=False`` keeps the generated module at roughly a fifth of
-the size the detailed variant would be, which halves its cold import time. The
-one thing it costs is the message for a missing required property, which
-degrades to a bare ``data must contain`` naming no property at all. Since a
-missing required key is the mistake a configuration file is most likely to
-contain, this script restores those messages afterwards: every such check is
-generated as an ``if <x>__missing_keys:`` guard whose variable already holds
-the missing names, so the raise is rewritten to name them.
-
-Run it after changing ``schema.json``::
-
-    tox -e generate-config-validator
-
-Forgetting to is caught rather than silent: ``tests/test_generated_validator.py``
-recompiles the schema through ``compile_validator`` and fails when the result
-differs from the committed ``_generated_validator.py``.
-
-Known gap: ``fastjsonschema`` silently ignores keywords it does not implement
-(``prefixItems``, ``unevaluatedProperties``, ``dependentRequired``,
-``maxContains``). A schema that starts using one of them would be
-under-enforced rather than rejected, so ``tests/test_generated_validator.py``
-checks the schema against the set of keywords the generator understands.
+``fastjsonschema`` turns a schema into plain Python source. Running it at
+development time keeps ``fastjsonschema`` out of the runtime dependencies: the
+generated module imports ``decimal`` and the exception classes vendored next to
+it, and nothing else.
 """
 
 from importlib.metadata import files, version
