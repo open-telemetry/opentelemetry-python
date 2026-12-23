@@ -15,11 +15,11 @@ from opentelemetry.configuration._exceptions import (
     ConfigurationError,
     MissingDependencyError,
 )
-from opentelemetry.configuration._generated_validator import (
-    validate as _validate_against_schema,
-)
-from opentelemetry.configuration._validation_exceptions import (
+from opentelemetry.configuration._validator import (
     JsonSchemaValueException,
+)
+from opentelemetry.configuration._validator import (
+    validate as _validate_against_schema,
 )
 from opentelemetry.configuration.file._env_substitution import (
     substitute_env_vars,

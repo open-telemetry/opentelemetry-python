@@ -16,12 +16,10 @@ from pathlib import Path
 
 import jsonschema
 
-from opentelemetry.configuration import _generated_validator
-from opentelemetry.configuration._validation_exceptions import (
-    JsonSchemaValueException,
-)
+from opentelemetry.configuration import _validator
+from opentelemetry.configuration._validator import JsonSchemaValueException
 
-_PACKAGE_ROOT = Path(_generated_validator.__file__).parent
+_PACKAGE_ROOT = Path(_validator.__file__).parent
 _SCHEMA = json.loads((_PACKAGE_ROOT / "schema.json").read_text(encoding="utf-8"))
 
 _CODEGEN_SPEC = spec_from_file_location(
@@ -115,7 +113,7 @@ def _is_valid_per_jsonschema(document):
 
 def _is_valid_per_generated_validator(document):
     try:
-        _generated_validator.validate(document)
+        _validator.validate(document)
     except JsonSchemaValueException:
         return False
     return True
@@ -159,16 +157,16 @@ class TestGeneratedValidatorCoversTheSchema(unittest.TestCase):
 
 
 class TestGeneratedValidatorHasNoRuntimeDependency(unittest.TestCase):
-    def test_it_imports_nothing_beyond_decimal_and_its_own_exceptions(self):
-        source = Path(_generated_validator.__file__).read_text(encoding="utf-8")
+    def test_it_imports_only_decimal_and_re(self):
+        source = Path(_validator.__file__).read_text(encoding="utf-8")
         imported = {
             line.split()[1].split(".")[0] for line in source.splitlines() if line.startswith(("import ", "from "))
         }
-        self.assertEqual(imported, {"decimal", "opentelemetry"})
+        self.assertEqual(imported, {"decimal", "re"})
 
     def test_a_missing_required_property_is_named_in_the_message(self):
         with self.assertRaises(JsonSchemaValueException) as caught:
-            _generated_validator.validate({"tracer_provider": {}})
+            _validator.validate({"tracer_provider": {}})
         self.assertIn("must contain ['file_format'] properties", str(caught.exception))
 
 
@@ -183,21 +181,12 @@ class TestGeneratedValidatorIsCurrentWithTheSchema(unittest.TestCase):
     """
 
     def test_recompiling_the_schema_reproduces_the_committed_validator(self):
-        committed = (_PACKAGE_ROOT / "_generated_validator.py").read_text(encoding="utf-8")
+        committed = (_PACKAGE_ROOT / "_validator.py").read_text(encoding="utf-8")
         recompiled = _CODEGEN.compile_validator().source
         self.assertTrue(
             recompiled == committed,
             f"schema.json no longer compiles to the committed "
-            f"_generated_validator.py ({len(committed)} bytes committed, "
+            f"_validator.py ({len(committed)} bytes committed, "
             f"{len(recompiled)} recompiled); run "
             f"'tox -e generate-config-models' and commit the result",
-        )
-
-    def test_the_committed_exception_classes_match_the_pinned_fastjsonschema(self):
-        committed = (_PACKAGE_ROOT / "_validation_exceptions.py").read_text(encoding="utf-8")
-        self.assertTrue(
-            _CODEGEN.vendored_exceptions_source() == committed,
-            "_validation_exceptions.py no longer matches the exceptions module "
-            "of the installed fastjsonschema; run "
-            "'tox -e generate-config-models' and commit the result",
         )

@@ -90,8 +90,7 @@ force-exclude = true
 extend-exclude = [
   "*_pb2*.py*",
   "opentelemetry-proto-json/src/*",
-  "opentelemetry-configuration/src/opentelemetry/configuration/_generated_validator.py",
-  "opentelemetry-configuration/src/opentelemetry/configuration/_validation_exceptions.py",
+  "opentelemetry-configuration/src/opentelemetry/configuration/_validator.py",
 ]
 output-format = "concise"
 extension = { added = "markdown", changed = "markdown", deprecated = "markdown", removed = "markdown", fixed = "markdown" }
@@ -169,7 +168,7 @@ include = [
 exclude = [
   "opentelemetry-sdk/tests",
   "opentelemetry-configuration/tests",
-  "opentelemetry-configuration/src/opentelemetry/configuration/_validation_exceptions.py",
+  "opentelemetry-configuration/src/opentelemetry/configuration/_validator.py",
   "opentelemetry-sdk/benchmarks",
   "exporter/opentelemetry-exporter-http-transport/tests",
   "exporter/opentelemetry-exporter-otlp-proto-grpc/tests",

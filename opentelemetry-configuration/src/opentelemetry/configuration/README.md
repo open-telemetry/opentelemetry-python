@@ -6,7 +6,7 @@ This package implements [OpenTelemetry file-based configuration](https://opentel
 
 - `schema.json`: vendored copy of the [OpenTelemetry configuration JSON schema](https://github.com/open-telemetry/opentelemetry-configuration)
 - `models.py`: Python dataclasses generated from `schema.json` by [datamodel-code-generator](https://github.com/koxudaxi/datamodel-code-generator), using a custom template from `opentelemetry-configuration/codegen/` (see that directory's README for details)
-- `_generated_validator.py` and `_validation_exceptions.py`: a validator generated from `schema.json` by [fastjsonschema](https://github.com/horejsek/python-fastjsonschema), and the exception classes it raises, copied from fastjsonschema. `opentelemetry-configuration/codegen/_generate_validator.py` writes both files, do not edit them by hand. This keeps `jsonschema` and `fastjsonschema` out of the runtime dependencies of this package.
+- `_validator.py`: a validator generated from `schema.json` by [fastjsonschema](https://github.com/horejsek/python-fastjsonschema), with a copy of the fastjsonschema exception classes it raises. `opentelemetry-configuration/codegen/_generate_validator.py` writes this file, do not edit it by hand. This keeps `jsonschema` and `fastjsonschema` out of the runtime dependencies of this package.
 
 ## Spec conformance
 
