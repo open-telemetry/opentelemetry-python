@@ -2,12 +2,26 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
+import logging
 import traceback
 
 from opentelemetry.attributes import BoundedAttributes
 from opentelemetry.logs import LogRecord
 from opentelemetry.semconv.attributes import exception_attributes
 from opentelemetry.util.types import AnyValue, Attributes
+
+_logger = logging.getLogger(__name__)
+
+
+def _exception_message(exception: BaseException) -> str:
+    # str(exception) calls the exception's __str__/__repr__, which may itself
+    # raise for a broken exception. Telemetry code must not propagate that into
+    # the caller, so fall back to a placeholder instead of crashing.
+    try:
+        return str(exception)
+    except Exception:  # pylint: disable=broad-exception-caught
+        _logger.warning("Failed to stringify exception of type `%s`.", type(exception))
+        return "<unprintable exception message>"
 
 
 def _get_exception_attributes(
@@ -19,7 +33,7 @@ def _get_exception_attributes(
     exception_type = f"{module}.{qualname}" if module and module != "builtins" else qualname
     return {
         exception_attributes.EXCEPTION_TYPE: exception_type,
-        exception_attributes.EXCEPTION_MESSAGE: str(exception),
+        exception_attributes.EXCEPTION_MESSAGE: _exception_message(exception),
         exception_attributes.EXCEPTION_STACKTRACE: stacktrace,
     }
 
