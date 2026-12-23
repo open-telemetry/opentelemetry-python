@@ -106,6 +106,7 @@ def _build_transport(
     client_key_env_var: str,
     client_certificate_env_var: str,
     transport_factory: BaseHTTPTransportFactory = Urllib3HTTPTransport,
+    max_response_size: int | None = None,
 ) -> BaseHTTPTransport:
     verify: bool | str = (
         certificate_file
@@ -134,4 +135,5 @@ def _build_transport(
         cert=(client_certificate_file, client_key_file)
         if client_certificate_file and client_key_file
         else client_certificate_file,
+        max_response_size=max_response_size,
     )

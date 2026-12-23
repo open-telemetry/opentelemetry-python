@@ -48,6 +48,8 @@ class OTLPSpanExporter(SpanExporter):
         headers: Mapping[str, str] | None = None,
         timeout: float | None = None,
         compression: Compression | None = None,
+        *,
+        max_response_size: int | None = None,
     ) -> None: ...
 
     @overload
@@ -61,6 +63,7 @@ class OTLPSpanExporter(SpanExporter):
         timeout: float | None = None,
         compression: Compression | None = None,
         *,
+        max_response_size: int | None = None,
         _transport: BaseHTTPTransport,
     ) -> None: ...
 
@@ -74,6 +77,7 @@ class OTLPSpanExporter(SpanExporter):
         timeout: float | None = None,
         compression: Compression | None = None,
         *,
+        max_response_size: int | None = None,
         _transport: BaseHTTPTransport | None = None,
     ) -> None:
         """OTLP HTTP JSON span exporter.
@@ -82,6 +86,9 @@ class OTLPSpanExporter(SpanExporter):
             endpoint: Full URL of the OTLP/HTTP signal endpoint, including the signal
                 path. Example: ``http://collector:4318/v1/traces``. For a base URL without a
                 signal path, set the ``OTEL_EXPORTER_OTLP_ENDPOINT`` environment variable.
+            max_response_size: Maximum size in bytes of a response body, measured
+                after decompression. A larger response is discarded and the export
+                fails without being retried. Must be positive. Defaults to 4 MiB.
         """
         transport = _transport or _build_transport(
             certificate_file,
@@ -90,6 +97,7 @@ class OTLPSpanExporter(SpanExporter):
             OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE,
             OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY,
             OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE,
+            max_response_size=max_response_size,
         )
         self._client = _OTLPHTTPClient(
             transport=transport,

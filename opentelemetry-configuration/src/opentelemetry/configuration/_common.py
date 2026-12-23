@@ -219,12 +219,12 @@ def _resolve_otlp_grpc_endpoint(endpoint: str | None) -> str:
 def _warn_unsupported_otlp_size_limits(
     exporter_name: str,
     signal: Literal["spans", "logs", "metrics"],
-    max_request_size: int | None,
-    max_response_size: int | None,
-    max_request_size_supported: bool,
+    *,
+    max_request_size: int | None = None,
+    max_response_size: int | None = None,
 ) -> None:
-    """Warn about OTLP size limits that are configured but not applied by the exporter."""
-    if max_request_size is not None and not max_request_size_supported:
+    """Warn about any given OTLP size limit, none of which the exporter supports."""
+    if max_request_size is not None:
         _logger.warning(
             "max_request_size is not yet supported for %s exporter for %s and will be ignored.", exporter_name, signal
         )

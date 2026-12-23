@@ -10,8 +10,11 @@ from typing import TYPE_CHECKING
 
 # pylint: disable-next=import-error
 from opentelemetry.exporter.http.transport._base import (
+    _READ_CHUNK_SIZE,
     BaseHTTPResult,
     BaseHTTPTransport,
+    _read_limited,
+    _resolve_max_response_size,
 )
 
 # pylint: disable-next=import-error
@@ -53,11 +56,10 @@ def _get_connection_error_types() -> tuple[type[Exception], ...]:
 @dataclass(frozen=True, slots=True)
 class Urllib3HTTPResult(BaseHTTPResult):
     response: BaseHTTPResponse | None = field(default=None, hash=False, compare=False)
+    body: bytes = field(default=b"", repr=False)
 
     def content(self) -> bytes:
-        if self.response is None:
-            return b""
-        return self.response.data or b""
+        return self.body
 
     def headers(self) -> Mapping[str, str]:
         if self.response is None:
@@ -76,11 +78,13 @@ class Urllib3HTTPTransport(BaseHTTPTransport):
         *,
         verify: bool | str = True,
         cert: str | tuple[str, str] | None = None,
+        max_response_size: int | None = None,
         **kwargs: Any,
     ) -> None:
         # pylint: disable-next=import-outside-toplevel
         import urllib3  # noqa: PLC0415
 
+        self._max_response_size = _resolve_max_response_size(max_response_size)
         pool_kwargs: dict[str, Any] = {
             "retries": urllib3.Retry(0, redirect=False),
             # Match the connection pool size of requests
@@ -169,10 +173,12 @@ class Urllib3HTTPTransport(BaseHTTPTransport):
                 headers=headers,
                 body=data,
                 timeout=urllib3.Timeout(total=timeout) if timeout is not None else None,
-                preload_content=True,
-                # urllib3 < 2.5 ignores the redirect setting of PoolManager retries
+                preload_content=False,
+                # urllib3 otherwise reads redirect bodies in full.
                 redirect=False,
             )
+            chunks = response.stream(_READ_CHUNK_SIZE, decode_content=True)
+            body = _read_limited(response, chunks, self._max_response_size)
         # pylint: disable-next=broad-exception-caught
         except Exception as error:
             # pylint: disable-next=unexpected-keyword-arg
@@ -183,6 +189,7 @@ class Urllib3HTTPTransport(BaseHTTPTransport):
             status_code=response.status,
             reason=response.reason,
             response=response,
+            body=body,
         )
 
     # pylint: disable-next=no-self-use

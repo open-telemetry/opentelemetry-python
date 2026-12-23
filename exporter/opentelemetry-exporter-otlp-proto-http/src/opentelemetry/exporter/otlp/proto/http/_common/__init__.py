@@ -187,6 +187,7 @@ def _build_transport(
     client_key_env_var: str,
     client_certificate_env_var: str,
     session: requests.Session | None,
+    max_response_size: int | None = None,
 ) -> BaseHTTPTransport:
     verify: bool | str = (
         certificate_file
@@ -208,4 +209,4 @@ def _build_transport(
         else client_certificate_file
     )
 
-    return RequestsHTTPTransport(verify=verify, cert=cert, session=session)
+    return RequestsHTTPTransport(verify=verify, cert=cert, session=session, max_response_size=max_response_size)

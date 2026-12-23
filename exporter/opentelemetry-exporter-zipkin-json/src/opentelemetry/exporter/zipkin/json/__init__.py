@@ -67,6 +67,7 @@ from os import environ
 
 import requests
 
+from opentelemetry.exporter.zipkin._response import _truncating_hooks
 from opentelemetry.exporter.zipkin.encoder import Protocol
 from opentelemetry.exporter.zipkin.json.v1 import JsonV1Encoder
 from opentelemetry.exporter.zipkin.json.v2 import JsonV2Encoder
@@ -168,6 +169,8 @@ class ZipkinExporter(SpanExporter):
             data=self.encoder.serialize(spans, self.local_node),
             timeout=self.timeout,
             allow_redirects=False,
+            stream=True,
+            hooks=_truncating_hooks(self.session),
         )
 
         if result.status_code not in REQUESTS_SUCCESS_STATUS_CODES:

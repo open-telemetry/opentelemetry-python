@@ -424,6 +424,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
             headers={"x-api-key": "secret"},
             timeout=5.0,
             compression="json_deflate",
+            max_response_size=None,
         )
 
     def test_otlp_http_exporter_headers(self):
@@ -659,7 +660,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
                 _create_log_record_exporter(config)
                 self.assertEqual(mock_exporter_cls.call_args.kwargs["timeout"], math.inf)
 
-    def test_otlp_http_max_request_size_passed_through(self):
+    def test_otlp_http_size_limits_passed_through(self):
         mock_exporter_cls = MagicMock()
         mock_exporter_module = MagicMock()
         mock_exporter_module.OTLPLogExporter = mock_exporter_cls
@@ -671,9 +672,26 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
             },
         ):
             _create_log_record_exporter(
-                LogRecordExporterConfig(otlp_http=OtlpHttpExporterConfig(max_request_size=1024))
+                LogRecordExporterConfig(otlp_http=OtlpHttpExporterConfig(max_request_size=1024, max_response_size=2048))
             )
         self.assertEqual(mock_exporter_cls.call_args.kwargs["max_request_size"], 1024)
+        self.assertEqual(mock_exporter_cls.call_args.kwargs["max_response_size"], 2048)
+
+    def test_otlp_http_json_max_response_size_passed_through(self):
+        mock_exporter_cls = MagicMock()
+        with patch.dict(
+            sys.modules,
+            {
+                "opentelemetry.exporter.otlp.common.http": MagicMock(),
+                "opentelemetry.exporter.otlp.json.http.log_exporter": MagicMock(OTLPLogExporter=mock_exporter_cls),
+            },
+        ):
+            _create_log_record_exporter(
+                LogRecordExporterConfig(
+                    otlp_http=OtlpHttpExporterConfig(max_response_size=2048, encoding=OtlpHttpEncoding.json)
+                )
+            )
+        self.assertEqual(mock_exporter_cls.call_args.kwargs["max_response_size"], 2048)
 
     def test_otlp_unsupported_size_limits_warn(self):
         modules = {
@@ -694,11 +712,6 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
                 "grpc max_response_size",
                 LogRecordExporterConfig(otlp_grpc=OtlpGrpcExporterConfig(max_response_size=1024)),
                 "max_response_size is not yet supported for otlp_grpc exporter for logs",
-            ),
-            (
-                "http max_response_size",
-                LogRecordExporterConfig(otlp_http=OtlpHttpExporterConfig(max_response_size=1024)),
-                "max_response_size is not yet supported for otlp_http exporter for logs",
             ),
             (
                 "http json max_request_size",

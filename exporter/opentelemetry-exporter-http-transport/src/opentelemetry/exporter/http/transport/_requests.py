@@ -9,8 +9,11 @@ from typing import TYPE_CHECKING
 
 # pylint: disable-next=import-error
 from opentelemetry.exporter.http.transport._base import (
+    _READ_CHUNK_SIZE,
     BaseHTTPResult,
     BaseHTTPTransport,
+    _read_limited,
+    _resolve_max_response_size,
 )
 
 if TYPE_CHECKING:
@@ -68,6 +71,7 @@ class RequestsHTTPTransport(BaseHTTPTransport):
         verify: bool | str = True,
         cert: str | tuple[str, str] | None = None,
         session: requests.Session | None = None,
+        max_response_size: int | None = None,
         **kwargs: Any,
     ) -> None:
         # pylint: disable-next=import-outside-toplevel
@@ -77,6 +81,11 @@ class RequestsHTTPTransport(BaseHTTPTransport):
         self._session.verify = verify
         if cert is not None:
             self._session.cert = cert
+        self._max_response_size = _resolve_max_response_size(max_response_size)
+
+    def _read_body(self, response: Response, **_kwargs: Any) -> None:
+        # pylint: disable-next=protected-access
+        response._content = _read_limited(response, response.iter_content(_READ_CHUNK_SIZE), self._max_response_size)
 
     def request(
         self,
@@ -88,6 +97,9 @@ class RequestsHTTPTransport(BaseHTTPTransport):
         data: bytes | None = None,
     ) -> BaseHTTPResult:
         try:
+            session_hooks = self._session.hooks.get("response") or []
+            if callable(session_hooks):
+                session_hooks = [session_hooks]
             response = self._session.request(
                 method=method,
                 url=url,
@@ -95,6 +107,11 @@ class RequestsHTTPTransport(BaseHTTPTransport):
                 data=data,
                 timeout=timeout,
                 allow_redirects=False,
+                stream=True,
+                # Read the body in a hook since requests otherwise reads redirect
+                # bodies in full, even when streaming. Request hooks replace
+                # session hooks, so include those too.
+                hooks={"response": [self._read_body, *session_hooks]},
             )
         # pylint: disable-next=broad-exception-caught
         except Exception as error:

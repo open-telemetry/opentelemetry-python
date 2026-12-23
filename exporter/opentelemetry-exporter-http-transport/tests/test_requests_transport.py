@@ -1,6 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import gzip
 import unittest
 from json import JSONDecodeError
 from unittest.mock import MagicMock, patch
@@ -10,6 +11,9 @@ import requests.exceptions
 import requests.structures
 from mocket import Mocket, Mocketizer, mocketize
 from mocket.mocks.mockhttp import Entry
+
+# pylint: disable-next=import-error
+from opentelemetry.exporter.http.transport._base import ResponseTooLargeError
 
 # pylint: disable-next=import-error
 from opentelemetry.exporter.http.transport._requests import (
@@ -163,7 +167,7 @@ class TestRequestsHTTPTransport(unittest.TestCase):
         ]
         for timeout in cases:
             with self.subTest(timeout=timeout):
-                mock_session = MagicMock(spec=requests.Session)
+                mock_session = MagicMock(spec=requests.Session())
                 mock_session.request.return_value = MagicMock(status_code=200, reason="OK")
                 transport = RequestsHTTPTransport(session=mock_session)
                 transport.request("POST", _TEST_URL, timeout=timeout)
@@ -207,6 +211,52 @@ class TestRequestsHTTPTransport(unittest.TestCase):
             with self.subTest(error_type=type(exception).__name__):
                 self.assertEqual(transport.is_connection_error(exception), expected)
 
+    def test_response_size_limit(self):
+        limit = 10_000
+        redirect = {"Location": "/next"}
+        gzipped = {"Content-Encoding": "gzip"}
+        chunked = {"Transfer-Encoding": "chunked"}
+        gzip_body = gzip.compress(b"a" * limit)
+        chunked_body = b"%x\r\n%b\r\n0\r\n\r\n" % (len(gzip_body), gzip_body)
+        cases = [
+            ("at limit", 200, {}, b"a" * limit, False),
+            ("over limit", 200, {}, b"a" * (limit + 1), True),
+            ("gzip at limit", 200, gzipped, gzip_body, False),
+            ("gzip over limit", 200, gzipped, gzip.compress(b"a" * (limit + 1)), True),
+            ("chunked gzip at limit", 200, {**gzipped, **chunked}, chunked_body, False),
+            ("redirect over limit", 302, {**gzipped, **redirect}, gzip.compress(b"a" * (limit + 1)), True),
+        ]
+        for name, status, headers, body, too_large in cases:
+            with self.subTest(name), Mocketizer():
+                Entry.single_register(Entry.POST, _TEST_URL, status=status, headers=headers, body=body)
+                transport = RequestsHTTPTransport(max_response_size=limit)
+                result = transport.request("POST", _TEST_URL)
+                if too_large:
+                    self.assertIsInstance(result.error, ResponseTooLargeError)
+                    self.assertIsNone(result.status_code)
+                    self.assertFalse(transport.is_connection_error(result.error))
+                else:
+                    self.assertIsNone(result.error)
+                    self.assertEqual(result.content(), b"a" * limit)
+
+    def test_max_response_size_validation(self):
+        self.assertEqual(RequestsHTTPTransport()._max_response_size, 4 * 1024 * 1024)
+        for value in (0, -1):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                RequestsHTTPTransport(max_response_size=value)
+
+    @mocketize
+    def test_session_response_hooks_are_kept(self):
+        Entry.single_register(Entry.POST, _TEST_URL, status=200, body="hello")
+        for as_list in (True, False):
+            with self.subTest(as_list=as_list):
+                hook = MagicMock(return_value=None)
+                session = requests.Session()
+                session.hooks["response"] = [hook] if as_list else hook
+                result = RequestsHTTPTransport(session=session).request("POST", _TEST_URL)
+                hook.assert_called_once()
+                self.assertEqual(result.content(), b"hello")
+
     def test_verify_sets_session_verify(self):
         cases = [
             (True, True),
@@ -236,7 +286,7 @@ class TestRequestsHTTPTransport(unittest.TestCase):
                 self.assertEqual(mock_session.cert, cert)
 
     def test_custom_session_is_used(self):
-        mock_session = MagicMock(spec=requests.Session)
+        mock_session = MagicMock(spec=requests.Session())
         mock_session.request.return_value = MagicMock(status_code=200, reason="OK")
         transport = RequestsHTTPTransport(session=mock_session)
         result = transport.request("POST", _TEST_URL)

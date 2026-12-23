@@ -1,14 +1,18 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import gzip
+import io
 import ipaddress
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import requests
+import urllib3
 
 from opentelemetry import trace
+from opentelemetry.exporter.zipkin._response import _MAX_RESPONSE_SIZE
 from opentelemetry.exporter.zipkin.node_endpoint import NodeEndpoint
 from opentelemetry.exporter.zipkin.proto.http import (
     DEFAULT_ENDPOINT,
@@ -220,12 +224,15 @@ class TestZipkinExporter(unittest.TestCase):
             data=b"",
             timeout=2,
             allow_redirects=False,
+            stream=True,
+            hooks=ANY,
         )
 
     @patch("requests.adapters.HTTPAdapter.send")
     def test_export_does_not_follow_redirects(self, mock_send):
         redirect = requests.Response()
         redirect.status_code = 307
+        redirect.raw = io.BytesIO()
         redirect.headers["Location"] = "http://redirect.test/api/v2/spans"
         redirect.request = requests.Request("POST", DEFAULT_ENDPOINT).prepare()
         success = requests.Response()
@@ -236,6 +243,20 @@ class TestZipkinExporter(unittest.TestCase):
 
         self.assertEqual(SpanExportResult.FAILURE, status)
         mock_send.assert_called_once()
+
+    @patch("requests.adapters.HTTPAdapter.send")
+    def test_export_truncates_large_response(self, mock_send):
+        body = gzip.compress(b"a" * (_MAX_RESPONSE_SIZE + 1))
+        for status, expected in ((200, SpanExportResult.SUCCESS), (500, SpanExportResult.FAILURE)):
+            with self.subTest(status=status):
+                response = requests.Response()
+                response.status_code = status
+                response.raw = urllib3.HTTPResponse(
+                    io.BytesIO(body), headers={"Content-Encoding": "gzip"}, preload_content=False
+                )
+                mock_send.return_value = response
+                self.assertEqual(ZipkinExporter().export([]), expected)
+                self.assertEqual(len(response.content), _MAX_RESPONSE_SIZE)
 
 
 class TestZipkinNodeEndpoint(unittest.TestCase):

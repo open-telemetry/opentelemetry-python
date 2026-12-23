@@ -355,6 +355,7 @@ class TestOTLPMetricExporter(unittest.TestCase):
             OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE,
             OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY,
             OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE,
+            max_response_size=None,
         )
 
         result = exporter.export(_make_metrics_data())

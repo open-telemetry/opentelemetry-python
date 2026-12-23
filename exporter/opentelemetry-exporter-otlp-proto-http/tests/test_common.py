@@ -26,6 +26,9 @@ from opentelemetry.exporter.otlp.proto.http._common import (
     _resolve_headers,
     _resolve_timeout,
 )
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.otlp.proto.http.version import __version__
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER,
@@ -478,7 +481,9 @@ class TestBuildTransport(unittest.TestCase):
                         OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE,
                         session=None,
                     )
-                mock_transport.assert_called_once_with(verify=expected_verify, cert=expected_cert, session=None)
+                mock_transport.assert_called_once_with(
+                    verify=expected_verify, cert=expected_cert, session=None, max_response_size=None
+                )
                 self.assertIs(result, mock_transport.return_value)
 
     def test_build_transport_passes_verify_and_cert_to_requests(self):
@@ -500,8 +505,14 @@ class TestBuildTransport(unittest.TestCase):
                 OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE,
                 session=session,
             )
-        mock_transport.assert_called_once_with(verify="cert.pem", cert=None, session=session)
+        mock_transport.assert_called_once_with(verify="cert.pem", cert=None, session=session, max_response_size=None)
         self.assertIs(result, mock_transport.return_value)
+
+    def test_exporters_pass_max_response_size_to_transport(self):
+        for exporter_class in (OTLPSpanExporter, OTLPMetricExporter, OTLPLogExporter):
+            with self.subTest(exporter_class.__name__):
+                exporter = exporter_class(max_response_size=1024)
+                self.assertEqual(exporter._client._transport._max_response_size, 1024)
 
 
 class TestLoadSessionFromEnvvar(unittest.TestCase):
