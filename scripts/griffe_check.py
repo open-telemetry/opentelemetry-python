@@ -3,29 +3,14 @@
 
 import argparse
 import sys
+from pathlib import Path
 
 import griffe
-from eachdist import find_projectroot, find_targets
+from release import project_dirs
 
 
 def get_modules() -> list[str]:
-    rootpath = find_projectroot()
-    targets = find_targets("DEFAULT", rootpath)
-
-    dirs_to_exclude = [
-        "docs",
-        "scripts",
-        "opentelemetry-docker-tests",
-        "examples",
-        "_template",
-    ]
-
-    packages = []
-    for target in targets:
-        rel_path = target.relative_to(rootpath)
-        if not any(excluded in str(rel_path) for excluded in dirs_to_exclude):
-            packages.append(str(rel_path / "src"))
-    return packages
+    return [str(directory / "src") for directory in project_dirs(Path("."))]
 
 
 def main():
