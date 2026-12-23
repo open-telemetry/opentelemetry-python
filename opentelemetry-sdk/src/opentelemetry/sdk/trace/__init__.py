@@ -58,6 +58,7 @@ from opentelemetry.sdk.trace._tracer_metrics import create_tracer_metrics
 from opentelemetry.sdk.trace.id_generator import IdGenerator, RandomIdGenerator
 from opentelemetry.sdk.util import BoundedList
 from opentelemetry.sdk.util._configurator import RuleBasedConfigurator
+from opentelemetry.sdk.util._json import BytesEncoder
 from opentelemetry.sdk.util.instrumentation import (
     InstrumentationInfo,
     InstrumentationScope,
@@ -607,7 +608,7 @@ class ReadableSpan:
         if self._type_value:
             f_span["type"] = self._type_value
 
-        return json.dumps(f_span, indent=indent)
+        return json.dumps(f_span, indent=indent, cls=BytesEncoder)
 
     @staticmethod
     def _format_context(context: SpanContext) -> dict[str, str]:

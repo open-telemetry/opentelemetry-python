@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import abc
 import atexit
-import base64
 import concurrent.futures
 import json
 import logging
@@ -62,6 +61,7 @@ from opentelemetry.sdk.resources import (
 )
 from opentelemetry.sdk.util import ns_to_iso_str
 from opentelemetry.sdk.util._configurator import RuleBasedConfigurator
+from opentelemetry.sdk.util._json import BytesEncoder
 from opentelemetry.sdk.util.instrumentation import (
     InstrumentationScope,
 )
@@ -77,13 +77,6 @@ from opentelemetry.util.types import AnyValue, Attributes
 _DEFAULT_OTEL_ATTRIBUTE_COUNT_LIMIT = 128
 
 _logger = logging.getLogger(__name__)
-
-
-class BytesEncoder(json.JSONEncoder):
-    def default(self, o):
-        if isinstance(o, bytes):
-            return base64.b64encode(o).decode()
-        return super().default(o)
 
 
 class LogRecordDroppedAttributesWarning(UserWarning):
