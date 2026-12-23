@@ -80,6 +80,11 @@ class B3MultiFormat(TextMapPropagator):
 
         trace_id = int(trace_id, 16)
         span_id = int(span_id, 16)
+        # All-zero IDs match the regexes but are invalid, and returning them
+        # would replace a valid span already stored in the context.
+        if trace_id == trace.INVALID_TRACE_ID or span_id == trace.INVALID_SPAN_ID:
+            return context
+
         options = 0
         # The b3 spec provides no defined behavior for both sample and
         # flag values set. Since the setting of at least one implies
