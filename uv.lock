@@ -3167,8 +3167,6 @@ docs = [
 generate-config-models = [
     { name = "datamodel-code-generator", version = "0.92.0", source = { registry = "https://pypi.org/simple" }, extra = ["ruff"], marker = "python_full_version < '3.11'" },
     { name = "datamodel-code-generator", version = "0.110.0", source = { registry = "https://pypi.org/simple" }, extra = ["ruff"], marker = "python_full_version >= '3.11'" },
-]
-generate-config-validator = [
     { name = "fastjsonschema" },
 ]
 generate-workflows = [
@@ -3366,8 +3364,10 @@ docs = [
     { name = "sphinx-autodoc-typehints", specifier = "~=1.25" },
     { name = "sphinx-rtd-theme", specifier = "~=3.1" },
 ]
-generate-config-models = [{ name = "datamodel-code-generator", extras = ["ruff"] }]
-generate-config-validator = [{ name = "fastjsonschema", specifier = "==2.22.2" }]
+generate-config-models = [
+    { name = "datamodel-code-generator", extras = ["ruff"] },
+    { name = "fastjsonschema", specifier = "==2.22.2" },
+]
 generate-workflows = [
     { name = "jinja2" },
     { name = "tox" },

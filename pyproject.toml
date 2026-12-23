@@ -318,8 +318,6 @@ docker-tests-declconfig = [
 ]
 generate-config-models = [
     "datamodel-code-generator[ruff]",
-]
-generate-config-validator = [
     "fastjsonschema==2.22.2",
 ]
 generate-workflows = [

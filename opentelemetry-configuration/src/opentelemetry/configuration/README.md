@@ -16,23 +16,17 @@ Which fields of the configuration schema the Python SDK actually applies at runt
 
 1. Pick the desired release tag from the [opentelemetry-configuration releases](https://github.com/open-telemetry/opentelemetry-configuration/releases) and overwrite `opentelemetry-configuration/src/opentelemetry/configuration/schema.json` with the `opentelemetry_configuration.json` published on that release.
 
-2. Regenerate `models.py`:
+2. Regenerate `models.py` and the validator:
 
    ```sh
    tox -e generate-config-models
    ```
 
-3. Regenerate the validator:
-
-   ```sh
-   tox -e generate-config-validator
-   ```
-
    `opentelemetry-configuration/tests/test_generated_validator.py` fails if the committed validator does not match `schema.json`. It also fails if the schema starts using a keyword fastjsonschema ignores, such as `prefixItems` or `unevaluatedProperties`.
 
-4. Bump `_SUPPORTED_SCHEMA_MAJOR` / `_SUPPORTED_SCHEMA_MINOR` in `file/_loader.py` to the version of the vendored schema.
+3. Bump `_SUPPORTED_SCHEMA_MAJOR` / `_SUPPORTED_SCHEMA_MINOR` in `file/_loader.py` to the version of the vendored schema.
 
-5. Update any version string references in tests and source:
+4. Update any version string references in tests and source:
 
    ```sh
    grep -r "OLD_VERSION" opentelemetry-configuration/

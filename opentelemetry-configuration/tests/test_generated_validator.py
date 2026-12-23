@@ -190,7 +190,7 @@ class TestGeneratedValidatorIsCurrentWithTheSchema(unittest.TestCase):
             f"schema.json no longer compiles to the committed "
             f"_generated_validator.py ({len(committed)} bytes committed, "
             f"{len(recompiled)} recompiled); run "
-            f"'tox -e generate-config-validator' and commit the result",
+            f"'tox -e generate-config-models' and commit the result",
         )
 
     def test_the_committed_exception_classes_match_the_pinned_fastjsonschema(self):
@@ -199,5 +199,5 @@ class TestGeneratedValidatorIsCurrentWithTheSchema(unittest.TestCase):
             _CODEGEN.vendored_exceptions_source() == committed,
             "_validation_exceptions.py no longer matches the exceptions module "
             "of the installed fastjsonschema; run "
-            "'tox -e generate-config-validator' and commit the result",
+            "'tox -e generate-config-models' and commit the result",
         )
