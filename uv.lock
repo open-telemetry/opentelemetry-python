@@ -2373,7 +2373,6 @@ lint = [
 name = "opentelemetry-configuration"
 source = { editable = "opentelemetry-configuration" }
 dependencies = [
-    { name = "jsonschema" },
     { name = "opentelemetry-api" },
     { name = "opentelemetry-sdk" },
     { name = "pyyaml" },
@@ -2382,13 +2381,13 @@ dependencies = [
 [package.dev-dependencies]
 lint = [
     { name = "fastjsonschema" },
+    { name = "jsonschema" },
     { name = "pylint" },
     { name = "pytest" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "jsonschema", specifier = ">=4.0" },
     { name = "opentelemetry-api", editable = "opentelemetry-api" },
     { name = "opentelemetry-sdk", editable = "opentelemetry-sdk" },
     { name = "pyyaml", specifier = ">=5.4" },
@@ -2397,6 +2396,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 lint = [
     { name = "fastjsonschema", specifier = "==2.22.2" },
+    { name = "jsonschema" },
     { name = "pylint" },
     { name = "pytest" },
 ]
