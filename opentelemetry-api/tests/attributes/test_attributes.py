@@ -35,7 +35,7 @@ class _Bytes(bytes):
 
 
 class TestBoundedAttributes(unittest.TestCase):
-    # pylint: disable=consider-using-dict-items
+    # pylint: disable=consider-using-dict-items,too-many-public-methods
     base = {
         "name": "Firulais",
         "age": 7,
@@ -271,6 +271,20 @@ class TestBoundedAttributes(unittest.TestCase):
 
         self.assertFalse(thread.is_alive())
         self.assertEqual(dict(bdict), {"key": "value"})
+
+    def test_no_deadlock_logging_dict_full(self):
+        bdict = BoundedAttributes(1, {"first": "value"}, immutable=False)
+        # Simulates a logging handler reading the attributes, which acquires the lock.
+        with unittest.mock.patch(
+            "opentelemetry.attributes._logger.warning", side_effect=lambda *_: list(bdict)
+        ) as mock_warning:
+            thread = threading.Thread(target=bdict.__setitem__, args=("second", "value"), daemon=True)
+            thread.start()
+            thread.join(timeout=5)
+
+        self.assertFalse(thread.is_alive())
+        mock_warning.assert_called_once()
+        self.assertEqual(bdict.dropped, 1)
 
     def test_no_deadlock_on_reentrant_logging(self):
         """Regression test for #3858.

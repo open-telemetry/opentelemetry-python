@@ -201,8 +201,9 @@ class BoundedAttributes(MutableMapping[str, types.AnyValue]):
             return
         cleaned = _clean_attribute_value(value, self.max_value_len)
         with self._lock:
-            if self._setitem_locked(key, cleaned):
-                _logger.warning(_DICT_FULL_MESSAGE)
+            log_full = self._setitem_locked(key, cleaned)
+        if log_full:
+            _logger.warning(_DICT_FULL_MESSAGE)
 
     def _set_items(self, attributes: Mapping[str, types.AnyValue]) -> None:
         if self._immutable:
@@ -211,8 +212,7 @@ class BoundedAttributes(MutableMapping[str, types.AnyValue]):
             with self._lock:
                 self.dropped += len(attributes)
             return
-        # Iterate, clean and log outside of the lock: the input may be a view of this instance, and
-        # logging handlers may access it.
+        # Iterate, clean and log outside the lock
         cleaned_attributes: dict[str, types.AnyValue] = {}
         for key, value in attributes.items():
             if not key:
