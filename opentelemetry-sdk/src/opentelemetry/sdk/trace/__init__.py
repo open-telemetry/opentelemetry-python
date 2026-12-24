@@ -58,6 +58,7 @@ from opentelemetry.sdk.trace._tracer_metrics import create_tracer_metrics
 from opentelemetry.sdk.trace.id_generator import IdGenerator, RandomIdGenerator
 from opentelemetry.sdk.util import BoundedList
 from opentelemetry.sdk.util._configurator import RuleBasedConfigurator
+from opentelemetry.sdk.util._json import BytesEncoder
 from opentelemetry.sdk.util.instrumentation import (
     InstrumentationInfo,
     InstrumentationScope,
@@ -452,7 +453,7 @@ def _is_valid_link(context: SpanContext, attributes: types.Attributes) -> bool:
 class ReadableSpan:
     """Provides read-only access to span attributes.
 
-    Users should NOT be creating these objects directly. `ReadableSpan`s are created as
+    Users should NOT be creating these objects directly. `ReadableSpan` objects are created as
     a direct result from using the tracing pipeline via the `Tracer`.
 
     """
@@ -607,7 +608,7 @@ class ReadableSpan:
         if self._type_value:
             f_span["type"] = self._type_value
 
-        return json.dumps(f_span, indent=indent)
+        return json.dumps(f_span, indent=indent, cls=BytesEncoder)
 
     @staticmethod
     def _format_context(context: SpanContext) -> dict[str, str]:

@@ -2018,6 +2018,27 @@ class TestSpanProcessor(unittest.TestCase):
             + '", "attributes": {"key2": "value2"}}], "links": [], "resource": {"attributes": {}, "schema_url": ""}}',
         )
 
+    def test_bytes_attributes_to_json(self):
+        context = trace_api.SpanContext(0xDEADBEEF, 0xDEADBEF0, is_remote=False)
+        attributes = {"key": b"123"}
+        span = trace._Span(
+            "span-name",
+            context,
+            resource=Resource({}),
+            attributes=attributes,
+            links=[trace_api.Link(context, attributes)],
+        )
+        span.add_event("event", attributes)
+
+        span_json = json.loads(span.to_json())
+        for name, item in (
+            ("span", span_json),
+            ("event", span_json["events"][0]),
+            ("link", span_json["links"][0]),
+        ):
+            with self.subTest(name):
+                self.assertEqual(item["attributes"], {"key": "MTIz"})
+
     def test_type_to_json(self):
         context = trace_api.SpanContext(0xDEADBEEF, 0xDEADBEF0, is_remote=False)
         span = trace._Span("span-name", context, resource=Resource({}), _type="http.client")

@@ -10,9 +10,9 @@ from opentelemetry.trace import (
     NoOpTracer,
     Span,
     Tracer,
-    _agnosticcontextmanager,
     get_current_span,
 )
+from opentelemetry.util._decorator import _agnosticcontextmanager
 
 
 class TestTracer(TestCase):

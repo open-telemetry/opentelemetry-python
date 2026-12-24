@@ -167,6 +167,7 @@ class ZipkinExporter(SpanExporter):
             url=self.endpoint,
             data=self.encoder.serialize(spans, self.local_node),
             timeout=self.timeout,
+            allow_redirects=False,
         )
 
         if result.status_code not in REQUESTS_SUCCESS_STATUS_CODES:
