@@ -610,3 +610,95 @@ class TestShim(TestCase):
                     scope.span.unwrap().parent,
                     opentelemetry_span.context,
                 )
+
+    def test_active_span_started_with_opentelemetry(self):
+        """Test that a span made current through the OpenTelemetry API is the
+        active span of the shim"""
+
+        tracer = trace.get_tracer(__name__)
+        with tracer.start_as_current_span("TestSpan18") as opentelemetry_span:
+            current_context = context_api.get_current()
+
+            scope = self.shim.scope_manager.active
+            self.assertIsNotNone(scope)
+            self.assertIs(scope.span.unwrap(), opentelemetry_span)
+            self.assertIs(
+                self.shim.active_span.unwrap(),
+                opentelemetry_span,
+            )
+
+            # Getting the active scope does not change the current context.
+            self.assertIs(context_api.get_current(), current_context)
+
+            # start_span() uses the active span as parent.
+            span_shim = self.shim.start_span("TestSpan19")
+            span_shim.finish()
+            self.assertEqual(
+                span_shim.unwrap().parent,
+                opentelemetry_span.get_span_context(),
+            )
+
+    def test_active_span_nested_in_shim_scope(self):
+        """Test that an OpenTelemetry span started inside a shim scope is the
+        active span of the shim until it ends"""
+
+        tracer = trace.get_tracer(__name__)
+        with self.shim.start_active_span("TestSpan20") as scope:
+            with tracer.start_as_current_span("TestSpan21") as opentelemetry_span:
+                self.assertIs(
+                    self.shim.active_span.unwrap(),
+                    opentelemetry_span,
+                )
+
+                span_shim = self.shim.start_span("TestSpan22")
+                span_shim.finish()
+                self.assertEqual(
+                    span_shim.unwrap().parent,
+                    opentelemetry_span.get_span_context(),
+                )
+
+            self.assertIs(self.shim.scope_manager.active, scope)
+
+    def test_start_span_with_remote_parent_in_context(self):
+        """Test that start_span() uses a remote parent made current through
+        the OpenTelemetry API"""
+
+        remote_context = trace.SpanContext(
+            trace_id=0x1234,
+            span_id=0x5678,
+            is_remote=True,
+            trace_flags=trace.TraceFlags(trace.TraceFlags.SAMPLED),
+        )
+        token = context_api.attach(trace.set_span_in_context(trace.NonRecordingSpan(remote_context)))
+        try:
+            span_shim = self.shim.start_span("TestSpan23")
+            span_shim.finish()
+        finally:
+            context_api.detach(token)
+
+        self.assertEqual(span_shim.unwrap().parent, remote_context)
+
+    def test_close_active_scope_started_with_opentelemetry(self):
+        """Test closing the active scope of a span made current through the
+        OpenTelemetry API"""
+
+        tracer = trace.get_tracer(__name__)
+        with tracer.start_as_current_span("TestSpan24", end_on_exit=False) as opentelemetry_span:
+            current_context = context_api.get_current()
+
+            with self.assertRaises(ValueError):
+                with self.shim.scope_manager.active:
+                    raise ValueError("error")
+
+            # Closing the scope ends the span and records the exception, but
+            # does not change the current context.
+            self.assertIs(context_api.get_current(), current_context)
+            self.assertFalse(opentelemetry_span.is_recording())
+            self.assertIs(
+                opentelemetry_span.status.status_code,
+                trace.StatusCode.ERROR,
+            )
+            self.assertEqual(
+                opentelemetry_span.events[0].attributes["exception.type"],
+                "ValueError",
+            )

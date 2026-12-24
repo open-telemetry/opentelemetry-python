@@ -106,6 +106,8 @@ from opentelemetry.trace import (
     INVALID_SPAN_CONTEXT,
     Link,
     NonRecordingSpan,
+    Status,
+    StatusCode,
     TracerProvider,
     get_current_span,
     set_span_in_context,
@@ -419,6 +421,40 @@ class ScopeShim(Scope):
             self._span.unwrap().end()
 
 
+class _ExternalScopeShim(ScopeShim):
+    """A `ScopeShim` for a span that was made current through the
+    OpenTelemetry API instead of the shim.
+
+    The span is already current, so creating this scope does not change the
+    current context, and closing it only ends the span. As with
+    :func:`opentelemetry.trace.use_span`, an exception raised in the scope is
+    recorded on the span.
+    """
+
+    def __init__(self, manager: ScopeManagerShim, span: SpanShim):
+        # pylint: disable=super-init-not-called,non-parent-init-called
+        Scope.__init__(self, manager, span)
+        self._span_cm = None
+        self._token = None
+
+    def _end_span_scope(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        span = self._span.unwrap()
+        if isinstance(exc_val, Exception) and span.is_recording():
+            span.record_exception(exc_val)
+            span.set_status(
+                Status(
+                    status_code=StatusCode.ERROR,
+                    description=f"{type(exc_val).__name__}: {exc_val}",
+                )
+            )
+        span.end()
+
+
 class ScopeManagerShim(ScopeManager):
     """Implements :class:`opentracing.ScopeManager` by setting and getting the
     active `opentelemetry.trace.Span` in the OpenTelemetry tracer.
@@ -480,12 +516,18 @@ class ScopeManagerShim(ScopeManager):
         if not span.get_span_context().is_valid:
             return None
 
-        try:
-            return get_value(_SHIM_KEY)
-        except KeyError:
-            span_context = SpanContextShim(span.get_span_context())
-            wrapped_span = SpanShim(self._tracer, span_context, span)
-            return ScopeShim(self, span=wrapped_span)
+        # The scope stored by the shim is only the active one while its span
+        # is still the current OpenTelemetry span. A span that was not
+        # activated through the shim (for example one started with the
+        # OpenTelemetry API inside a shim scope) is wrapped in a scope that
+        # does not change the current context.
+        scope = get_value(_SHIM_KEY)
+        if isinstance(scope, ScopeShim) and scope.span.unwrap() is span:
+            return scope
+
+        span_context = SpanContextShim(span.get_span_context())
+        wrapped_span = SpanShim(self._tracer, span_context, span)
+        return _ExternalScopeShim(self, span=wrapped_span)
 
     @property
     def tracer(self) -> TracerShim:
