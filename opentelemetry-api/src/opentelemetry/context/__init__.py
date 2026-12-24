@@ -215,11 +215,11 @@ def set_values(
     target = get_current() if context is None else context
     if not values:
         return target
-    new_values = target.copy()
-    for key, value in values.items():
-        raw_key = key.key if isinstance(key, ContextKey) else key
-        new_values[raw_key] = value
-    return Context(new_values)
+    updates = {
+        key.key if isinstance(key, ContextKey) else key: value
+        for key, value in values.items()
+    }
+    return Context(target, **updates)
 
 
 def get_current() -> Context:
