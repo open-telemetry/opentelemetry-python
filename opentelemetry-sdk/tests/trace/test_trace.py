@@ -10,6 +10,7 @@ import dataclasses
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import unittest
@@ -225,17 +226,23 @@ tracer_provider.add_span_processor(mock_processor)
     )
     def test_tracer_provider_fork_with_preexec_fn_does_not_deadlock(self):
         script_path = Path(__file__).parent / "scripts" / "tracer_provider_fork_preexec.py"
-        result = subprocess.run(
+        with subprocess.Popen(
             [sys.executable, str(script_path)],
-            capture_output=True,
-            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=5,
-        )
+            start_new_session=True,
+        ) as proc:
+            try:
+                stdout, stderr = proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                stdout, stderr = proc.communicate()
+                self.fail(f"fork preexec helper timed out\nstdout: {stdout}\nstderr: {stderr}")
         self.assertEqual(
-            result.returncode,
+            proc.returncode,
             0,
-            f"stdout: {result.stdout}\nstderr: {result.stderr}",
+            f"stdout: {stdout}\nstderr: {stderr}",
         )
 
     def test_get_tracer_sdk(self):
