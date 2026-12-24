@@ -1,0 +1,21 @@
+# Environment for the scripts that generate code from protobuf definitions.
+# This is kept out of the uv workspace because grpcio-tools requires protobuf 5, and sharing the
+# root uv.lock could hold the other dependency groups back to protobuf 5 too.
+[project]
+name = "opentelemetry-proto-codegen"
+version = "0.0.0" # This is not used.
+requires-python = "==3.12.*"
+dependencies = [
+  # Use caution when bumping this version to ensure compatibility with the currently supported protobuf version.
+  # Pinning this to the oldest grpcio version that supports protobuf 5 helps avoid RuntimeWarning messages
+  # from the generated protobuf code and ensures continued stability for newer grpcio versions.
+  "grpcio-tools==1.63.2",
+  "mypy-protobuf~=3.5.0",
+  "opentelemetry-codegen-json",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+opentelemetry-codegen-json = { path = "../../codegen/opentelemetry-codegen-json", editable = true }

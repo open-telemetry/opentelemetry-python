@@ -215,7 +215,27 @@ class TestZipkinExporter(unittest.TestCase):
         exporter = ZipkinExporter(timeout=2)
         status = exporter.export(spans)
         self.assertEqual(SpanExportResult.SUCCESS, status)
-        mock_post.assert_called_with(url="http://localhost:9411/api/v2/spans", data="[]", timeout=2)
+        mock_post.assert_called_with(
+            url="http://localhost:9411/api/v2/spans",
+            data="[]",
+            timeout=2,
+            allow_redirects=False,
+        )
+
+    @patch("requests.adapters.HTTPAdapter.send")
+    def test_export_does_not_follow_redirects(self, mock_send):
+        redirect = requests.Response()
+        redirect.status_code = 307
+        redirect.headers["Location"] = "http://redirect.test/api/v2/spans"
+        redirect.request = requests.Request("POST", DEFAULT_ENDPOINT).prepare()
+        success = requests.Response()
+        success.status_code = 200
+        mock_send.side_effect = [redirect, success]
+
+        status = ZipkinExporter().export([])
+
+        self.assertEqual(SpanExportResult.FAILURE, status)
+        mock_send.assert_called_once()
 
 
 class TestZipkinNodeEndpoint(unittest.TestCase):
