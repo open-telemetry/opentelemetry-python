@@ -1,0 +1,1 @@
+`opentelemetry-opentracing-shim`: return spans made current through the OpenTelemetry API as the active span
