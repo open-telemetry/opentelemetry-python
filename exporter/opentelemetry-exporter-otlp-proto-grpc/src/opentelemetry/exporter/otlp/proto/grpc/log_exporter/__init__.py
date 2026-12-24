@@ -24,15 +24,9 @@ from opentelemetry.proto.collector.logs.v1.logs_service_pb2_grpc import (
     LogsServiceStub,
 )
 from opentelemetry.sdk.environment_variables import (
-    _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
     _OTEL_PYTHON_EXPORTER_OTLP_GRPC_LOGS_CREDENTIAL_PROVIDER,
-    OTEL_EXPORTER_OTLP_CERTIFICATE,
-    OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE,
-    OTEL_EXPORTER_OTLP_CLIENT_KEY,
     OTEL_EXPORTER_OTLP_COMPRESSION,
-    OTEL_EXPORTER_OTLP_ENDPOINT,
     OTEL_EXPORTER_OTLP_HEADERS,
-    OTEL_EXPORTER_OTLP_INSECURE,
     OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE,
     OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE,
     OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY,
@@ -80,23 +74,17 @@ class OTLPLogExporter(
         endpoint, insecure = _resolve_endpoint_and_insecure(
             endpoint,
             insecure,
-            endpoint_env_vars=(OTEL_EXPORTER_OTLP_LOGS_ENDPOINT, OTEL_EXPORTER_OTLP_ENDPOINT),
-            insecure_env_vars=(OTEL_EXPORTER_OTLP_LOGS_INSECURE, OTEL_EXPORTER_OTLP_INSECURE),
+            endpoint_env_var=OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
+            insecure_env_var=OTEL_EXPORTER_OTLP_LOGS_INSECURE,
         )
 
         if not insecure:
             credentials = _get_credentials(
                 credentials,
-                credential_provider_env_vars=(
-                    _OTEL_PYTHON_EXPORTER_OTLP_GRPC_LOGS_CREDENTIAL_PROVIDER,
-                    _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
-                ),
-                certificate_env_vars=(OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE, OTEL_EXPORTER_OTLP_CERTIFICATE),
-                client_key_env_vars=(OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY, OTEL_EXPORTER_OTLP_CLIENT_KEY),
-                client_certificate_env_vars=(
-                    OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE,
-                    OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE,
-                ),
+                credential_provider_env_var=_OTEL_PYTHON_EXPORTER_OTLP_GRPC_LOGS_CREDENTIAL_PROVIDER,
+                certificate_env_var=OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE,
+                client_key_env_var=OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY,
+                client_certificate_env_var=OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE,
             )
 
         if compression is None:

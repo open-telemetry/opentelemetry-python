@@ -12,6 +12,7 @@ from unittest.mock import Mock, call, patch
 from grpc import ChannelCredentials
 
 from opentelemetry.exporter.otlp.proto.grpc.exporter import (
+    _get_credentials,
     _resolve_endpoint_and_insecure,
 )
 from opentelemetry.exporter.otlp.proto.grpc.log_exporter import OTLPLogExporter
@@ -28,6 +29,7 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_CLIENT_KEY,
     OTEL_EXPORTER_OTLP_ENDPOINT,
     OTEL_EXPORTER_OTLP_INSECURE,
+    OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
     OTEL_EXPORTER_OTLP_TRACES_INSECURE,
 )
@@ -42,9 +44,22 @@ class TestResolveEndpointAndInsecure(TestCase):
         return _resolve_endpoint_and_insecure(
             endpoint,
             insecure,
-            endpoint_env_vars=(OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, OTEL_EXPORTER_OTLP_ENDPOINT),
-            insecure_env_vars=(OTEL_EXPORTER_OTLP_TRACES_INSECURE, OTEL_EXPORTER_OTLP_INSECURE),
+            endpoint_env_var=OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
+            insecure_env_var=OTEL_EXPORTER_OTLP_TRACES_INSECURE,
         )
+
+    @patch.dict(
+        os.environ,
+        {
+            OTEL_EXPORTER_OTLP_ENDPOINT: "generic:4317",
+            OTEL_EXPORTER_OTLP_INSECURE: "true",
+            OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "traces:4317",
+            OTEL_EXPORTER_OTLP_TRACES_INSECURE: "false",
+        },
+        clear=True,
+    )
+    def test_without_signal_uses_only_generic_settings(self):
+        self.assertEqual(_resolve_endpoint_and_insecure(None, None), ("generic:4317", True))
 
     def test_resolution(self):
         scheme_less = "collector:4317"
@@ -204,6 +219,18 @@ class TestSignalCredentials(TestCase):
             {},
             ("generic-ca.pem", "signal-key.pem", "signal-cert.pem"),
         )
+
+    @patch.dict(
+        os.environ,
+        {
+            OTEL_EXPORTER_OTLP_CERTIFICATE: "generic-ca.pem",
+            OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE: "signal-ca.pem",
+        },
+        clear=True,
+    )
+    def test_without_signal_uses_only_generic_credentials(self, mock_read_file, mock_credentials, *_):
+        self.assertIs(_get_credentials(None), mock_credentials.return_value)
+        mock_read_file.assert_called_once_with("generic-ca.pem")
 
     def test_credentials_resolution(self, mock_read_file, mock_credentials, mock_secure, mock_insecure):
         for signal, exporter in self.exporters:

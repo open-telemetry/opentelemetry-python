@@ -213,19 +213,22 @@ def _resolve_endpoint_and_insecure(
     endpoint: str | None,
     insecure: bool | None,
     *,
-    endpoint_env_vars: tuple[str, ...],
-    insecure_env_vars: tuple[str, ...],
+    endpoint_env_var: str | None = None,
+    insecure_env_var: str | None = None,
 ) -> tuple[str, bool]:
-    """Resolve the endpoint, then whether to use an insecure channel for it.
-
-    A secure scheme always wins; otherwise ``insecure``, then ``insecure_env_vars``, then an ``http`` scheme decide.
-    """
-    endpoint = endpoint or parse_string_env_var(*endpoint_env_vars, default=_DEFAULT_ENDPOINT)
+    """Resolve the endpoint and channel security, falling back to generic OTLP settings."""
+    endpoint = endpoint or parse_string_env_var(
+        *((endpoint_env_var, OTEL_EXPORTER_OTLP_ENDPOINT) if endpoint_env_var else (OTEL_EXPORTER_OTLP_ENDPOINT,)),
+        default=_DEFAULT_ENDPOINT,
+    )
     scheme = urlparse(endpoint).scheme
     if scheme in _SECURE_SCHEMES:
         return endpoint, False
     if insecure is None:
-        insecure = parse_boolean_env_var(*insecure_env_vars, default=scheme == "http")
+        insecure = parse_boolean_env_var(
+            *((insecure_env_var, OTEL_EXPORTER_OTLP_INSECURE) if insecure_env_var else (OTEL_EXPORTER_OTLP_INSECURE,)),
+            default=scheme == "http",
+        )
     return endpoint, insecure
 
 
@@ -253,40 +256,45 @@ def _load_credential_provider(name: str) -> ChannelCredentials:
 def _get_credentials(
     creds: ChannelCredentials | None,
     *,
-    credential_provider_env_vars: tuple[str, ...],
-    certificate_env_vars: tuple[str, ...],
-    client_key_env_vars: tuple[str, ...],
-    client_certificate_env_vars: tuple[str, ...],
+    credential_provider_env_var: str | None = None,
+    certificate_env_var: str | None = None,
+    client_key_env_var: str | None = None,
+    client_certificate_env_var: str | None = None,
 ) -> ChannelCredentials:
-    """Resolve channel credentials from env vars, ordered from most to least specific.
-
-    At each level a credential provider wins, then any TLS file set there selects TLS files, each falling back to less specific levels.
-    """
+    """Prefer a provider over TLS files at each level, checking signal settings first."""
     if creds is not None:
         return creds
-    for credential_provider_env_var, *tls_file_env_vars in zip(
-        credential_provider_env_vars,
-        certificate_env_vars,
-        client_key_env_vars,
-        client_certificate_env_vars,
-        strict=True,
-    ):
-        if credential_provider := parse_string_env_var(credential_provider_env_var):
-            return _load_credential_provider(credential_provider)
-        if any(parse_string_env_var(env_var) for env_var in tls_file_env_vars):
-            break
 
-    client_key_file = parse_string_env_var(*client_key_env_vars)
-    client_certificate_file = parse_string_env_var(*client_certificate_env_vars)
+    if credential_provider_env_var and (provider := parse_string_env_var(credential_provider_env_var)):
+        return _load_credential_provider(provider)
+
+    certificate_file = parse_string_env_var(certificate_env_var) if certificate_env_var else None
+    client_key_file = parse_string_env_var(client_key_env_var) if client_key_env_var else None
+    client_certificate_file = parse_string_env_var(client_certificate_env_var) if client_certificate_env_var else None
+
+    if not (certificate_file or client_key_file or client_certificate_file):
+        if provider := parse_string_env_var(_OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER):
+            return _load_credential_provider(provider)
+
+    certificate_file = certificate_file or parse_string_env_var(OTEL_EXPORTER_OTLP_CERTIFICATE)
+    client_key_file = client_key_file or parse_string_env_var(OTEL_EXPORTER_OTLP_CLIENT_KEY)
+    client_certificate_file = client_certificate_file or parse_string_env_var(OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE)
+
     if client_key_file is None and client_certificate_file is not None:
-        raise ValueError(f"A client certificate requires a client key: set {' or '.join(client_key_env_vars)}")
+        names = (
+            (client_key_env_var, OTEL_EXPORTER_OTLP_CLIENT_KEY)
+            if client_key_env_var
+            else (OTEL_EXPORTER_OTLP_CLIENT_KEY,)
+        )
+        raise ValueError(f"A client certificate requires a client key: set {' or '.join(names)}")
     if client_certificate_file is None and client_key_file is not None:
-        raise ValueError(f"A client key requires a client certificate: set {' or '.join(client_certificate_env_vars)}")
-    return _load_credentials(
-        parse_string_env_var(*certificate_env_vars),
-        client_key_file,
-        client_certificate_file,
-    )
+        names = (
+            (client_certificate_env_var, OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE)
+            if client_certificate_env_var
+            else (OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE,)
+        )
+        raise ValueError(f"A client key requires a client certificate: set {' or '.join(names)}")
+    return _load_credentials(certificate_file, client_key_file, client_certificate_file)
 
 
 def _get_status_details_retry_delay(status_bin: bytes | None) -> float | None:
@@ -373,12 +381,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         super().__init__()
         self._result = result
         self._stub = stub
-        self._endpoint, insecure = _resolve_endpoint_and_insecure(
-            endpoint,
-            insecure,
-            endpoint_env_vars=(OTEL_EXPORTER_OTLP_ENDPOINT,),
-            insecure_env_vars=(OTEL_EXPORTER_OTLP_INSECURE,),
-        )
+        self._endpoint, insecure = _resolve_endpoint_and_insecure(endpoint, insecure)
 
         parsed_url = urlparse(self._endpoint)
 
@@ -443,13 +446,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         self._shutdown = False
 
         if not self._insecure:
-            self._credentials = _get_credentials(
-                self._credentials,
-                credential_provider_env_vars=(_OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,),
-                certificate_env_vars=(OTEL_EXPORTER_OTLP_CERTIFICATE,),
-                client_key_env_vars=(OTEL_EXPORTER_OTLP_CLIENT_KEY,),
-                client_certificate_env_vars=(OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE,),
-            )
+            self._credentials = _get_credentials(self._credentials)
 
         self._component_type = component_type
         self._signal: Literal["traces", "metrics", "logs"] = signal
