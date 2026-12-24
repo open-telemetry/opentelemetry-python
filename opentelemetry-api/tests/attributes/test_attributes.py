@@ -265,11 +265,17 @@ class TestBoundedAttributes(unittest.TestCase):
 
     def test_no_deadlock_setting_items_from_own_view(self):
         bdict = BoundedAttributes(attributes={"key": "value"}, immutable=False)
-        thread = threading.Thread(target=bdict._set_items, args=(MappingProxyType(bdict),), daemon=True)  # pylint: disable=protected-access
+        completed = threading.Event()
+
+        def run():
+            bdict._set_items(MappingProxyType(bdict))  # pylint: disable=protected-access
+            completed.set()
+
+        thread = threading.Thread(target=run, daemon=True)
         thread.start()
         thread.join(timeout=5)
 
-        self.assertFalse(thread.is_alive())
+        self.assertTrue(completed.is_set())
         self.assertEqual(dict(bdict), {"key": "value"})
 
     def test_no_deadlock_logging_dict_full(self):
