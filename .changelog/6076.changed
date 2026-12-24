@@ -1,0 +1,1 @@
+`opentelemetry-exporter-*`: read environment variables through the SDK `parse_*_env_var` helpers. In `opentelemetry-exporter-otlp-proto-grpc`, `environ_to_compression` now logs a warning and returns `None` for invalid values instead of raising `InvalidCompressionValueException`.
