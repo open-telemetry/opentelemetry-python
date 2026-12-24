@@ -12,7 +12,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from typing import Any
 
-    from requests import Response
     from urllib3 import BaseHTTPResponse
 
 _DEFAULT_MAX_RESPONSE_SIZE: Final[int] = 4 * 1024 * 1024
@@ -32,14 +31,15 @@ def _resolve_max_response_size(max_response_size: int | None) -> int:
     return max_response_size
 
 
-def _read_body_with_limit(response: Response | BaseHTTPResponse, chunks: Iterable[bytes], max_size: int) -> bytes:
-    """Join the decoded body *chunks*, closing *response* and raising if they exceed *max_size* bytes."""
+def _read_body_with_limit(close_on_overflow: BaseHTTPResponse | None, chunks: Iterable[bytes], max_size: int) -> bytes:
+    """Join decoded chunks, closing the optional response if the limit is exceeded."""
     body = bytearray()
     for chunk in chunks:
-        body += chunk
-        if len(body) > max_size:
-            response.close()
+        if len(body) + len(chunk) > max_size:
+            if close_on_overflow is not None:
+                close_on_overflow.close()
             raise ResponseTooLargeError(f"Response body exceeds max_response_size of {max_size} bytes.")
+        body += chunk
     return bytes(body)
 
 

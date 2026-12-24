@@ -9,13 +9,15 @@ from typing import TYPE_CHECKING
 
 # pylint: disable-next=import-error
 from opentelemetry.exporter.http.transport._base import (
+    _READ_CHUNK_SIZE,
     BaseHTTPResult,
     BaseHTTPTransport,
+    _read_body_with_limit,
     _resolve_max_response_size,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from typing import Any
 
     import requests
@@ -35,6 +37,41 @@ def _get_connection_error_types() -> tuple[type[Exception], ...]:
         requests.exceptions.SSLError,
         requests.exceptions.ProxyError,
     )
+
+
+def _streaming_options(session: requests.Session, max_size: int) -> dict[str, Any]:
+    def read_body(response: Response, **_kwargs: Any) -> None:
+        # pylint: disable=protected-access
+        if response._content_consumed and len(response.content) <= max_size:
+            return
+        try:
+            response._content = _read_body_with_limit(None, response.iter_content(_READ_CHUNK_SIZE), max_size)
+        finally:
+            response.close()
+        response._content_consumed = True
+
+    # Requests installs auth hooks before request hooks. Digest reads the
+    # challenge and may return a new response, so bound both responses.
+    auth = session.auth
+    options: dict[str, Any] = {}
+    if callable(auth):
+
+        def guarded_auth(request: requests.PreparedRequest) -> requests.PreparedRequest:
+            request.register_hook("response", read_body)
+            return auth(request)
+
+        options["auth"] = guarded_auth
+
+    # Request hooks replace session hooks and run before redirect handling,
+    # which can consume a body even with allow_redirects=False.
+    session_hooks = session.hooks.get("response") or []
+    if callable(session_hooks):
+        session_hooks = [session_hooks]
+    hooks: list[Callable[..., Any]] = [read_body]
+    for hook in session_hooks:
+        hooks.extend((hook, read_body))
+    options["hooks"] = {"response": hooks}
+    return options
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,11 +112,8 @@ class RequestsHTTPTransport(BaseHTTPTransport):
         # pylint: disable-next=import-outside-toplevel
         import requests  # noqa: PLC0415
 
-        # pylint: disable-next=import-error,import-outside-toplevel
-        from opentelemetry.exporter.http.transport._requests_adapter import _limit_session  # noqa: PLC0415
-
         self._max_response_size = _resolve_max_response_size(max_response_size)
-        self._session = _limit_session(session if session is not None else requests.Session(), self._max_response_size)
+        self._session = session if session is not None else requests.Session()
         self._session.verify = verify
         if cert is not None:
             self._session.cert = cert
@@ -101,6 +135,8 @@ class RequestsHTTPTransport(BaseHTTPTransport):
                 data=data,
                 timeout=timeout,
                 allow_redirects=False,
+                stream=True,
+                **_streaming_options(self._session, self._max_response_size),
             )
         # pylint: disable-next=broad-exception-caught
         except Exception as error:

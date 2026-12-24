@@ -6,7 +6,7 @@ import io
 import ipaddress
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import requests
 import urllib3
@@ -156,7 +156,7 @@ class TestZipkinExporter(unittest.TestCase):
         )
 
         self.assertIsInstance(exporter.encoder, ProtobufEncoder)
-        self.assertIsInstance(exporter.session, requests.Session)
+        self.assertIs(exporter.session, session_param)
         self.assertEqual(exporter.endpoint, constructor_param_endpoint)
         self.assertEqual(exporter.local_node.service_name, TEST_SERVICE_NAME)
         self.assertEqual(exporter.local_node.ipv4, ipaddress.IPv4Address(local_node_ipv4))
@@ -223,13 +223,16 @@ class TestZipkinExporter(unittest.TestCase):
             data=b"",
             timeout=2,
             allow_redirects=False,
+            stream=True,
+            hooks=ANY,
         )
 
+    @patch("opentelemetry.exporter.zipkin._response._MAX_RESPONSE_SIZE", 3)
     @patch("requests.adapters.HTTPAdapter.send")
     def test_export_does_not_follow_redirects(self, mock_send):
         redirect = requests.Response()
         redirect.status_code = 307
-        redirect.raw = io.BytesIO()
+        redirect.raw = io.BytesIO(b"redirect")
         redirect.headers["Location"] = "http://redirect.test/api/v2/spans"
         redirect.request = requests.Request("POST", DEFAULT_ENDPOINT).prepare()
         success = requests.Response()
@@ -240,8 +243,9 @@ class TestZipkinExporter(unittest.TestCase):
 
         self.assertEqual(SpanExportResult.FAILURE, status)
         mock_send.assert_called_once()
+        self.assertEqual(redirect.content, b"red")
 
-    @patch("opentelemetry.exporter.zipkin._requests_adapter._MAX_RESPONSE_SIZE", 10)
+    @patch("opentelemetry.exporter.zipkin._response._MAX_RESPONSE_SIZE", 10)
     @patch("requests.adapters.HTTPAdapter.send")
     def test_export_truncates_large_response(self, mock_send):
         body = gzip.compress(b"a" * 11)
@@ -253,7 +257,11 @@ class TestZipkinExporter(unittest.TestCase):
                     io.BytesIO(body), headers={"Content-Encoding": "gzip"}, preload_content=False
                 )
                 mock_send.return_value = response
-                self.assertEqual(ZipkinExporter().export([]), expected)
+                session = requests.Session()
+                seen = []
+                session.hooks["response"].append(lambda r, seen=seen, **kw: seen.append(b"".join(r.iter_content(2))))
+                self.assertEqual(ZipkinExporter(session=session).export([]), expected)
+                self.assertEqual(seen, [b"a" * 10])
                 self.assertEqual(response.content, b"a" * 10)
 
 

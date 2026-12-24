@@ -382,7 +382,7 @@ class TestBuildTransport(unittest.TestCase):
         )
         self.assertIsInstance(result, RequestsHTTPTransport)
         # pylint: disable-next=protected-access
-        self.assertIs(result._session.headers, session.headers)
+        self.assertIs(result._session, session)
 
     def test_build_transport_verify_and_cert(self):
         cases = [

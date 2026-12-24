@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import gzip
+import io
 import unittest
 from json import JSONDecodeError
 from unittest.mock import patch
@@ -11,7 +12,7 @@ import requests.auth
 import requests.exceptions
 import requests.structures
 from mocket import Mocket, Mocketizer, mocketize
-from mocket.mocks.mockhttp import Entry
+from mocket.mocks.mockhttp import Entry, Response
 
 # pylint: disable-next=import-error
 from opentelemetry.exporter.http.transport._base import ResponseTooLargeError
@@ -212,31 +213,90 @@ class TestRequestsHTTPTransport(unittest.TestCase):
 
     def test_response_size_limit(self):
         limit = 10_000
-        redirect = {"Location": "/next"}
         gzipped = {"Content-Encoding": "gzip"}
-        chunked = {"Transfer-Encoding": "chunked"}
-        gzip_body = gzip.compress(b"a" * limit)
-        chunked_body = b"%x\r\n%b\r\n0\r\n\r\n" % (len(gzip_body), gzip_body)
-        cases = [
-            ("at limit", 200, {}, b"a" * limit, False),
-            ("over limit", 200, {}, b"a" * (limit + 1), True),
-            ("gzip at limit", 200, gzipped, gzip_body, False),
-            ("gzip over limit", 200, gzipped, gzip.compress(b"a" * (limit + 1)), True),
-            ("chunked gzip at limit", 200, {**gzipped, **chunked}, chunked_body, False),
-            ("redirect over limit", 302, {**gzipped, **redirect}, gzip.compress(b"a" * (limit + 1)), True),
-        ]
-        for name, status, headers, body, too_large in cases:
-            with self.subTest(name), Mocketizer():
-                Entry.single_register(Entry.POST, _TEST_URL, status=status, headers=headers, body=body)
-                transport = RequestsHTTPTransport(max_response_size=limit)
-                result = transport.request("POST", _TEST_URL)
-                if too_large:
-                    self.assertIsInstance(result.error, ResponseTooLargeError)
-                    self.assertIsNone(result.status_code)
-                    self.assertFalse(transport.is_connection_error(result.error))
+        for size in (limit - 1, limit, limit + 1):
+            body = b"a" * size
+            compressed = gzip.compress(body)
+            chunked_body = b"%x\r\n%b\r\n0\r\n\r\n" % (len(compressed), compressed)
+            cases = [
+                ("plain", 200, {}, body),
+                ("gzip", 200, gzipped, compressed),
+                ("chunked gzip", 200, {**gzipped, "Transfer-Encoding": "chunked"}, chunked_body),
+                ("redirect", 302, {**gzipped, "Location": "/next"}, compressed),
+            ]
+            for name, status, headers, payload in cases:
+                with self.subTest(name, size=size), Mocketizer():
+                    Entry.single_register(Entry.POST, _TEST_URL, status=status, headers=headers, body=payload)
+                    transport = RequestsHTTPTransport(max_response_size=limit)
+                    result = transport.request("POST", _TEST_URL)
+                    self.assertEqual(len(Mocket.request_list()), 1)
+                    if size > limit:
+                        self.assertIsInstance(result.error, ResponseTooLargeError)
+                        self.assertIsNone(result.status_code)
+                        self.assertFalse(transport.is_connection_error(result.error))
+                    else:
+                        self.assertIsNone(result.error)
+                        self.assertEqual(result.content(), body)
+
+    @patch("requests.adapters.HTTPAdapter.send")
+    def test_stream_stops_and_closes_response(self, send):
+        for error in (None, requests.exceptions.ConnectionError("read failed"), ResponseTooLargeError()):
+            with self.subTest(error=error):
+                response = requests.Response()
+                response.status_code = 200
+                response.raw = io.BytesIO()
+                send.return_value = response
+
+                def chunks(error=error):
+                    yield b"abc"
+                    if isinstance(error, ResponseTooLargeError):
+                        yield b"d"
+                        self.fail("Read past the limit")
+                    if error:
+                        raise error
+
+                with (
+                    patch.object(response, "iter_content", return_value=chunks()),
+                    patch.object(response, "close", wraps=response.close) as close,
+                ):
+                    result = RequestsHTTPTransport(max_response_size=3).request("POST", _TEST_URL)
+                close.assert_called_once()
+                if error:
+                    self.assertIsInstance(result.error, type(error))
                 else:
-                    self.assertIsNone(result.error)
-                    self.assertEqual(result.content(), b"a" * limit)
+                    self.assertEqual(result.content(), b"abc")
+
+    def test_digest_retry_response_is_limited_before_session_hooks(self):
+        for body in (b"123", b"1234"):
+            with self.subTest(body=body), Mocketizer():
+                Entry.register(
+                    Entry.POST,
+                    _TEST_URL,
+                    Response(
+                        status=401,
+                        headers={"WWW-Authenticate": 'Digest realm="test", nonce="abc", qop="auth"'},
+                        body=b"ok",
+                    ),
+                    Response(status=200, body=body),
+                )
+                session = requests.Session()
+                session.auth = requests.auth.HTTPDigestAuth("user", "password")
+                seen = []
+                hooks = [
+                    lambda r, seen=seen, **kw: seen.append(b"".join(r.iter_content(1))),
+                    lambda r, seen=seen, **kw: seen.append(r.text),
+                ]
+                session.hooks["response"] = hooks.copy()
+                result = RequestsHTTPTransport(session=session, max_response_size=3).request("POST", _TEST_URL)
+                self.assertEqual(len(Mocket.request_list()), 2)
+                self.assertEqual(session.hooks["response"], hooks)
+                if len(body) > 3:
+                    self.assertIsInstance(result.error, ResponseTooLargeError)
+                    self.assertEqual(seen, [])
+                else:
+                    self.assertEqual(seen, [b"123", "123"])
+                    self.assertEqual(result.json(), 123)
+                    self.assertEqual(result.content(), body)
 
     def test_max_response_size_validation(self):
         self.assertEqual(RequestsHTTPTransport()._max_response_size, 4 * 1024 * 1024)
@@ -287,8 +347,10 @@ class TestRequestsHTTPTransport(unittest.TestCase):
                 self.assertEqual(transport._session.cert, cert)
 
     @mocketize
-    def test_custom_session_is_used_and_not_modified(self):
+    def test_custom_session_preserves_slots_and_adapters(self):
         class TokenSession(requests.Session):
+            __slots__ = ("token",)
+
             def __init__(self, token):
                 super().__init__()
                 self.token = token
@@ -304,7 +366,7 @@ class TestRequestsHTTPTransport(unittest.TestCase):
         self.assertEqual(result.status_code, 200)
         self.assertEqual(Mocket.last_request().headers["x-token"], "secret")
         self.assertEqual(session.adapters, adapters)
-        self.assertTrue(session.verify)
+        self.assertFalse(session.verify)
 
     def test_close_closes_session(self):
         with patch("requests.Session.close") as mock_close:

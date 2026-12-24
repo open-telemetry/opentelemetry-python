@@ -202,7 +202,7 @@ class TestOTLPSpanExporter(unittest.TestCase):
         exporter = OTLPSpanExporter(session=session)
 
         self.assertIsInstance(exporter._client._transport, RequestsHTTPTransport)
-        self.assertIs(exporter._client._transport._session.headers, session.headers)
+        self.assertIs(exporter._client._transport._session, session)
 
     @patch.dict(
         os.environ,
@@ -217,7 +217,7 @@ class TestOTLPSpanExporter(unittest.TestCase):
         exporter = OTLPSpanExporter()
 
         self.assertIsInstance(exporter._client._transport, RequestsHTTPTransport)
-        self.assertIs(exporter._client._transport._session.headers, credential.headers)
+        self.assertIs(exporter._client._transport._session, credential)
 
     @patch.dict(
         os.environ,
