@@ -27,7 +27,9 @@
 -e tests/opentelemetry-test-utils
     # via -r exporter/opentelemetry-exporter-zipkin-proto-http/test-requirements.in
 asgiref==3.0.0
-    # via opentelemetry-test-utils
+    # via
+    #   -r exporter/opentelemetry-exporter-zipkin-proto-http/test-requirements.in
+    #   opentelemetry-test-utils
 async-timeout==3.0.1
     # via asgiref
 certifi==2026.11.20
@@ -54,7 +56,7 @@ pluggy==1.6.0
     #   pytest
 protobuf==3.20.0
     # via opentelemetry-exporter-zipkin-proto-http
-pygments==2.21.0
+pygments==2.21.1
     # via pytest
 pytest==9.0.3
     # via -r exporter/opentelemetry-exporter-zipkin-proto-http/test-requirements.in

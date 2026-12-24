@@ -21,7 +21,6 @@
     },
     ignorePaths: [
       ".github/renovate.json5",
-      "gen-requirements.txt",
       // pyproject.toml files are intentionally excluded: package versions are managed
       // by the release process and are not auto-updated by Renovate.
       "*/**/pyproject.toml",
@@ -76,18 +75,20 @@
         enabled: false,
       },
       {
-        // docs-requirements.txt is the source of truth for Sphinx tooling. Its other
-        // entries (local packages, protobuf, ranges) are maintained by hand.
-        matchFileNames: ["docs-requirements.txt"],
-        matchPackageNames: ["!/^sphinx/"],
-        enabled: false,
-      },
-      {
         // Sphinx upgrades can add warnings that fail the docs build, so keep them out of the patch group.
         groupName: "sphinx",
-        matchFileNames: ["docs-requirements.txt"],
+        matchFileNames: ["pyproject.toml"],
         matchPackageNames: ["/^sphinx/"],
         semanticCommitScope: "docs",
+      },
+      {
+        // Sphinx 8.2+ and sphinx-autodoc-typehints 3.1+ require Python >= 3.11. Remove once Python 3.10 is dropped.
+        matchPackageNames: ["sphinx"],
+        allowedVersions: "<8.2",
+      },
+      {
+        matchPackageNames: ["sphinx-autodoc-typehints"],
+        allowedVersions: "<3.1",
       },
       {
         // asgiref 3.13+ requires Python >= 3.11. Remove once Python 3.10 is dropped.

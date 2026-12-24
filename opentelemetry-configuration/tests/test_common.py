@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from dataclasses import dataclass, field, fields
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, get_type_hints
 from unittest.mock import MagicMock, patch
@@ -366,6 +367,28 @@ class TestParseOtlpFileOutputStream(unittest.TestCase):
             _parse_otlp_file_output_stream("file://localhost/tmp/traces.jsonl"),
             "/tmp/traces.jsonl",
         )
+
+    def test_file_uri_windows_drive_returns_path(self):
+        cases = {
+            "file:///C:/temp/traces.jsonl": "C:/temp/traces.jsonl",
+            "file://localhost/d:/audit%20file.jsonl": "d:/audit file.jsonl",
+            "file:///C:/temp/100%2520.jsonl": "C:/temp/100%20.jsonl",
+        }
+        for output_stream, expected in cases.items():
+            with self.subTest(output_stream=output_stream):
+                with patch("os.name", "nt"):
+                    path = _parse_otlp_file_output_stream(output_stream)
+                self.assertEqual(path, expected)
+
+    def test_file_uri_drive_like_path_on_posix(self):
+        with patch("os.name", "posix"):
+            path = _parse_otlp_file_output_stream("file:///C:/temp/traces.jsonl")
+        self.assertEqual(path, "/C:/temp/traces.jsonl")
+
+    def test_file_uri_native_path_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "audit %20 file.jsonl"
+            self.assertEqual(_parse_otlp_file_output_stream(path.as_uri()), path.as_posix())
 
     def test_file_uri_percent_encoded_path_is_decoded(self):
         cases = {

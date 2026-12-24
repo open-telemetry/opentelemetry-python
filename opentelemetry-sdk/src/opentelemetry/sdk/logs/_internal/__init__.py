@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import abc
 import atexit
-import base64
 import concurrent.futures
 import json
 import logging
@@ -62,6 +61,7 @@ from opentelemetry.sdk.resources import (
 )
 from opentelemetry.sdk.util import ns_to_iso_str
 from opentelemetry.sdk.util._configurator import RuleBasedConfigurator
+from opentelemetry.sdk.util._json import BytesEncoder
 from opentelemetry.sdk.util.instrumentation import (
     InstrumentationScope,
 )
@@ -77,13 +77,6 @@ from opentelemetry.util.types import AnyValue, Attributes
 _DEFAULT_OTEL_ATTRIBUTE_COUNT_LIMIT = 128
 
 _logger = logging.getLogger(__name__)
-
-
-class BytesEncoder(json.JSONEncoder):
-    def default(self, o):
-        if isinstance(o, bytes):
-            return base64.b64encode(o).decode()
-        return super().default(o)
 
 
 class LogRecordDroppedAttributesWarning(UserWarning):
@@ -633,6 +626,20 @@ class Logger(APILogger):
     ) -> bool:
         if not self._logger_config.is_enabled:
             return False
+        if not self._passes_config_filters(context, severity_number):
+            return False
+        return self._multi_log_record_processor.enabled(
+            context=context,
+            instrumentation_scope=self._instrumentation_scope,
+            severity_number=severity_number,
+            event_name=event_name,
+        )
+
+    def _passes_config_filters(
+        self,
+        context: Context | None,
+        severity_number: SeverityNumber | None,
+    ) -> bool:
         if (
             severity_number is not None
             and severity_number is not SeverityNumber.UNSPECIFIED
@@ -643,12 +650,7 @@ class Logger(APILogger):
             span_context = get_current_span(context).get_span_context()
             if span_context.is_valid and not span_context.trace_flags.sampled:
                 return False
-        return self._multi_log_record_processor.enabled(
-            context=context,
-            instrumentation_scope=self._instrumentation_scope,
-            severity_number=severity_number,
-            event_name=event_name,
-        )
+        return True
 
     def _set_logger_config(self, logger_config: _LoggerConfig) -> None:
         self._logger_config = logger_config
@@ -696,8 +698,10 @@ class Logger(APILogger):
             context = api_record.context
             severity_number = api_record.severity_number
             event_name = api_record.event_name
-        else:
-            context = context or get_current()
+        elif context is None:
+            context = get_current()
+        if not self._passes_config_filters(context, severity_number):
+            return
         # Skip building the record when no processor would accept it.
         if not self._multi_log_record_processor.enabled(
             context=context,
