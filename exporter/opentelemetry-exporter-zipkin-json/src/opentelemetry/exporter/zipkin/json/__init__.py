@@ -151,7 +151,7 @@ class ZipkinExporter(SpanExporter):
         result = self.session.post(
             url=self.endpoint,
             data=self.encoder.serialize(spans, self.local_node),
-            timeout=self.timeout,
+            timeout=self.timeout or None,
             allow_redirects=False,
         )
 

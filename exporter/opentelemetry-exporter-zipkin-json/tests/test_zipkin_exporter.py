@@ -220,6 +220,20 @@ class TestZipkinExporter(unittest.TestCase):
             allow_redirects=False,
         )
 
+    @patch("requests.Session.post")
+    def test_export_zero_timeout_env_var(self, mock_post):
+        mock_post.return_value = MockResponse(200)
+        with patch.dict(os.environ, {OTEL_EXPORTER_ZIPKIN_TIMEOUT: "0"}):
+            exporter = ZipkinExporter()
+        status = exporter.export([])
+        self.assertEqual(SpanExportResult.SUCCESS, status)
+        mock_post.assert_called_with(
+            url="http://localhost:9411/api/v2/spans",
+            data="[]",
+            timeout=None,
+            allow_redirects=False,
+        )
+
     @patch("requests.adapters.HTTPAdapter.send")
     def test_export_does_not_follow_redirects(self, mock_send):
         redirect = requests.Response()
