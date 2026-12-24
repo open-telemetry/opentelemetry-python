@@ -232,10 +232,9 @@ class BoundedAttributes(MutableMapping[str, types.AnyValue]):
                     continue
                 key = str(key)
             cleaned_attributes[key] = _clean_attribute_value(value, self.max_value_len)
-        dropped = len(attributes) - len(cleaned_attributes)
         log_full = False
         with self._lock:
-            self.dropped += dropped
+            self.dropped += len(attributes) - len(cleaned_attributes)
             for key, value in cleaned_attributes.items():
                 if self._setitem_locked(key, value):
                     log_full = True
