@@ -4,11 +4,12 @@
 # type: ignore
 
 import copy
+import enum
 import logging
-import sys
 import threading
 import unittest
 import unittest.mock
+from types import MappingProxyType
 
 from opentelemetry.attributes import (
     BoundedAttributes,
@@ -19,6 +20,18 @@ from opentelemetry.attributes import (
 class _NoStrNoReprObject:
     def __init__(self):
         pass
+
+
+class _StrEnum(str, enum.Enum):
+    VALUE = "hello"
+
+
+class _IntEnum(enum.IntEnum):
+    VALUE = 1
+
+
+class _Bytes(bytes):
+    pass
 
 
 class TestBoundedAttributes(unittest.TestCase):
@@ -34,7 +47,7 @@ class TestBoundedAttributes(unittest.TestCase):
         # A python object that isn't a primitive and has no string/repr method is converted to None.
         with self.assertLogs("opentelemetry", level="WARNING") as cm:
             self.assertEqual(
-                _clean_attribute_value(_NoStrNoReprObject(), sys.maxsize),
+                _clean_attribute_value(_NoStrNoReprObject(), None),
                 None,
             )
         self.assertEqual(len(cm.output), 1)
@@ -42,15 +55,15 @@ class TestBoundedAttributes(unittest.TestCase):
 
         valid_primitive_sequence = [1, 2.2, None, "cookie"]
         self.assertEqual(
-            _clean_attribute_value(valid_primitive_sequence, sys.maxsize),
+            _clean_attribute_value(valid_primitive_sequence, None),
             tuple(valid_primitive_sequence),
         )
         for valid_primitive in valid_primitive_sequence:
-            self.assertEqual(_clean_attribute_value(valid_primitive, sys.maxsize), valid_primitive)
+            self.assertEqual(_clean_attribute_value(valid_primitive, None), valid_primitive)
 
         # Byte array is not truncated when length <= limit.
         self.assertEqual(_clean_attribute_value(b"hello", 5), b"hello")
-        self.assertEqual(_clean_attribute_value(b"hello", sys.maxsize), b"hello")
+        self.assertEqual(_clean_attribute_value(b"hello", None), b"hello")
 
         with self.assertLogs("opentelemetry", level="WARNING") as cm:
             # Byte array is truncated.
@@ -74,13 +87,13 @@ class TestBoundedAttributes(unittest.TestCase):
 
         # Sequence of different types of values. List converted to tuple.
         self.assertEqual(
-            _clean_attribute_value(["a", 2, _NoStrNoReprObject(), None, b"\xff"], sys.maxsize),
+            _clean_attribute_value(["a", 2, _NoStrNoReprObject(), None, b"\xff"], None),
             ("a", 2, None, None, b"\xff"),
         )
 
         # non-str key in map... will be converted to string
         with self.assertLogs("opentelemetry", level="WARNING") as cm:
-            self.assertEqual(_clean_attribute_value({2.2: 4.4}, sys.maxsize), {"2.2": 4.4})
+            self.assertEqual(_clean_attribute_value({2.2: 4.4}, None), {"2.2": 4.4})
         self.assertEqual(len(cm.output), 1)
         self.assertIn(
             "Invalid type",
@@ -98,10 +111,27 @@ class TestBoundedAttributes(unittest.TestCase):
                     "d": [2, 3],
                     "bytes": b"\xff",
                 },
-                sys.maxsize,
+                None,
             ),
             {"a": 1, "c": 3, "d": (2, 3), "bytes": b"\xff"},
         )
+
+    def test_clean_attribute_value_subclasses(self):
+        for value in (_StrEnum.VALUE, _IntEnum.VALUE, _Bytes(b"hello")):
+            with self.subTest(value=value):
+                self.assertIs(_clean_attribute_value(value, 5), value)
+
+        for value, expected in (
+            (_StrEnum.VALUE, "hell"),
+            (_Bytes(b"hello"), b"hell"),
+            (bytearray(b"hello"), b"hell"),
+        ):
+            with self.subTest(value=value, truncated=True):
+                with self.assertLogs("opentelemetry", level="WARNING") as cm:
+                    cleaned = _clean_attribute_value(value, 4)
+                self.assertEqual(cleaned, expected)
+                self.assertIs(type(cleaned), type(expected))
+                self.assertEqual(len(cm.output), 1)
 
     def test_same_key_value_overwritten(self):
         bdict = BoundedAttributes(1, {"name": "Firulais"}, immutable=False)
@@ -122,10 +152,11 @@ class TestBoundedAttributes(unittest.TestCase):
 
     def test_initial_attribute_keys_validated(self):
         with self.assertLogs("opentelemetry", level="WARNING"):
-            bdict = BoundedAttributes(attributes={"": 1, _NoStrNoReprObject(): 2, 3: 4, "key": 5})
+            bdict = BoundedAttributes(attributes={"": 1, _NoStrNoReprObject(): 2, 3: 4, "3": 5, "key": 6})
 
-        self.assertEqual(dict(bdict), {"3": 4, "key": 5})
-        self.assertEqual(bdict.dropped, 2)
+        self.assertEqual(dict(bdict), {"3": 5, "key": 6})
+        # The empty key, the key without a string representation and the overwritten "3".
+        self.assertEqual(bdict.dropped, 3)
 
     def test_maxlen_reached(self):
         bdict = BoundedAttributes(1, {"first": "value"}, immutable=False)
@@ -232,6 +263,15 @@ class TestBoundedAttributes(unittest.TestCase):
         with self.assertRaises(TypeError):
             bdict["should-not-work"] = "dict immutable"
 
+    def test_no_deadlock_setting_items_from_own_view(self):
+        bdict = BoundedAttributes(attributes={"key": "value"}, immutable=False)
+        thread = threading.Thread(target=bdict._set_items, args=(MappingProxyType(bdict),), daemon=True)  # pylint: disable=protected-access
+        thread.start()
+        thread.join(timeout=5)
+
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(dict(bdict), {"key": "value"})
+
     def test_no_deadlock_on_reentrant_logging(self):
         """Regression test for #3858.
 
@@ -282,7 +322,7 @@ class TestBoundedAttributes(unittest.TestCase):
 
         self.assertEqual(
             "<DummyWSGIRequest method=GET path=/example/>",
-            _clean_attribute_value(DummyWSGIRequest(), sys.maxsize),
+            _clean_attribute_value(DummyWSGIRequest(), None),
         )
 
     def test_deepcopy(self):

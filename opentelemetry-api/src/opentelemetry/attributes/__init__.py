@@ -5,7 +5,6 @@
 
 import copy
 import logging
-import sys
 import threading
 from collections.abc import Mapping, MutableMapping, Sequence
 from types import NoneType
@@ -16,6 +15,9 @@ from typing_extensions import assert_never, deprecated
 from opentelemetry.util import types
 
 _logger = logging.getLogger(__name__)
+
+_PASSTHROUGH_TYPES = frozenset((NoneType, bool, int, float))
+_DICT_FULL_MESSAGE = "Attributes dict is full. Dropping new key-value pairs."
 
 
 # Calling str(x) will use an object's `__str__` method if it exists, otherwise it will use it's `__repr__` method.
@@ -28,24 +30,25 @@ def _is_non_custom_str(key: Any) -> bool:
 @overload
 def _clean_attribute_value(
     value: Mapping[str, types.AnyValue],
-    max_value_length: int,
+    max_value_length: int | None,
 ) -> Mapping[str, types.AnyValue]: ...
 
 
 @overload
 def _clean_attribute_value(
     value: types.AnyValue,
-    max_value_length: int,
+    max_value_length: int | None,
 ) -> types.AnyValue: ...
 
 
+# pylint: disable-next=too-many-branches,too-many-return-statements
 def _clean_attribute_value(
     value: types.AnyValue,
-    max_value_length: int,
+    max_value_length: int | None,
 ) -> types.AnyValue:
     """Recursively checks if an attribute value is valid and cleans it if required.
 
-    String and byte array values are truncated to max_value_length.
+    String and byte array values are truncated to max_value_length if provided.
     Anything that isn't of `types.AnyValue`, we attempt to cast to `str`.
     If this fails, the value is replaced with None. Sequence's are converted to tuples and mappings
     are copied into new dicts.
@@ -53,8 +56,21 @@ def _clean_attribute_value(
     Returns:
         The recursively cleaned AnyValue.
     """
+    # Fast path for exact types. Subclasses and values that need truncating are handled below.
+    # pylint: disable=unidiomatic-typecheck
+    if type(value) is str:
+        if max_value_length is None or len(value) <= max_value_length:
+            return value
+    elif type(value) in _PASSTHROUGH_TYPES:
+        return value
+    elif type(value) is bytes:
+        if max_value_length is None or len(value) <= max_value_length:
+            return value
+
+    if isinstance(value, (NoneType, bool, int, float)):
+        return value
     if isinstance(value, (str, bytes, bytearray)):
-        if len(value) > max_value_length:
+        if max_value_length is not None and len(value) > max_value_length:
             _logger.warning(
                 "%s attribute value exceeds max length of %d, truncating.",
                 "Byte array" if isinstance(value, (bytes, bytearray)) else "String",
@@ -62,8 +78,6 @@ def _clean_attribute_value(
             )
             value = value[:max_value_length]
         return bytes(value) if isinstance(value, bytearray) else value
-    if isinstance(value, (NoneType, bool, int, float)):
-        return value
     if isinstance(value, Sequence):
         return tuple(_clean_attribute_value(v, max_value_length) for v in value)
     if isinstance(value, Mapping):
@@ -151,9 +165,9 @@ class BoundedAttributes(MutableMapping[str, types.AnyValue]):
         if max_value_len is not None and max_value_len < 0:
             raise ValueError("max_value_len must be valid int greater or equal to 0")
         self._dict: dict[str, types.AnyValue] = {}
-        self.maxlen: int = sys.maxsize if maxlen is None else maxlen
+        self.maxlen = maxlen
         self.dropped = 0
-        self.max_value_len: int = sys.maxsize if max_value_len is None else max_value_len
+        self.max_value_len = max_value_len
         self._lock = threading.Lock()
         # The spec allows the limit log to be emitted at most once per record, so track
         # it separately from ``dropped``, which also counts other kinds of drops.
@@ -187,7 +201,8 @@ class BoundedAttributes(MutableMapping[str, types.AnyValue]):
             return
         cleaned = _clean_attribute_value(value, self.max_value_len)
         with self._lock:
-            self._setitem_locked(key, cleaned)
+            if self._setitem_locked(key, cleaned):
+                _logger.warning(_DICT_FULL_MESSAGE)
 
     def _set_items(self, attributes: Mapping[str, types.AnyValue]) -> None:
         if self._immutable:
@@ -196,41 +211,49 @@ class BoundedAttributes(MutableMapping[str, types.AnyValue]):
             with self._lock:
                 self.dropped += len(attributes)
             return
-        with self._lock:
-            for key, value in attributes.items():
-                if not key:
-                    _logger.warning(
-                        "invalid attribute key `%s`. must be non-empty string. Dropping key from attributes.",
-                        key,
-                    )
-                    self.dropped += 1
+        # Iterate, clean and log outside of the lock: the input may be a view of this instance, and
+        # logging handlers may access it.
+        cleaned_attributes: dict[str, types.AnyValue] = {}
+        for key, value in attributes.items():
+            if not key:
+                _logger.warning(
+                    "invalid attribute key `%s`. must be non-empty string. Dropping key from attributes.",
+                    key,
+                )
+                continue
+            # Spec says to convert unknown types to strings if possible.
+            if not isinstance(key, str):
+                _logger.warning(
+                    "Invalid type `%s` for attribute key `%s`, must be a str. Key's `__str__/__repr__` method will be called if it exists, otherwise the key/value pair will be dropped.",
+                    type(key),
+                    key,
+                )
+                if not _is_non_custom_str(key):
                     continue
-                # Spec says to convert unknown types to strings if possible.
-                if not isinstance(key, str):
-                    _logger.warning(
-                        "Invalid type `%s` for attribute key `%s`, must be a str. Key's `__str__/__repr__` method will be called if it exists, otherwise the key/value pair will be dropped.",
-                        type(key),
-                        key,
-                    )
-                    if not _is_non_custom_str(key):
-                        self.dropped += 1
-                        continue
-                    key = str(key)
-                self._setitem_locked(key, _clean_attribute_value(value, self.max_value_len))
+                key = str(key)
+            cleaned_attributes[key] = _clean_attribute_value(value, self.max_value_len)
+        dropped = len(attributes) - len(cleaned_attributes)
+        log_full = False
+        with self._lock:
+            self.dropped += dropped
+            for key, value in cleaned_attributes.items():
+                if self._setitem_locked(key, value):
+                    log_full = True
+        if log_full:
+            _logger.warning(_DICT_FULL_MESSAGE)
 
-    def _setitem_locked(self, key: str, value: types.AnyValue) -> None:
+    def _setitem_locked(self, key: str, value: types.AnyValue) -> bool:
+        """Sets the item, returning whether the caller should log that the dict is full."""
         if key in self._dict:
             del self._dict[key]
-        elif len(self._dict) >= self.maxlen:
-            if not self._dropped_logged:
-                self._dropped_logged = True
-                _logger.warning(
-                    "Attributes dict is full. Dropping new key-value pairs.",
-                )
+        elif self.maxlen is not None and len(self._dict) >= self.maxlen:
             self.dropped += 1
-            return
+            should_log = not self._dropped_logged
+            self._dropped_logged = True
+            return should_log
 
         self._dict[key] = value
+        return False
 
     def __delitem__(self, key: str) -> None:
         if self._immutable:

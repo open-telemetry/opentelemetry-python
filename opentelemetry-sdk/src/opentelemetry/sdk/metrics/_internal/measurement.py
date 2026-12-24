@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from logging import getLogger
@@ -45,7 +44,7 @@ class Measurement:
                 object.__setattr__(
                     self,
                     "attributes",
-                    _clean_attribute_value(self.attributes, sys.maxsize),
+                    _clean_attribute_value(self.attributes, None),
                 )
             else:
                 _logger.warning(
