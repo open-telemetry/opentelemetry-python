@@ -16,7 +16,7 @@ from opentelemetry.util import types
 
 _logger = logging.getLogger(__name__)
 
-_PASSTHROUGH_TYPES = frozenset((NoneType, bool, int, float))
+_PASSTHROUGH_TYPES = (int, float, bool)
 _DICT_FULL_MESSAGE = "Attributes dict is full. Dropping new key-value pairs."
 
 
