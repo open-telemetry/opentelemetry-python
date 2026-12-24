@@ -992,24 +992,6 @@ class Span(trace_api.Span, ReadableSpan):
             )
         )
 
-    def _readable_span(self) -> ReadableSpan:
-        return ReadableSpan(
-            self._name,
-            self._context,
-            self._parent,
-            self._resource,
-            self._attributes,
-            self._events,
-            self._links,
-            self.kind,
-            self._instrumentation_info,
-            self._status,
-            self._start_time,
-            self._end_time,
-            self._instrumentation_scope,
-            _type=self._type,
-        )
-
     def start(
         self,
         start_time: int | None = None,
@@ -1045,7 +1027,7 @@ class Span(trace_api.Span, ReadableSpan):
             with self._lock:
                 self._ending_thread = None
                 self._attributes._immutable = True
-        self._span_processor.on_end(self._readable_span())
+        self._span_processor.on_end(self)
 
     @_check_span_ended
     def update_name(self, name: str) -> None:

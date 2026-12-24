@@ -813,8 +813,7 @@ class TestSpanType(unittest.TestCase):
         span = tracer.start_span("s", _type="http.client.request")
         self.assertEqual(span._type, "http.client.request")
         span.end()
-        readable = span._readable_span()
-        self.assertEqual(readable._type, "http.client.request")
+        self.assertEqual(span._type, "http.client.request")
 
         with tracer.start_as_current_span("s", _type="db.client.operation") as span:
             self.assertEqual(span._type, "db.client.operation")
