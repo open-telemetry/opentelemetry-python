@@ -9,7 +9,6 @@ from atexit import register, unregister
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from logging import getLogger
-from os import environ
 from threading import Lock
 from time import time_ns
 
@@ -36,6 +35,8 @@ from opentelemetry.metrics._internal.instrument import (
 from opentelemetry.sdk.environment_variables import (
     OTEL_METRICS_EXEMPLAR_FILTER,
     OTEL_SDK_DISABLED,
+    parse_boolean_env_var,
+    parse_enum_env_var,
 )
 from opentelemetry.sdk.metrics._internal.exceptions import MetricsTimeoutError
 from opentelemetry.sdk.metrics._internal.exemplar import (
@@ -420,15 +421,11 @@ class Meter(APIMeter):
         return instrument
 
 
-def _get_exemplar_filter(exemplar_filter: str) -> ExemplarFilter:
-    if exemplar_filter == "trace_based":
-        return TraceBasedExemplarFilter()
-    if exemplar_filter == "always_on":
-        return AlwaysOnExemplarFilter()
-    if exemplar_filter == "always_off":
-        return AlwaysOffExemplarFilter()
-    msg = f"Unknown exemplar filter '{exemplar_filter}'."
-    raise ValueError(msg)
+_EXEMPLAR_FILTERS: dict[str, type[ExemplarFilter]] = {
+    "always_on": AlwaysOnExemplarFilter,
+    "always_off": AlwaysOffExemplarFilter,
+    "trace_based": TraceBasedExemplarFilter,
+}
 
 
 _MeterConfiguratorT = Callable[[InstrumentationScope], _MeterConfig]
@@ -511,7 +508,12 @@ class MeterProvider(APIMeterProvider):
             resource = Resource.create({})
         self._sdk_config = SdkConfiguration(
             exemplar_filter=(
-                exemplar_filter or _get_exemplar_filter(environ.get(OTEL_METRICS_EXEMPLAR_FILTER, "trace_based"))
+                exemplar_filter
+                or _EXEMPLAR_FILTERS[
+                    parse_enum_env_var(
+                        OTEL_METRICS_EXEMPLAR_FILTER, choices=tuple(_EXEMPLAR_FILTERS), default="trace_based"
+                    )
+                ]()
             ),
             resource=resource,
             views=views,
@@ -521,8 +523,7 @@ class MeterProvider(APIMeterProvider):
             sdk_config=self._sdk_config,
             metric_readers=metric_readers,
         )
-        disabled = environ.get(OTEL_SDK_DISABLED, "")
-        self._disabled = disabled.lower().strip() == "true"
+        self._disabled = parse_boolean_env_var(OTEL_SDK_DISABLED)
 
         if shutdown_on_exit:
             self._atexit_handler = register(self.shutdown)

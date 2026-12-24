@@ -15,7 +15,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from opentelemetry.metrics import Observation
 from opentelemetry.sdk.environment_variables import (
+    OTEL_METRIC_EXPORT_INTERVAL,
+    OTEL_METRIC_EXPORT_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
 )
 from opentelemetry.sdk.metrics import (
@@ -151,6 +154,29 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
         with self.assertLogs(level=WARNING):
             pmr.shutdown()
 
+    def test_env_vars(self):
+        for env, expected_interval, expected_timeout in (
+            ({OTEL_METRIC_EXPORT_INTERVAL: "1000", OTEL_METRIC_EXPORT_TIMEOUT: " 500 "}, 1000, 500),
+            ({OTEL_METRIC_EXPORT_INTERVAL: "", OTEL_METRIC_EXPORT_TIMEOUT: "  "}, 60000, 30000),
+        ):
+            with self.subTest(env=env), patch.dict("os.environ", env, clear=True):
+                with self.assertNoLogs("opentelemetry.sdk.environment_variables._internal", level=WARNING):
+                    pmr = PeriodicExportingMetricReader(FakeMetricsExporter())
+                self.assertEqual(pmr._export_interval_millis, expected_interval)
+                self.assertEqual(pmr._export_timeout_millis, expected_timeout)
+                pmr.shutdown()
+
+    def test_invalid_env_vars_warn_and_use_defaults(self):
+        for interval, timeout in (("abc", "abc"), ("-100", "-100"), ("nan", "nan"), ("0", "-1"), ("1.5", "1.5")):
+            env = {OTEL_METRIC_EXPORT_INTERVAL: interval, OTEL_METRIC_EXPORT_TIMEOUT: timeout}
+            with self.subTest(env=env), patch.dict("os.environ", env, clear=True):
+                with self.assertLogs("opentelemetry.sdk.environment_variables._internal", level=WARNING) as logs:
+                    pmr = PeriodicExportingMetricReader(FakeMetricsExporter())
+                self.assertEqual(len(logs.records), 2)
+                self.assertEqual(pmr._export_interval_millis, 60000)
+                self.assertEqual(pmr._export_timeout_millis, 30000)
+                pmr.shutdown()
+
     def _create_periodic_reader(
         self,
         metrics_data: MetricsData,
@@ -210,19 +236,35 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
                 export_interval_millis=-100,
             )
 
-    def test_timeout_value_exception_on_zero(self):
+    def test_zero_export_timeout_millis(self):
+        for argument, env, expected in ((0, "5000", math.inf), (None, "0", math.inf), (5000, "0", 5000)):
+            with self.subTest(argument=argument, env=env), patch.dict(os.environ, {OTEL_METRIC_EXPORT_TIMEOUT: env}):
+                pmr = PeriodicExportingMetricReader(
+                    FakeMetricsExporter(), export_interval_millis=math.inf, export_timeout_millis=argument
+                )
+                self.addCleanup(pmr.shutdown)
+                self.assertEqual(pmr._export_timeout_millis, expected)
+
+    def test_zero_export_timeout_collects_metrics(self):
         exporter = FakeMetricsExporter()
         exporter.export = Mock()
-        with self.assertRaisesRegex(ValueError, r"timeout value 0.* is invalid and needs to be larger than zero\."):
-            PeriodicExportingMetricReader(
-                exporter,
-                export_timeout_millis=0,
-            )
+        # An infinite interval starts no ticker thread, so the only export is the collect() call below.
+        pmr = PeriodicExportingMetricReader(exporter, export_interval_millis=math.inf, export_timeout_millis=0)
+        provider = MeterProvider(metric_readers=[pmr])
+        self.addCleanup(provider.shutdown)
+        # The reader exports nothing without an instrument. Unlike a counter, a gauge has a callback, and only
+        # callbacks are checked against the collection deadline, which is infinite here.
+        provider.get_meter("test").create_observable_gauge("gauge", callbacks=[lambda options: [Observation(1)]])
+
+        pmr.collect(timeout_millis=pmr._export_timeout_millis)
+
+        exporter.export.assert_called_once()
+        self.assertEqual(exporter.export.call_args.kwargs["timeout_millis"], math.inf)
 
     def test_timeout_value_exception_on_negative(self):
         exporter = FakeMetricsExporter()
         exporter.export = Mock()
-        with self.assertRaisesRegex(ValueError, r"timeout value -100.* is invalid and needs to be larger than zero\."):
+        with self.assertRaisesRegex(ValueError, r"timeout value -100.* is invalid and needs to be non-negative\."):
             PeriodicExportingMetricReader(
                 exporter,
                 export_timeout_millis=-100,
@@ -245,6 +287,68 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
         self.assertEqual(exporter.metrics[0], MetricsData(resource_metrics=[]))
         self.assertTrue(pmr._shutdown)
         self.assertTrue(exporter._shutdown)
+
+    def test_shutdown_forwards_remaining_timeout_millis(self):
+        class RecordingExporter(FakeMetricsExporter):
+            def __init__(self):
+                super().__init__()
+                self.received_timeouts: list[float] = []
+                self.kwargs: dict[str, object] = {}
+
+            def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
+                self.kwargs = kwargs
+                self.received_timeouts.append(timeout_millis)
+                super().shutdown(timeout_millis=timeout_millis, **kwargs)
+
+        cases = [
+            (
+                "remaining_budget",
+                [1_000_000_000, 1_050_000_000, 1_125_000_000],
+                0.15,
+                75.0,
+            ),
+            (
+                "expired_budget_clamped_to_zero",
+                [2_000_000_000, 2_050_000_000, 2_300_000_000],
+                0.15,
+                0.0,
+            ),
+        ]
+
+        for name, timestamps, expected_join_timeout, expected_exporter_timeout in cases:
+            with self.subTest(name=name):
+                exporter = RecordingExporter()
+                pmr = self._create_periodic_reader(
+                    MetricsData(resource_metrics=[]),
+                    exporter,
+                    interval=600_000,
+                )
+                daemon_thread = pmr._daemon_thread
+                self.assertIsNotNone(daemon_thread)
+                assert daemon_thread is not None
+                try:
+                    with (
+                        patch(
+                            "opentelemetry.sdk.metrics._internal.export.time_ns",
+                            side_effect=timestamps,
+                        ),
+                        patch.object(daemon_thread, "join") as mock_join,
+                    ):
+                        pmr.shutdown(timeout_millis=200)
+                finally:
+                    daemon_thread.join(timeout=5)
+
+                mock_join.assert_called_once()
+                self.assertAlmostEqual(
+                    mock_join.call_args.kwargs["timeout"],
+                    expected_join_timeout,
+                )
+                self.assertTrue(exporter._shutdown)
+                self.assertEqual(exporter.kwargs, {})
+                self.assertEqual(
+                    exporter.received_timeouts,
+                    [expected_exporter_timeout],
+                )
 
     def test_shutdown_multiple_times(self):
         pmr = self._create_periodic_reader(MetricsData(resource_metrics=[]), FakeMetricsExporter())
@@ -405,6 +509,7 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
         point = metric.data.data_points[0]
         histogram = cast(HistogramDataPoint, point)
         self.assertEqual(histogram.count, 1)
+        self.assertEqual(histogram.explicit_bounds, ())
         attrs = histogram.attributes
         assert attrs is not None
         self.assertEqual(attrs["otel.component.type"], "periodic_metric_reader")

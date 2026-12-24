@@ -1,0 +1,1 @@
+`opentelemetry-configuration`: decode percent-encoded resource attribute keys in declarative configuration
