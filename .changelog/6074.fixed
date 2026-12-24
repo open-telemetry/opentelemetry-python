@@ -1,1 +1,1 @@
-`opentelemetry-exporter-prometheus`: prevent duplicate samples after `force_flush()` by replacing stale `_metrics_datas` snapshots (#6074)
+`opentelemetry-exporter-prometheus`: make `PrometheusMetricReader.force_flush()` a no-op and prevent duplicate samples (#6074)
