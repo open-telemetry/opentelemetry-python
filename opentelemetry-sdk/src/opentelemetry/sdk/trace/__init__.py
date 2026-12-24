@@ -450,6 +450,9 @@ def _is_valid_link(context: SpanContext, attributes: types.Attributes) -> bool:
     return bool(context and (context.is_valid or (attributes or context.trace_state)))
 
 
+_UNSET_STATUS = Status(StatusCode.UNSET)
+
+
 class ReadableSpan:
     """Provides read-only access to span attributes.
 
@@ -469,7 +472,7 @@ class ReadableSpan:
         links: Sequence[trace_api.Link] = (),
         kind: trace_api.SpanKind = trace_api.SpanKind.INTERNAL,
         instrumentation_info: InstrumentationInfo | None = None,
-        status: Status = Status(StatusCode.UNSET),
+        status: Status = _UNSET_STATUS,
         start_time: int | None = None,
         end_time: int | None = None,
         instrumentation_scope: InstrumentationScope | None = None,
@@ -827,7 +830,7 @@ class Span(trace_api.Span, ReadableSpan):
             raise TypeError("Span must be instantiated via a tracer.")
         return super().__new__(cls)
 
-    # pylint: disable=too-many-locals
+    # pylint: disable=too-many-locals,super-init-not-called
     def __init__(
         self,
         name: str,
@@ -850,21 +853,17 @@ class Span(trace_api.Span, ReadableSpan):
         record_end_metrics: Callable[[], None] | None = None,
         _type: str | None = None,
     ) -> None:
-        if resource is None:
-            resource = Resource.create({})
-        super().__init__(
-            name,
-            context,
-            parent,
-            resource,
-            None,  # attributes
-            (),  # events
-            (),  # links
-            kind,
-            instrumentation_info,
-            instrumentation_scope=instrumentation_scope,
-            _type=_type,
-        )
+        self._name = name
+        self._context = context
+        self._kind = kind
+        self._type_value = _type
+        self._instrumentation_info = instrumentation_info
+        self._instrumentation_scope = instrumentation_scope
+        self._parent = parent
+        self._start_time = None
+        self._end_time = None
+        self._resource = Resource.create({}) if resource is None else resource
+        self._status = _UNSET_STATUS
         self._sampler = sampler
         self._trace_config = trace_config
         self._record_exception = record_exception

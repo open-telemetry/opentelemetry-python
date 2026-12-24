@@ -1002,6 +1002,30 @@ class TestReadableSpan(unittest.TestCase):
         )
         self.assertNotIn("mutated", span_copy.links[0].attributes)
 
+    def test_span_fields_match_readable_span(self):
+        # pylint: disable=protected-access
+        readable, span = (
+            vars(
+                cls(
+                    name="span",
+                    context=mock.sentinel.context,
+                    parent=mock.sentinel.parent,
+                    resource=mock.sentinel.resource,
+                    kind=trace_api.SpanKind.CLIENT,
+                    instrumentation_info=mock.sentinel.instrumentation_info,
+                    instrumentation_scope=mock.sentinel.instrumentation_scope,
+                    _type="http.client.request",
+                )
+            )
+            for cls in (trace.ReadableSpan, trace._Span)
+        )
+
+        self.assertLessEqual(readable.keys(), span.keys())
+        # Span wraps these in its own bounded collections.
+        for field in readable.keys() - {"_attributes", "_events", "_links"}:
+            with self.subTest(field=field):
+                self.assertEqual(span[field], readable[field])
+
 
 class DummyError(Exception):
     pass
