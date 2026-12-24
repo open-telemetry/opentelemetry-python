@@ -532,6 +532,6 @@ class _AutoPrometheusMetricReader(PrometheusMetricReader):
         # Default values are specified in
         # https://github.com/open-telemetry/opentelemetry-specification/blob/v1.24.0/specification/configuration/sdk-environment-variables.md#prometheus-exporter
         start_http_server(
-            port=parse_integer_env_var(OTEL_EXPORTER_PROMETHEUS_PORT, default=_DEFAULT_PORT),
+            port=parse_integer_env_var(OTEL_EXPORTER_PROMETHEUS_PORT, default=_DEFAULT_PORT, max_value=65535),
             addr=parse_string_env_var(OTEL_EXPORTER_PROMETHEUS_HOST, default="localhost"),
         )
