@@ -1026,6 +1026,38 @@ class TestReadableSpan(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertEqual(span[field], readable[field])
 
+    def test_deepcopy_ended_span(self):
+        span = new_tracer().start_span("s", attributes={"key": "value"})
+        span.add_event("event")
+        span.end()
+
+        span_copy = copy.deepcopy(span)
+
+        self.assertIs(type(span_copy), type(span))
+        self.assertEqual(span_copy.to_json(), span.to_json())
+        self.assertIsNot(span_copy._attributes, span._attributes)  # pylint: disable=protected-access
+        self.assertEqual(copy.deepcopy(span_copy).to_json(), span.to_json())
+
+    def test_deepcopy_span_not_ended_raises(self):
+        with self.assertRaisesRegex(ValueError, "has not ended"):
+            copy.deepcopy(new_tracer().start_span("s"))
+
+    def test_deepcopy_in_on_ending_raises(self):
+        errors = []
+
+        class CopyingProcessor(trace.SpanProcessor):
+            def _on_ending(self, span):
+                try:
+                    copy.deepcopy(span)
+                except ValueError as error:
+                    errors.append(error)
+
+        tracer_provider = trace.TracerProvider()
+        tracer_provider.add_span_processor(CopyingProcessor())
+        tracer_provider.get_tracer("instr").start_span("s").end()
+
+        self.assertEqual(len(errors), 1)
+
 
 class DummyError(Exception):
     pass

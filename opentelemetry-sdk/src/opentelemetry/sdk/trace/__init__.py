@@ -5,6 +5,7 @@
 import abc
 import atexit
 import concurrent.futures
+import copy
 import json
 import logging
 import os
@@ -28,7 +29,7 @@ from typing import (
 )
 from warnings import filterwarnings
 
-from typing_extensions import Never, deprecated
+from typing_extensions import Never, Self, deprecated
 
 from opentelemetry import context as context_api
 from opentelemetry import metrics as metrics_api
@@ -899,6 +900,21 @@ class Span(trace_api.Span, ReadableSpan):
 
     def __repr__(self):
         return f'{type(self).__name__}(name="{self._name}", context={self._context})'
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> Self:
+        """Copies an ended span, sharing only its sampler, processor, limits and metrics callback."""
+        with self._lock:
+            if self._end_time is None or self._ending_thread is not None:
+                raise ValueError("Cannot deepcopy a span that has not ended.")
+            fields = vars(self).copy()
+
+        copy_ = type(self).__new__(type(self))
+        memo[id(self)] = copy_
+        fields["_lock"] = threading.Lock()
+        shared = {"_lock", "_sampler", "_span_processor", "_limits", "_record_end_metrics"}
+        for name, value in fields.items():
+            setattr(copy_, name, value if name in shared else copy.deepcopy(value, memo))
+        return copy_
 
     def _new_events(self):
         return BoundedList(self._limits.max_events)
