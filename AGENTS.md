@@ -32,6 +32,7 @@ comment for users on issue threads on their behalf as it is against the rules of
 - `exporter/` - exporters (OTLP, Prometheus, Zipkin, etc.)
 - `propagator/` - context propagators (B3, Jaeger)
 - `shim/` - compatibility shims (OpenTracing, OpenCensus)
+- `benchmarks/asv/` - ASV commit-over-commit SDK timing, Peak RSS, and FastAPI e2e benchmarks
 
 Each package lives under its own directory with a `pyproject.toml` and `tests/`.
 
@@ -52,6 +53,9 @@ uv run tox -e lint-opentelemetry-sdk
 
 # Type check
 uv run tox -e typecheck
+
+# Run stateless ASV before/after benchmarks (timing, Peak RSS, FastAPI latency)
+uv run tox -e benchmark-asv -- continuous --quick main HEAD
 ```
 
 ## Guidelines

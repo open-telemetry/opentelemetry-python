@@ -244,6 +244,13 @@ showcontent = true
 format-command="ruff format --stdin-filename {filename}"
 
 [dependency-groups]
+asv = [
+    "asv",
+]
+asv-bench = [
+    "fastapi",
+    "uv",
+]
 # Packages define their own benchmark groups. The versions here apply to all of them through uv.lock.
 benchmark = [
     { include-group = "pytest" },
@@ -257,9 +264,9 @@ build = [
     "hatchling",
 ]
 docs = [
-    "sphinx~=8.1.0",
-    "sphinx-rtd-theme~=3.1",
-    "sphinx-autodoc-typehints~=1.25",
+    "sphinx==8.1.3",
+    "sphinx-rtd-theme==3.1.1",
+    "sphinx-autodoc-typehints==3.0.1",
     "prometheus-client",
     "opentelemetry-api",
     "opentelemetry-semantic-conventions",
@@ -371,7 +378,7 @@ twine = [
     "twine",
 ]
 typecheck = [
-    "pyright==1.1.405",
+    "pyright==1.1.414",
     "psutil",
     "types-PyYAML",
     "opentelemetry-api",

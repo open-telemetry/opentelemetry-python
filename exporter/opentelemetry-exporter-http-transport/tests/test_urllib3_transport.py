@@ -306,6 +306,15 @@ class TestUrllib3HTTPTransport(unittest.TestCase):
         self.assertEqual(retries.total, 0)
         self.assertFalse(retries.redirect)
 
+    @mocketize
+    def test_request_does_not_follow_redirects(self):
+        redirect_url = "http://example.test/redirected"
+        Entry.single_register(Entry.POST, _TEST_URL, status=307, headers={"Location": redirect_url})
+        Entry.single_register(Entry.POST, redirect_url, status=200)
+        result = Urllib3HTTPTransport().request("POST", _TEST_URL, data=b"payload")
+        self.assertEqual(result.status_code, 307)
+        self.assertEqual(len(Mocket.request_list()), 1)
+
     def test_close_clears_pool(self):
         with patch("urllib3.PoolManager") as mock_pm:
             transport = Urllib3HTTPTransport()
