@@ -16,6 +16,9 @@ from opentelemetry.util import types
 
 _logger = logging.getLogger(__name__)
 
+_PASSTHROUGH_TYPES = (int, float, bool)
+_DICT_FULL_MESSAGE = "Attributes dict is full. Dropping new key-value pairs."
+
 
 # Calling str(x) will use an object's `__str__` method if it exists, otherwise it will use it's `__repr__` method.
 # If neither is defined it uses the base class's `object.__repr__` method, which returns a string that is hard to understand.
@@ -38,6 +41,7 @@ def _clean_attribute_value(
 ) -> types.AnyValue: ...
 
 
+# pylint: disable-next=too-many-branches,too-many-return-statements
 def _clean_attribute_value(
     value: types.AnyValue,
     max_value_length: int | None,
@@ -52,6 +56,17 @@ def _clean_attribute_value(
     Returns:
         The recursively cleaned AnyValue.
     """
+    # Fast path for exact types. Subclasses and values that need truncating are handled below.
+    # pylint: disable=unidiomatic-typecheck
+    if type(value) is str:
+        if max_value_length is None or len(value) <= max_value_length:
+            return value
+    elif type(value) in _PASSTHROUGH_TYPES:
+        return value
+    elif type(value) is bytes:
+        if max_value_length is None or len(value) <= max_value_length:
+            return value
+
     if isinstance(value, (NoneType, bool, int, float)):
         return value
     if isinstance(value, (str, bytes, bytearray)):
@@ -169,13 +184,10 @@ class BoundedAttributes(MutableMapping[str, types.AnyValue]):
     def __getitem__(self, key: str) -> types.AnyValue:
         return self._dict[key]
 
-    def _raise_if_immutable(self) -> None:
+    def __setitem__(self, key: str, value: types.AnyValue) -> None:
         if self._immutable:
             raise TypeError("Cannot mutate immutable BoundedAttributes")
-
-    def __setitem__(self, key: str, value: types.AnyValue) -> None:
-        self._raise_if_immutable()
-        if self.maxlen is not None and self.maxlen == 0:
+        if self.maxlen == 0:
             with self._lock:
                 self.dropped += 1
                 return
@@ -189,36 +201,62 @@ class BoundedAttributes(MutableMapping[str, types.AnyValue]):
             return
         cleaned = _clean_attribute_value(value, self.max_value_len)
         with self._lock:
-            self._setitem_locked(key, cleaned)
+            log_full = self._setitem_locked(key, cleaned)
+        if log_full:
+            _logger.warning(_DICT_FULL_MESSAGE)
 
     def _set_items(self, attributes: Mapping[str, types.AnyValue]) -> None:
-        self._raise_if_immutable()
-        if self.maxlen is not None and self.maxlen == 0:
+        if self._immutable:
+            raise TypeError("Cannot mutate immutable BoundedAttributes")
+        if self.maxlen == 0:
             with self._lock:
                 self.dropped += len(attributes)
             return
-        cleaned_attributes: Mapping[str, types.AnyValue] = _clean_attribute_value(attributes, self.max_value_len)
+        # Iterate, clean and log outside the lock
+        cleaned_attributes: dict[str, types.AnyValue] = {}
+        for key, value in attributes.items():
+            if not key:
+                _logger.warning(
+                    "invalid attribute key `%s`. must be non-empty string. Dropping key from attributes.",
+                    key,
+                )
+                continue
+            # Spec says to convert unknown types to strings if possible.
+            if not isinstance(key, str):
+                _logger.warning(
+                    "Invalid type `%s` for attribute key `%s`, must be a str. Key's `__str__/__repr__` method will be called if it exists, otherwise the key/value pair will be dropped.",
+                    type(key),
+                    key,
+                )
+                if not _is_non_custom_str(key):
+                    continue
+                key = str(key)
+            cleaned_attributes[key] = _clean_attribute_value(value, self.max_value_len)
+        log_full = False
         with self._lock:
             self.dropped += len(attributes) - len(cleaned_attributes)
             for key, value in cleaned_attributes.items():
-                self._setitem_locked(key, value)
+                if self._setitem_locked(key, value):
+                    log_full = True
+        if log_full:
+            _logger.warning(_DICT_FULL_MESSAGE)
 
-    def _setitem_locked(self, key: str, value: types.AnyValue) -> None:
+    def _setitem_locked(self, key: str, value: types.AnyValue) -> bool:
+        """Sets the item, returning whether the caller should log that the dict is full."""
         if key in self._dict:
             del self._dict[key]
         elif self.maxlen is not None and len(self._dict) >= self.maxlen:
-            if not self._dropped_logged:
-                self._dropped_logged = True
-                _logger.warning(
-                    "Attributes dict is full. Dropping new key-value pairs.",
-                )
             self.dropped += 1
-            return
+            should_log = not self._dropped_logged
+            self._dropped_logged = True
+            return should_log
 
         self._dict[key] = value
+        return False
 
     def __delitem__(self, key: str) -> None:
-        self._raise_if_immutable()
+        if self._immutable:
+            raise TypeError("Cannot mutate immutable BoundedAttributes")
         del self._dict[key]
 
     def __iter__(self):
