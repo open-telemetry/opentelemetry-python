@@ -1,0 +1,1 @@
+\opentelemetry-exporter-zipkin-json\: fix v1 exporter crashing with default arguments and defaulting to the v2 endpoint
