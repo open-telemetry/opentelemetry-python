@@ -226,10 +226,12 @@ file in the package it is testing. Make sure that the file name begins with
 While `pytest-benchmark` is for fast, per-helper microbenchmarks, [airspeed velocity (ASV)](https://asv.readthedocs.io/) benchmarks under `benchmarks/asv/` track commit-over-commit SDK wall time, Peak RSS (`peakmem_*`), and end-to-end FastAPI request latency in isolated environments without changing your working tree:
 
 ```sh
-# Stateless before/after comparison of main vs HEAD (note: --quick still persists 1-sample results to .asv/results/)
-uv run tox -e benchmark-asv -- continuous --quick main HEAD
+# Compare your commit with the point where it branched from main, running only the benchmarks matching a regex.
+# Results are saved to .asv/results/.
+uv run tox -e benchmark-asv -- continuous "$(git merge-base main HEAD)" HEAD \
+  --bench 'MetricsSuite' -a rounds=6 --factor 1.02 --no-only-changed
 
-# Benchmark and compare specific tags or commits (omit --quick so results are saved)
+# Benchmark and compare specific tags or commits
 uv run tox -e benchmark-asv -- run "v1.46.2^! main^!"
 uv run tox -e benchmark-asv -- compare v1.46.2 main
 
@@ -237,6 +239,15 @@ uv run tox -e benchmark-asv -- compare v1.46.2 main
 uv run tox -e benchmark-asv -- publish
 uv run tox -e benchmark-asv -- preview
 ```
+
+When using benchmarks to support a performance PR:
+
+- Commit your work first, because ASV benchmarks commits. Use an otherwise idle machine, and run one comparison at a time.
+- Do not use `--quick` for comparisons. It takes a single sample, so it only shows that the benchmarks run.
+- Keep `--factor` low and pass `--no-only-changed`. By default, `continuous` leaves out changes smaller than 10%.
+- Measure the noise floor by running the same comparison against an empty commit on top of the base. Differences no larger than that are noise.
+- Repeat the comparison, and only claim an improvement that is above the noise floor both times.
+- Report at least one end-to-end result alongside any microbenchmarks, including when it shows no measurable difference.
 
 ## Pull Requests
 
