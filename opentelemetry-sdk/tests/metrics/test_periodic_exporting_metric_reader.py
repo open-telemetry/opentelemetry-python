@@ -1,7 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
-# pylint: disable=protected-access,invalid-name,no-self-use
+# pylint: disable=protected-access,invalid-name,no-self-use,too-many-public-methods
 
 import gc
 import math
@@ -9,6 +9,7 @@ import os
 import sys
 import weakref
 from logging import WARNING
+from threading import Event
 from time import sleep, time_ns
 from typing import cast
 from unittest.mock import Mock, patch
@@ -349,6 +350,44 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
                     exporter.received_timeouts,
                     [expected_exporter_timeout],
                 )
+
+    def test_shutdown_final_collection_uses_export_timeout(self):
+        for timeout, expected in ((5000, 5000), (0, math.inf)):
+            with self.subTest(timeout=timeout):
+                collect_mock = Mock(return_value=metrics)
+                exporter = FakeMetricsExporter()
+                exporter.export = Mock()
+                pmr = PeriodicExportingMetricReader(
+                    exporter, export_interval_millis=600_000, export_timeout_millis=timeout
+                )
+                pmr._set_collect_callback(collect_mock)
+
+                pmr.shutdown()
+
+                collect_mock.assert_called_once_with(pmr, timeout_millis=expected)
+                exporter.export.assert_called_once_with(metrics, timeout_millis=expected)
+
+    def test_shutdown_exports_when_callback_is_slower_than_interval(self):
+        exporter = FakeMetricsExporter()
+        callback_started = Event()
+
+        def slow_callback(_options):
+            callback_started.set()
+            sleep(0.2)
+            return [Observation(1)]
+
+        # The callback takes longer than the interval, but much less than the timeout.
+        pmr = PeriodicExportingMetricReader(exporter, export_interval_millis=50, export_timeout_millis=30_000)
+        provider = MeterProvider(metric_readers=[pmr], shutdown_on_exit=False)
+        provider.get_meter("test").create_observable_gauge("gauge", callbacks=[slow_callback])
+
+        # Shut down while a periodic collection is running, the final collection comes after it.
+        started = callback_started.wait(timeout=5)
+        with self.assertNoLogs("opentelemetry.sdk.metrics._internal.export", level=WARNING):
+            provider.shutdown()
+
+        self.assertTrue(started)
+        self.assertGreaterEqual(len(exporter.metrics), 2)
 
     def test_shutdown_multiple_times(self):
         pmr = self._create_periodic_reader(MetricsData(resource_metrics=[]), FakeMetricsExporter())

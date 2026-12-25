@@ -590,7 +590,7 @@ class PeriodicExportingMetricReader(MetricReader):
                 )
         # one last collection below before shutting down completely
         try:
-            self.collect(timeout_millis=self._export_interval_millis)
+            self.collect(timeout_millis=self._export_timeout_millis)
         except MetricsTimeoutError:
             _logger.warning(
                 "Metric collection timed out.",
