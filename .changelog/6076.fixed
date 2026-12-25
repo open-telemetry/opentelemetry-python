@@ -1,0 +1,1 @@
+`opentelemetry-exporter-otlp-proto-grpc`: resolve the endpoint and insecure flag before TLS credentials, and allow client certificates without a CA

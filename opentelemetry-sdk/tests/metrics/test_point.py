@@ -34,10 +34,9 @@ class TestToJson(TestCase):
             "f": [True, False],
             "g": [1, 2],
             "h": [1.1, 2.2],
+            "i": b"123",
         }
-        cls.attributes_0_str = (
-            '{"a": "b", "b": true, "c": 1, "d": 1.1, "e": ["a", "b"], "f": [true, false], "g": [1, 2], "h": [1.1, 2.2]}'
-        )
+        cls.attributes_0_str = '{"a": "b", "b": true, "c": 1, "d": 1.1, "e": ["a", "b"], "f": [true, false], "g": [1, 2], "h": [1.1, 2.2], "i": "MTIz"}'
 
         cls.attributes_1 = {
             "i": "a",
@@ -179,11 +178,12 @@ class TestToJson(TestCase):
                 name="name_1",
                 version="version_1",
                 schema_url="schema_url_1",
+                attributes=cls.attributes_0,
             ),
             metrics=[cls.metric_0, cls.metric_1, cls.metric_2],
             schema_url="schema_url_1",
         )
-        cls.scope_metrics_1_str = f'{{"scope": {{"name": "name_1", "version": "version_1", "schema_url": "schema_url_1", "attributes": null}}, "metrics": [{cls.metric_0_str}, {cls.metric_1_str}, {cls.metric_2_str}], "schema_url": "schema_url_1"}}'
+        cls.scope_metrics_1_str = f'{{"scope": {{"name": "name_1", "version": "version_1", "schema_url": "schema_url_1", "attributes": {cls.attributes_0_str}}}, "metrics": [{cls.metric_0_str}, {cls.metric_1_str}, {cls.metric_2_str}], "schema_url": "schema_url_1"}}'
 
         cls.resource_metrics_0 = ResourceMetrics(
             resource=Resource(attributes=cls.attributes_0, schema_url="schema_url_0"),

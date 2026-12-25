@@ -121,7 +121,7 @@ def _parse_attributes_list(attributes_list: str) -> dict[str, str]:
             )
             continue
         key, value = item.split("=", maxsplit=1)
-        result[key.strip()] = parse.unquote(value.strip())
+        result[parse.unquote(key.strip())] = parse.unquote(value.strip())
     return result
 
 

@@ -1,0 +1,1 @@
+`opentelemetry-configuration`: reject cyclic, excessively expanding or too deeply nested config files

@@ -74,6 +74,7 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_SERVICE_NAME,
     parse_string_env_var,
 )
+from opentelemetry.sdk.util._json import BytesEncoder
 from opentelemetry.sdk.version import (
     __version__ as _OPENTELEMETRY_SDK_VERSION,
 )
@@ -292,7 +293,7 @@ class Resource:
         # in place after creation is unsupported and leaves _hash stale.
         if self._hash is None:
             self._hash = hash(
-                f"{dumps(self._attributes.copy(), sort_keys=True, default=_json_default)}"
+                f"{dumps(self._attributes.copy(), sort_keys=True, cls=BytesEncoder)}"
                 f"|{self._schema_url}|{self._schema_url_conflict}"
             )
         return self._hash
@@ -304,21 +305,8 @@ class Resource:
                 "schema_url": self._schema_url,
             },
             indent=indent,
-            default=_json_default,
+            cls=BytesEncoder,
         )
-
-
-def _json_default(value: object) -> str:
-    """Represent attribute values that `json` cannot encode natively.
-
-    `types.AnyValue` admits `bytes`, which `json.dumps` rejects. Rendering it
-    as hex keeps `to_json` readable and keeps `__hash__` working; `__eq__`
-    still distinguishes `b"\x01"` from the string `"01"`, so the resulting
-    hash collision is harmless.
-    """
-    if isinstance(value, (bytes, bytearray)):
-        return value.hex()
-    return str(value)
 
 
 _EMPTY_RESOURCE = Resource({})
@@ -681,7 +669,7 @@ class ServiceInstanceIdResourceDetector(ResourceDetector):
     Note: because this detector is process dependent, providers refresh it
     automatically after a fork and merge the newly detected value on top of
     the existing resource. This means that if a user explicitly sets
-    `service.instance.id` (e.g. via OTEL_RESOURCE_ATTRIBUTES or
+    ``service.instance.id`` (e.g. via OTEL_RESOURCE_ATTRIBUTES or
     Resource.create(attributes=...)), that value will be overwritten with a
     newly generated UUID the next time the process forks. This differs from
     Resource.create(), which does preserve user supplied overrides.
