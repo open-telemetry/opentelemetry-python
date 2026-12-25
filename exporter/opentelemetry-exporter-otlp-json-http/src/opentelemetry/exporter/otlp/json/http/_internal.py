@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-import logging
-import os
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Literal
 
@@ -19,6 +17,9 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_ENDPOINT,
     OTEL_EXPORTER_OTLP_HEADERS,
     OTEL_EXPORTER_OTLP_TIMEOUT,
+    parse_enum_env_var,
+    parse_float_env_var,
+    parse_string_env_var,
 )
 from opentelemetry.util.re import parse_env_headers
 
@@ -29,17 +30,15 @@ if TYPE_CHECKING:
 _DEFAULT_ENDPOINT = "http://localhost:4318"
 _DEFAULT_TIMEOUT = 10
 
-_logger = logging.getLogger(__name__)
-
 
 def _resolve_endpoint(
     endpoint_env_var: str,
     default_path: Literal["v1/traces", "v1/metrics", "v1/logs"],
 ) -> str:
-    if endpoint := os.environ.get(endpoint_env_var):
+    if endpoint := parse_string_env_var(endpoint_env_var):
         return endpoint
 
-    base_endpoint = os.environ.get(OTEL_EXPORTER_OTLP_ENDPOINT) or _DEFAULT_ENDPOINT
+    base_endpoint = parse_string_env_var(OTEL_EXPORTER_OTLP_ENDPOINT, default=_DEFAULT_ENDPOINT)
 
     return f"{base_endpoint.removesuffix('/')}/{default_path}"
 
@@ -53,7 +52,7 @@ def _resolve_headers(
         "user-agent": "OTel-OTLP-JSON-Exporter-Python/" + __version__,
     }
     env_headers = parse_env_headers(
-        os.environ.get(headers_env_var) or os.environ.get(OTEL_EXPORTER_OTLP_HEADERS, ""),
+        parse_string_env_var(headers_env_var, OTEL_EXPORTER_OTLP_HEADERS, default=""),
         liberal=True,
     )
     headers_.update(env_headers)
@@ -65,37 +64,18 @@ def _resolve_headers(
 def _resolve_timeout(
     timeout_env_var: str,
 ) -> float:
-    raw = os.environ.get(timeout_env_var) or os.environ.get(OTEL_EXPORTER_OTLP_TIMEOUT) or _DEFAULT_TIMEOUT
-
-    try:
-        return float(raw)
-    except ValueError:
-        _logger.warning(
-            "Invalid timeout value %r, using default of %s seconds",
-            raw,
-            _DEFAULT_TIMEOUT,
-        )
-        return float(_DEFAULT_TIMEOUT)
+    return parse_float_env_var(timeout_env_var, OTEL_EXPORTER_OTLP_TIMEOUT, default=float(_DEFAULT_TIMEOUT))
 
 
 def _resolve_compression(compression_env_var: str) -> Compression:
-    val = (
-        (
-            os.environ.get(
-                compression_env_var,
-            )
-            or os.environ.get(OTEL_EXPORTER_OTLP_COMPRESSION)
-            or "none"
+    return Compression(
+        parse_enum_env_var(
+            compression_env_var,
+            OTEL_EXPORTER_OTLP_COMPRESSION,
+            choices=tuple(compression.value for compression in Compression),
+            default=Compression.NONE.value,
         )
-        .lower()
-        .strip()
     )
-
-    try:
-        return Compression.from_str(val)
-    except ValueError:
-        _logger.warning("Unsupported compression type: %s", val)
-        return Compression.NONE
 
 
 def _build_transport(
@@ -108,26 +88,11 @@ def _build_transport(
     transport_factory: BaseHTTPTransportFactory = Urllib3HTTPTransport,
 ) -> BaseHTTPTransport:
     verify: bool | str = (
-        certificate_file
-        or os.environ.get(
-            certificate_env_var,
-        )
-        or os.environ.get(OTEL_EXPORTER_OTLP_CERTIFICATE)
-        or True
+        certificate_file or parse_string_env_var(certificate_env_var, OTEL_EXPORTER_OTLP_CERTIFICATE) or True
     )
-    client_key_file = (
-        client_key_file
-        or os.environ.get(
-            client_key_env_var,
-        )
-        or os.environ.get(OTEL_EXPORTER_OTLP_CLIENT_KEY)
-    )
-    client_certificate_file = (
-        client_certificate_file
-        or os.environ.get(
-            client_certificate_env_var,
-        )
-        or os.environ.get(OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE)
+    client_key_file = client_key_file or parse_string_env_var(client_key_env_var, OTEL_EXPORTER_OTLP_CLIENT_KEY)
+    client_certificate_file = client_certificate_file or parse_string_env_var(
+        client_certificate_env_var, OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE
     )
     return transport_factory(
         verify=verify,

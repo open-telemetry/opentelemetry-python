@@ -35,6 +35,17 @@ dependencies = [
 Homepage = "https://github.com/open-telemetry/opentelemetry-python/tree/main/exporter/opentelemetry-exporter-otlp-json-common"
 Repository = "https://github.com/open-telemetry/opentelemetry-python"
 
+[dependency-groups]
+benchmark = [
+  "pytest",
+  "pytest-benchmark",
+]
+lint = [
+  "pylint",
+  "pytest",
+  "opentelemetry-exporter-otlp-proto-common",
+]
+
 [tool.hatch.version]
 path = "src/opentelemetry/exporter/otlp/json/common/version/__init__.py"
 

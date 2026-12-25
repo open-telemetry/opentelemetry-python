@@ -96,6 +96,7 @@ class TestOTLPSpanExporter(TestCase):
                     **{
                         "context.trace_id": 1,
                         "context.span_id": 2,
+                        "context.trace_state": None,
                         "attributes": BoundedAttributes(attributes={"a": 1, "b": False}),
                         "dropped_attributes": 0,
                         "kind": OTLPSpan.SpanKind.SPAN_KIND_INTERNAL,  # pylint: disable=no-member
@@ -158,7 +159,7 @@ class TestOTLPSpanExporter(TestCase):
         self.assertEqual(kwargs["headers"], " key1=value1,KEY2 = value=2")
         self.assertEqual(kwargs["timeout"], 10)
         self.assertEqual(kwargs["compression"], Compression.Gzip)
-        self.assertIsNone(kwargs["credentials"])
+        self.assertIsInstance(kwargs["credentials"], ChannelCredentials)
 
     @patch.dict(
         "os.environ",
@@ -169,7 +170,7 @@ class TestOTLPSpanExporter(TestCase):
         with self.assertLogs(level=WARNING) as warning:
             OTLPSpanExporter()
         _, kwargs = mock_exporter_mixin.call_args_list[0]
-        self.assertIsNone(kwargs["timeout"])
+        self.assertEqual(kwargs["timeout"], 10)
         self.assertIn("Invalid value", warning.records[0].message)
         self.assertIn(OTEL_EXPORTER_OTLP_TRACES_TIMEOUT, warning.records[0].message)
 
