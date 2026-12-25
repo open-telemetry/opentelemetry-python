@@ -12,8 +12,8 @@ from uuid import uuid4
 ExporterT = TypeVar("ExporterT")
 
 CUSTOM_HEADERS: dict[str, str] = {
-    "x-custom-header": "custom-value",
-    "x-another-header": "another-value",
+    "X-Custom-Header": "custom-value",
+    "X-Another-Header": "another-value",
 }
 
 # Directory bind mounted into the collector container (see docker-compose.yml).

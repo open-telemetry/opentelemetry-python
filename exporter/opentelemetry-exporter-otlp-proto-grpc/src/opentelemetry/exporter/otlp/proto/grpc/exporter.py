@@ -16,6 +16,7 @@ from abc import ABC, abstractmethod
 from collections.abc import (
     Callable,
     Iterable,
+    Mapping,
     Sequence,  # noqa: F401
 )
 from collections.abc import Sequence as TypingSequence
@@ -401,8 +402,10 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         if isinstance(self._headers, str):
             temp_headers = parse_env_headers(self._headers, liberal=True)
             self._headers = tuple(temp_headers.items())
-        elif isinstance(self._headers, dict):
-            self._headers = tuple(self._headers.items())
+        elif isinstance(self._headers, Mapping):
+            self._headers = tuple({k.lower(): v for k, v in self._headers.items()}.items())
+        elif self._headers is not None:
+            self._headers = tuple((k.lower(), v) for k, v in self._headers)
         if self._headers is None:
             self._headers = tuple()
 
