@@ -813,8 +813,7 @@ class TestSpanType(unittest.TestCase):
         span = tracer.start_span("s", _type="http.client.request")
         self.assertEqual(span._type, "http.client.request")
         span.end()
-        readable = span._readable_span()
-        self.assertEqual(readable._type, "http.client.request")
+        self.assertEqual(span._type, "http.client.request")
 
         with tracer.start_as_current_span("s", _type="db.client.operation") as span:
             self.assertEqual(span._type, "db.client.operation")
@@ -1002,6 +1001,62 @@ class TestReadableSpan(unittest.TestCase):
             attributes={"mutated": "link"},
         )
         self.assertNotIn("mutated", span_copy.links[0].attributes)
+
+    def test_span_fields_match_readable_span(self):
+        # pylint: disable=protected-access
+        readable, span = (
+            vars(
+                cls(
+                    name="span",
+                    context=mock.sentinel.context,
+                    parent=mock.sentinel.parent,
+                    resource=mock.sentinel.resource,
+                    kind=trace_api.SpanKind.CLIENT,
+                    instrumentation_info=mock.sentinel.instrumentation_info,
+                    instrumentation_scope=mock.sentinel.instrumentation_scope,
+                    _type="http.client.request",
+                )
+            )
+            for cls in (trace.ReadableSpan, trace._Span)
+        )
+
+        self.assertLessEqual(readable.keys(), span.keys())
+        # Span wraps these in its own bounded collections.
+        for field in readable.keys() - {"_attributes", "_events", "_links"}:
+            with self.subTest(field=field):
+                self.assertEqual(span[field], readable[field])
+
+    def test_deepcopy_ended_span(self):
+        span = new_tracer().start_span("s", attributes={"key": "value"})
+        span.add_event("event")
+        span.end()
+
+        span_copy = copy.deepcopy(span)
+
+        self.assertIs(type(span_copy), type(span))
+        self.assertEqual(span_copy.to_json(), span.to_json())
+        self.assertIsNot(span_copy._attributes, span._attributes)  # pylint: disable=protected-access
+        self.assertEqual(copy.deepcopy(span_copy).to_json(), span.to_json())
+
+    def test_deepcopy_span_not_ended_raises(self):
+        with self.assertRaisesRegex(ValueError, "has not ended"):
+            copy.deepcopy(new_tracer().start_span("s"))
+
+    def test_deepcopy_in_on_ending_raises(self):
+        errors = []
+
+        class CopyingProcessor(trace.SpanProcessor):
+            def _on_ending(self, span):
+                try:
+                    copy.deepcopy(span)
+                except ValueError as error:
+                    errors.append(error)
+
+        tracer_provider = trace.TracerProvider()
+        tracer_provider.add_span_processor(CopyingProcessor())
+        tracer_provider.get_tracer("instr").start_span("s").end()
+
+        self.assertEqual(len(errors), 1)
 
 
 class DummyError(Exception):
@@ -1378,7 +1433,7 @@ class TestSpan(unittest.TestCase):
         )
         context = Context()
         span.start(parent_context=context)
-        span_processor.on_start.assert_called_once_with(span, parent_context=context)
+        span_processor.on_start.assert_called_once_with(span, context)
 
     def test_span_override_start_and_end_time(self):
         """Span sending custom start_time and end_time values"""
