@@ -1,0 +1,1 @@
+`opentelemetry-exporter-zipkin-json`, `opentelemetry-exporter-zipkin-proto-http`: treat `OTEL_EXPORTER_ZIPKIN_TIMEOUT=0` as no time limit
