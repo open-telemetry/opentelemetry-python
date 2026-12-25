@@ -194,6 +194,41 @@ class MultiLogRecordProcessorTestBase(ABC):
         for mock_processor in mocks:
             self.assertEqual(1, mock_processor.force_flush.call_count)
 
+    def test_on_emit_exception_logged_and_continues(self):
+        multi_log_record_processor = self._get_multi_log_record_processor()
+        failing_processor = Mock(spec=LogRecordProcessor)
+        failing_processor.on_emit.side_effect = RuntimeError("emit boom")
+        healthy_processor = Mock(spec=LogRecordProcessor)
+        multi_log_record_processor.add_log_record_processor(failing_processor)
+        multi_log_record_processor.add_log_record_processor(healthy_processor)
+
+        record = self.make_record()
+        with self.assertLogs(level="ERROR") as logs:
+            multi_log_record_processor.on_emit(record)
+
+        failing_processor.on_emit.assert_called_once_with(record)
+        healthy_processor.on_emit.assert_called_once_with(record)
+        self.assertTrue(any("emit boom" in output for output in logs.output))
+        multi_log_record_processor.shutdown()
+
+    def test_force_flush_exception_logged_and_continues(self):
+        multi_log_record_processor = self._get_multi_log_record_processor()
+        failing_processor = Mock(spec=LogRecordProcessor)
+        failing_processor.force_flush.side_effect = RuntimeError("flush boom")
+        healthy_processor = Mock(spec=LogRecordProcessor)
+        healthy_processor.force_flush.return_value = True
+        multi_log_record_processor.add_log_record_processor(failing_processor)
+        multi_log_record_processor.add_log_record_processor(healthy_processor)
+
+        with self.assertLogs(level="ERROR") as logs:
+            ret_value = multi_log_record_processor.force_flush(1000)
+
+        self.assertFalse(ret_value)
+        failing_processor.force_flush.assert_called_once()
+        healthy_processor.force_flush.assert_called_once()
+        self.assertTrue(any("flush boom" in output for output in logs.output))
+        multi_log_record_processor.shutdown()
+
 
 class TestSynchronousMultiLogRecordProcessor(MultiLogRecordProcessorTestBase, unittest.TestCase):
     def _get_multi_log_record_processor(self):
@@ -266,6 +301,21 @@ class TestSynchronousMultiLogRecordProcessor(MultiLogRecordProcessorTestBase, un
         self.assertTrue(ret_value)
         self.assertEqual(mock_processor1.force_flush.call_count, 1)
         self.assertEqual(mock_processor2.force_flush.call_count, 1)
+
+    def test_shutdown_exception_logged_and_continues(self):
+        multi_log_record_processor = SynchronousMultiLogRecordProcessor()
+        failing_processor = Mock(spec=LogRecordProcessor)
+        failing_processor.shutdown.side_effect = RuntimeError("shutdown boom")
+        healthy_processor = Mock(spec=LogRecordProcessor)
+        multi_log_record_processor.add_log_record_processor(failing_processor)
+        multi_log_record_processor.add_log_record_processor(healthy_processor)
+
+        with self.assertLogs(level="ERROR") as logs:
+            multi_log_record_processor.shutdown()
+
+        failing_processor.shutdown.assert_called_once()
+        healthy_processor.shutdown.assert_called_once()
+        self.assertTrue(any("shutdown boom" in output for output in logs.output))
 
 
 class TestConcurrentMultiLogRecordProcessor(MultiLogRecordProcessorTestBase, unittest.TestCase):
