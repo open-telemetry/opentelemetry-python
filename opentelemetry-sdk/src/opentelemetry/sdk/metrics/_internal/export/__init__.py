@@ -25,7 +25,7 @@ from opentelemetry.context import (
     detach,
     set_value,
 )
-from opentelemetry.metrics import MeterProvider, NoOpMeterProvider
+from opentelemetry.metrics import MeterProvider
 from opentelemetry.sdk.environment_variables import (
     OTEL_METRIC_EXPORT_INTERVAL,
     OTEL_METRIC_EXPORT_TIMEOUT,
@@ -67,7 +67,11 @@ from opentelemetry.semconv._incubating.attributes.otel_attributes import (
 )
 from opentelemetry.util._once import Once
 
-from ._metric_reader_metrics import create_metric_reader_metrics
+from ._metric_reader_metrics import (
+    MetricReaderMetricsT,
+    NoOpMetricReaderMetrics,
+    create_metric_reader_metrics,
+)
 
 _logger = getLogger(__name__)
 
@@ -378,11 +382,7 @@ class MetricReader(ABC):
                 self._instrument_class_cardinality_limit[_validate_cardinality_limit(typ, limit)] = limit
 
         self._otel_component_type = otel_component_type.value if otel_component_type else type(self).__qualname__
-        self._metrics = create_metric_reader_metrics(
-            self._otel_component_type,
-            NoOpMeterProvider(),
-            parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
-        )
+        self._metrics: MetricReaderMetricsT = NoOpMetricReaderMetrics()
 
     @final
     def collect(self, timeout_millis: float = 10_000) -> None:
@@ -402,10 +402,14 @@ class MetricReader(ABC):
             return
 
         start_time = perf_counter()
+        error: Exception | None = None
         try:
             metrics = self._collect(self, timeout_millis=timeout_millis)
+        except Exception as err:
+            error = err
+            raise
         finally:
-            self._metrics.record_collection(perf_counter() - start_time)
+            self._metrics.record_collection(perf_counter() - start_time, error=error)
 
         if metrics is not None:
             self._receive_metrics(
