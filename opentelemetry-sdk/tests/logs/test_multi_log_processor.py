@@ -3,6 +3,9 @@
 
 # pylint:disable=protected-access,no-self-use,no-member
 
+import subprocess
+import sys
+import textwrap
 import threading
 import time
 import unittest
@@ -455,3 +458,137 @@ class TestConcurrentMultiLogRecordProcessor(MultiLogRecordProcessorTestBase, uni
             emit_thread.join(5)
 
         processor.shutdown.assert_called_once()
+
+    def test_shutdown_falls_back_when_executor_shutdown(self):
+        multi_log_record_processor = ConcurrentMultiLogRecordProcessor(max_workers=2)
+        failing_processor = Mock(spec=LogRecordProcessor)
+        failing_processor.shutdown.side_effect = RuntimeError("shutdown boom")
+        ok_processor = Mock(spec=LogRecordProcessor)
+        multi_log_record_processor.add_log_record_processor(failing_processor)
+        multi_log_record_processor.add_log_record_processor(ok_processor)
+
+        multi_log_record_processor._executor.shutdown(wait=True)
+
+        with self.assertRaises(RuntimeError):
+            multi_log_record_processor.shutdown(timeout_millis=5000)
+
+        failing_processor.shutdown.assert_called_once()
+        ok_processor.shutdown.assert_called_once()
+        self.assertGreaterEqual(ok_processor.shutdown.call_args.kwargs["timeout_millis"], 0)
+
+    def test_shutdown_flushes_batch_processor_at_interpreter_exit(self):
+        script = textwrap.dedent(
+            """
+            from opentelemetry.sdk.logs import ConcurrentMultiLogRecordProcessor, LoggerProvider
+            from opentelemetry.sdk.logs.export import (
+                BatchLogRecordProcessor,
+                LogRecordExporter,
+                LogRecordExportResult,
+            )
+
+            class Exporter(LogRecordExporter):
+                def export(self, batch):
+                    for record in batch:
+                        print(f"EXPORTED:{record.log_record.body}")
+                    return LogRecordExportResult.SUCCESS
+
+                def shutdown(self):
+                    print("EXPORTER_SHUTDOWN")
+
+                def force_flush(self, timeout_millis=30000):
+                    return True
+
+            provider = LoggerProvider(
+                multi_log_record_processor=ConcurrentMultiLogRecordProcessor(2)
+            )
+            provider.add_log_record_processor(
+                BatchLogRecordProcessor(Exporter(), schedule_delay_millis=600000)
+            )
+            logger = provider.get_logger(__name__)
+            logger.emit(body="test-log")
+            """
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.stderr, "")
+        self.assertIn("EXPORTED:test-log", proc.stdout)
+        self.assertIn("EXPORTER_SHUTDOWN", proc.stdout)
+
+    def test_shutdown_runs_fallback_before_wait_and_collects_exceptions(self):
+        multi_log_record_processor = ConcurrentMultiLogRecordProcessor(max_workers=2)
+        submitted_started = threading.Event()
+        fallback_done = threading.Event()
+
+        def submitted_shutdown(**_kwargs):
+            submitted_started.set()
+            self.assertTrue(fallback_done.wait(timeout=2.0))
+            raise RuntimeError("future boom")
+
+        def fallback_shutdown(**_kwargs):
+            self.assertTrue(submitted_started.wait(timeout=2.0))
+            fallback_done.set()
+
+        submitted_proc = Mock(spec=LogRecordProcessor)
+        submitted_proc.shutdown = Mock(side_effect=submitted_shutdown)
+        fallback_proc = Mock(spec=LogRecordProcessor)
+        fallback_proc.shutdown = Mock(side_effect=fallback_shutdown)
+        multi_log_record_processor.add_log_record_processor(submitted_proc)
+        multi_log_record_processor.add_log_record_processor(fallback_proc)
+
+        real_submit = multi_log_record_processor._executor.submit
+        calls = 0
+
+        def submit_with_mid_shutdown(fn, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return real_submit(fn, *args, **kwargs)
+            raise RuntimeError("cannot schedule new futures after shutdown")
+
+        with patch.object(
+            multi_log_record_processor._executor,
+            "submit",
+            side_effect=submit_with_mid_shutdown,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "future boom"):
+                multi_log_record_processor.shutdown(timeout_millis=5000)
+
+        submitted_proc.shutdown.assert_called_once()
+        fallback_proc.shutdown.assert_called_once()
+
+    def test_shutdown_logs_secondary_exception_across_fallback_and_futures(self):
+        multi_log_record_processor = ConcurrentMultiLogRecordProcessor(max_workers=1)
+        submitted_proc = Mock(spec=LogRecordProcessor)
+        submitted_proc.shutdown.side_effect = RuntimeError("future boom")
+        fallback_proc = Mock(spec=LogRecordProcessor)
+        fallback_proc.shutdown.side_effect = ValueError("fallback boom")
+        multi_log_record_processor.add_log_record_processor(submitted_proc)
+        multi_log_record_processor.add_log_record_processor(fallback_proc)
+
+        real_submit = multi_log_record_processor._executor.submit
+        calls = 0
+
+        def submit_with_mid_shutdown(fn, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return real_submit(fn, *args, **kwargs)
+            raise RuntimeError("cannot schedule new futures after shutdown")
+
+        with patch.object(
+            multi_log_record_processor._executor,
+            "submit",
+            side_effect=submit_with_mid_shutdown,
+        ):
+            with self.assertLogs("opentelemetry.sdk.logs._internal", level="ERROR") as cm:
+                with self.assertRaisesRegex(ValueError, "fallback boom"):
+                    multi_log_record_processor.shutdown(timeout_millis=5000)
+
+        submitted_proc.shutdown.assert_called_once()
+        fallback_proc.shutdown.assert_called_once()
+        self.assertTrue(any("Exception while calling LogRecordProcessor.shutdown." in msg for msg in cm.output))

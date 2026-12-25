@@ -5,6 +5,9 @@ import abc
 import gc
 import multiprocessing
 import os
+import subprocess
+import sys
+import textwrap
 import time
 import unittest
 import weakref
@@ -905,3 +908,54 @@ class TestConcurrentMultiSpanProcessor(MultiSpanProcessorTestBase, unittest.Test
         finally:
             block_event.set()
             multi_processor.shutdown()
+
+    def test_shutdown_falls_back_when_executor_shutdown(self):
+        multi_processor = trace.ConcurrentMultiSpanProcessor(2)
+        failing_proc = mock.Mock(spec=trace.SpanProcessor)
+        failing_proc.shutdown.side_effect = RuntimeError("shutdown boom")
+        ok_proc = mock.Mock(spec=trace.SpanProcessor)
+        multi_processor.add_span_processor(failing_proc)
+        multi_processor.add_span_processor(ok_proc)
+
+        # Simulate _python_exit shutting down ThreadPoolExecutor before atexit.
+        # pylint: disable=protected-access
+        multi_processor._executor.shutdown(wait=True)
+
+        with self.assertLogs("opentelemetry.sdk.trace", level="ERROR") as cm:
+            multi_processor.shutdown()
+
+        failing_proc.shutdown.assert_called_once_with()
+        ok_proc.shutdown.assert_called_once_with()
+        self.assertTrue(any("Exception while calling SpanProcessor.shutdown." in msg for msg in cm.output))
+
+    def test_shutdown_flushes_batch_processor_at_interpreter_exit(self):
+        script = textwrap.dedent(
+            """
+            from opentelemetry.sdk.trace import ConcurrentMultiSpanProcessor, TracerProvider
+            from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
+
+            class Exporter(SpanExporter):
+                def export(self, spans):
+                    for span in spans:
+                        print(f"EXPORTED:{span.name}")
+                    return SpanExportResult.SUCCESS
+
+                def shutdown(self):
+                    print("EXPORTER_SHUTDOWN")
+
+            provider = TracerProvider(active_span_processor=ConcurrentMultiSpanProcessor(2))
+            provider.add_span_processor(BatchSpanProcessor(Exporter(), schedule_delay_millis=600000))
+            with provider.get_tracer(__name__).start_as_current_span("test-span"):
+                pass
+            """
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.stderr, "")
+        self.assertIn("EXPORTED:test-span", proc.stdout)
+        self.assertIn("EXPORTER_SHUTDOWN", proc.stdout)
