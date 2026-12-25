@@ -84,6 +84,7 @@ You can run `tox` with the following arguments:
 - `tox -e ruff` to run ruff linter and formatter checks against the entire codebase
 - `tox -e typecheck` to run pyright against entire code base.
 - `tox -e public-symbols-check` to run public_symbols_checker.py.
+- `tox -e docstring-check` to run docstring_checker.py.
 - `tox -e docker-tests-{otlpexporter,opencensus}` to run tests in both or either one location.
 - `tox -e tracecontext` to run integration tests for tracecontext.
 - `tox -e precommit` to run all `pre-commit` actions
@@ -158,6 +159,22 @@ To check if your PR is adding public symbols, run `tox -e public-symbols-check`.
 behind this is that every PR that adds/removes public symbols fails in CI, forcing reviewers to check the symbols to make sure they are strictly necessary.
 If after checking them, it is considered that they are indeed necessary, the PR will be labeled with `Approve Public API check` so that this check is not
 run.
+
+### Docstrings
+
+Every public module, class, function and method needs a docstring. Every parameter needs an entry
+in an `Args:` section, and every function annotated as returning a value needs a `Returns:` or
+`Yields:` section. Document constructor parameters in the class docstring. `__init__` docstrings
+are not rendered. A method or property that overrides a documented one in this repository uses its
+docstring, parameters it adds still need an `Args:` entry.
+
+`tox -e docstring-check -- --against $(git merge-base HEAD origin/main)` lists the gaps your
+changes add. CI runs the same check against the base of the PR. `tox -e docstring-check` lists
+every gap in the repository.
+
+If a gap is intended, the PR will be labeled with `Approve Docstring check` so that this check is
+not run. Moving or renaming undocumented code reports its gaps again, a PR that does this gets the
+same label.
 
 Also, we try to keep our console output as clean as possible. Most of the time this means catching expected log messages in the test cases:
 
