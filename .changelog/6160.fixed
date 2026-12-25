@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: reset `Meter` registration/ID locks and exponential histogram `Mapping` locks after fork, and initialize mappings before caching them (#6062).
