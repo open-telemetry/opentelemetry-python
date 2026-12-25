@@ -189,3 +189,59 @@ class TestV2JsonEncoder(CommonEncoderTestCases.CommonJsonEncoderTest):
         self.assertEqual("1", tags["otel.dropped_links_count"])
         self.assertEqual("2", tags["otel.dropped_attributes_count"])
         self.assertEqual("3", tags["otel.dropped_events_count"])
+
+    def test_encode_bytes_attributes(self):
+        trace_id = 0x0E0C63257DE34C926F9EFCD03927272E
+        span_id = 0x04BF92DEEFC58C92
+        start_time = 683647322 * 10**9  # in ns
+        duration = 50 * 10**6
+        event_time = start_time + duration
+
+        otel_span = trace._Span(
+            name=TEST_SERVICE_NAME,
+            context=trace_api.SpanContext(
+                trace_id,
+                span_id,
+                is_remote=False,
+                trace_flags=TraceFlags(TraceFlags.SAMPLED),
+            ),
+            events=(
+                trace.Event(
+                    name="event0",
+                    timestamp=event_time,
+                    attributes={"key_bytes": b"\x00\x01\x02"},
+                ),
+            ),
+            resource=trace.Resource({}),
+        )
+        otel_span.start(start_time=start_time)
+        otel_span.set_attribute("key_bytes", b"\x00\x01\x02")
+        otel_span.end(end_time=start_time + duration)
+
+        expected_output = [
+            {
+                "traceId": format(trace_id, "032x"),
+                "id": format(span_id, "016x"),
+                "name": TEST_SERVICE_NAME,
+                "timestamp": JsonV2Encoder._nsec_to_usec_round(start_time),
+                "duration": JsonV2Encoder._nsec_to_usec_round(duration),
+                "localEndpoint": {"serviceName": TEST_SERVICE_NAME},
+                "kind": JsonV2Encoder.SPAN_KIND_MAP[SpanKind.INTERNAL],
+                "tags": {"key_bytes": "AAEC"},
+                "annotations": [
+                    {
+                        "timestamp": JsonV2Encoder._nsec_to_usec_round(event_time),
+                        "value": json.dumps(
+                            {"event0": {"key_bytes": "AAEC"}},
+                            sort_keys=True,
+                        ),
+                    }
+                ],
+                "debug": True,
+            }
+        ]
+
+        self.assert_equal_encoded_spans(
+            json.dumps(expected_output),
+            JsonV2Encoder().serialize([otel_span], NodeEndpoint()),
+        )
