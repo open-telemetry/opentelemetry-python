@@ -51,7 +51,7 @@ API
 ---
 """
 
-from collections import deque
+from collections import defaultdict, deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain
 from json import dumps
@@ -475,15 +475,14 @@ class _CustomCollector:
         values: list[float | dict[str, Any]] = []
 
         for point in metric_data.data_points:
-            labels: dict[str, str] = {}
-            for key, value in chain(
-                resource_attrs.items(),
-                scope_attrs.items(),
-                point.attributes.items(),
-            ):
-                label = sanitize_attribute(key)
-                keys.add(label)
-                labels[label] = self._check_value(value)
+            labels = self._sanitize_labels(
+                {
+                    **resource_attrs,
+                    **scope_attrs,
+                    **(point.attributes or {}),
+                }
+            )
+            keys.update(labels)
             rows.append(labels)
 
             if isinstance(point, HistogramDataPoint):
@@ -503,19 +502,28 @@ class _CustomCollector:
         label_rows = [[labels.get(k, "") for k in label_keys] for labels in rows]
         return label_keys, label_rows, values
 
+    def _sanitize_labels(self, attributes: Mapping[str, AnyValue]) -> dict[str, str]:
+        colliding_labels: dict[str, list[tuple[str, AnyValue]]] = defaultdict(list)
+        for key, value in attributes.items():
+            colliding_labels[sanitize_attribute(key)].append((key, value))
+        return {
+            label: ";".join(self._check_value(v) for _, v in sorted(pairs, key=lambda x: x[0]))
+            for label, pairs in colliding_labels.items()
+        }
+
     # pylint: disable=no-self-use
-    def _check_value(self, value: float | str | Sequence) -> str:
+    def _check_value(self, value: AnyValue) -> str:
         """Check the label value and return is appropriate representation"""
         if not isinstance(value, str):
             return dumps(value, default=str)
         return str(value)
 
-    def _create_info_metric(self, name: str, description: str, attributes: dict[str, str]) -> InfoMetricFamily:
+    def _create_info_metric(self, name: str, description: str, attributes: Mapping[str, AnyValue]) -> InfoMetricFamily:
         """Create an Info Metric Family with list of attributes"""
         # sanitize the attribute names according to Prometheus rule
-        attributes = {sanitize_attribute(key): self._check_value(value) for key, value in attributes.items()}
-        info = InfoMetricFamily(name, description, labels=attributes)
-        info.add_metric(labels=list(attributes.keys()), value=attributes)
+        labels = self._sanitize_labels(attributes)
+        info = InfoMetricFamily(name, description, labels=list(labels.keys()))
+        info.add_metric(labels=list(labels.keys()), value=labels)
         return info
 
 
