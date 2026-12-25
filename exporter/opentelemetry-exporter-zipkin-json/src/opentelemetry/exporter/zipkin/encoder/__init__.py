@@ -7,6 +7,7 @@ Base module and abstract class for concrete transport encoders to extend.
 """
 
 import abc
+import base64
 import json
 import logging
 from collections.abc import Sequence
@@ -116,6 +117,12 @@ class Encoder(abc.ABC):
                 value = str(attribute_value).lower()
             elif isinstance(attribute_value, (int, float, str)):
                 value = str(attribute_value)
+            elif isinstance(attribute_value, (bytes, bytearray)):
+                # bytes is a Sequence of ints, so it would otherwise be
+                # serialized as a JSON list of the byte values. Tag values are
+                # strings, and bytes are base64 encoded everywhere else in the
+                # SDK (OTLP, to_json()).
+                value = base64.b64encode(attribute_value).decode("ascii")
             elif isinstance(attribute_value, Sequence):
                 value = self._extract_tag_value_string_from_sequence(attribute_value)
                 if not value:
@@ -203,7 +210,11 @@ class Encoder(abc.ABC):
         for event in events:
             attrs = {}
             for key, value in event.attributes.items():
-                if isinstance(value, str) and self.max_tag_value_length is not None and self.max_tag_value_length > 0:
+                if isinstance(value, (bytes, bytearray)):
+                    # bytes are not JSON serializable, and an unserializable
+                    # value here would fail the export of the whole batch.
+                    value = base64.b64encode(value).decode("ascii")
+                elif isinstance(value, str) and self.max_tag_value_length is not None and self.max_tag_value_length > 0:
                     value = value[: self.max_tag_value_length]
                 attrs[key] = value
 
