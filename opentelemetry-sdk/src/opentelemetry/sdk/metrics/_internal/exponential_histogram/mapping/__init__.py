@@ -25,7 +25,7 @@ class Mapping(ABC):
 
             def _after_in_child() -> None:
                 if (target_cls := weak_cls()) is not None:
-                    target_cls._mappings_lock = Lock()
+                    target_cls._mappings_lock = Lock()  # pylint: disable=protected-access
 
             os.register_at_fork(after_in_child=_after_in_child)
 
