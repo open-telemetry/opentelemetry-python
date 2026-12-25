@@ -5,6 +5,7 @@
 
 from logging import WARNING
 from time import time_ns
+from unittest import TestCase
 from unittest.mock import MagicMock, Mock, patch
 
 from opentelemetry.context import Context
@@ -890,3 +891,32 @@ class TestMetricReaderStorage(ConcurrencyTestBase):
         with self.assertNoLogs("opentelemetry.sdk.metrics._internal.metric_reader_storage", level=WARNING):
             metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter_0, Context()))
             metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter_1, Context()))
+
+
+class TestMetricReaderStorageViewConflict(TestCase):
+    def test_view_instrument_match_conflict_same_instrument(self):
+        observable_counter = _ObservableCounter(
+            "foo",
+            Mock(),
+            [Mock()],
+            unit="unit",
+            description="description",
+        )
+        metric_reader_storage = MetricReaderStorage(
+            SdkConfiguration(
+                exemplar_filter=Mock(),
+                resource=Mock(),
+                views=(
+                    View(instrument_name="foo", name="bar"),
+                    View(instrument_name="foo", name="bar"),
+                ),
+            ),
+            MagicMock(**{"__getitem__.return_value": AggregationTemporality.CUMULATIVE}),
+            MagicMock(**{"__getitem__.return_value": DefaultAggregation()}),
+        )
+
+        with self.assertLogs("opentelemetry.sdk.metrics._internal.metric_reader_storage", level=WARNING) as log:
+            metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter, Context()))
+
+        self.assertIn("will cause conflicting metrics", log.records[0].message)
+        self.assertEqual(len(metric_reader_storage._instrument_view_instrument_matches[observable_counter]), 2)
