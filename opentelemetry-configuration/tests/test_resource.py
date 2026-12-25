@@ -293,6 +293,25 @@ class TestCreateResourceAttributesList(unittest.TestCase):
         resource = create_resource(config)
         self.assertEqual(resource.attributes["service.namespace"], "my namespace")
 
+    def test_attributes_list_url_decoded_keys(self):
+        config = ResourceConfig(
+            attributes_list="region%2Czone=us-east,group%3Dname=team,custom%20key=value,entry%2520name=literal"
+        )
+        resource = create_resource(config)
+        self.assertEqual(resource.attributes["region,zone"], "us-east")
+        self.assertEqual(resource.attributes["group=name"], "team")
+        self.assertEqual(resource.attributes["custom key"], "value")
+        self.assertEqual(resource.attributes["entry%20name"], "literal")
+
+    def test_attributes_list_decoded_key_does_not_override_attributes(self):
+        config = ResourceConfig(
+            attributes=[AttributeNameValue(name="region,zone", value="explicit")],
+            attributes_list="region%2Czone=from-list",
+        )
+        resource = create_resource(config)
+        self.assertEqual(resource.attributes["region,zone"], "explicit")
+        self.assertNotIn("region%2Czone", resource.attributes)
+
     def test_attributes_list_invalid_pair_skipped(self):
         with self.assertLogs("opentelemetry.configuration._resource", level="WARNING") as cm:
             config = ResourceConfig(attributes_list="no-equals,foo=bar")

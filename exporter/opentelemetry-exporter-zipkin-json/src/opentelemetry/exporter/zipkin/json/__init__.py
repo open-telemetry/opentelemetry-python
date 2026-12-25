@@ -63,7 +63,6 @@ API
 
 import logging
 from collections.abc import Sequence
-from os import environ
 
 import requests
 
@@ -74,6 +73,8 @@ from opentelemetry.exporter.zipkin.node_endpoint import IpInput, NodeEndpoint
 from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_ZIPKIN_ENDPOINT,
     OTEL_EXPORTER_ZIPKIN_TIMEOUT,
+    parse_integer_env_var,
+    parse_string_env_var,
 )
 from opentelemetry.sdk.resources import SERVICE_NAME
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
@@ -84,22 +85,6 @@ REQUESTS_SUCCESS_STATUS_CODES = (200, 202)
 _DEFAULT_TIMEOUT = 10
 
 logger = logging.getLogger(__name__)
-
-
-def _timeout_from_env() -> int:
-    value = environ.get(OTEL_EXPORTER_ZIPKIN_TIMEOUT)
-    if value is None or not value.strip():
-        return _DEFAULT_TIMEOUT
-    try:
-        return int(value)
-    except ValueError:
-        logger.warning(
-            "Invalid value %r for %s, using default of %s seconds",
-            value,
-            OTEL_EXPORTER_ZIPKIN_TIMEOUT,
-            _DEFAULT_TIMEOUT,
-        )
-        return _DEFAULT_TIMEOUT
 
 
 class ZipkinExporter(SpanExporter):
@@ -134,7 +119,7 @@ class ZipkinExporter(SpanExporter):
         self.local_node = NodeEndpoint(local_node_ipv4, local_node_ipv6, local_node_port)
 
         if endpoint is None:
-            endpoint = environ.get(OTEL_EXPORTER_ZIPKIN_ENDPOINT) or DEFAULT_ENDPOINT
+            endpoint = parse_string_env_var(OTEL_EXPORTER_ZIPKIN_ENDPOINT, default=DEFAULT_ENDPOINT)
         self.endpoint = endpoint
 
         if version == Protocol.V1:
@@ -145,7 +130,7 @@ class ZipkinExporter(SpanExporter):
         self.session = session or requests.Session()
         self.session.headers.update({"Content-Type": self.encoder.content_type()})
         self._closed = False
-        self.timeout = timeout or _timeout_from_env()
+        self.timeout = timeout or parse_integer_env_var(OTEL_EXPORTER_ZIPKIN_TIMEOUT, default=_DEFAULT_TIMEOUT)
 
     def export(self, spans: Sequence[Span]) -> SpanExportResult:
         # After the call to Shutdown subsequent calls to Export are
@@ -167,6 +152,7 @@ class ZipkinExporter(SpanExporter):
             url=self.endpoint,
             data=self.encoder.serialize(spans, self.local_node),
             timeout=self.timeout,
+            allow_redirects=False,
         )
 
         if result.status_code not in REQUESTS_SUCCESS_STATUS_CODES:
