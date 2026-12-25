@@ -55,7 +55,8 @@ uv run tox -e lint-opentelemetry-sdk
 uv run tox -e typecheck
 
 # Run stateless ASV before/after benchmarks (timing, Peak RSS, FastAPI latency)
-uv run tox -e benchmark-asv -- continuous --quick main HEAD
+# See "Benchmarks" in CONTRIBUTING.md for how to get trustworthy results; do not use --quick for comparisons
+uv run tox -e benchmark-asv -- continuous "$(git merge-base main HEAD)" HEAD --bench 'MetricsSuite' -a rounds=6 --factor 1.02 --no-only-changed
 ```
 
 ## Guidelines
