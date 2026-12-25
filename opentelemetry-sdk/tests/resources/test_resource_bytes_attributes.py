@@ -29,7 +29,7 @@ class TestResourceWithBytesAttribute(unittest.TestCase):
 
     def test_resource_to_json_is_valid_json(self):
         payload = json.loads(self.resource.to_json())
-        self.assertEqual(payload["attributes"]["build.id"], "010203")
+        self.assertEqual(payload["attributes"]["build.id"], "AQID")
 
     def test_equal_resources_hash_equally(self):
         self.assertEqual(hash(self.resource), hash(Resource.create(dict(_BYTES_RESOURCE))))
@@ -39,6 +39,6 @@ class TestResourceWithBytesAttribute(unittest.TestCase):
         self.assertNotEqual(hash(self.resource), hash(other))
 
     def test_bytes_and_equivalent_string_are_distinct(self):
-        """The hash fallback must not make b"\\x01\\x02\\x03" collide with "010203"."""
-        as_text = Resource.create({"service.name": "svc", "build.id": "010203"})
+        """The hash fallback must not make b"\\x01\\x02\\x03" collide with "AQID"."""
+        as_text = Resource.create({"service.name": "svc", "build.id": "AQID"})
         self.assertNotEqual(self.resource, as_text)

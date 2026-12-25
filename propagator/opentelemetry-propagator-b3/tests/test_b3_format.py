@@ -335,6 +335,34 @@ class AbstractB3FormatTestCase:
 
         self.assertDictEqual(Context(), new_ctx)
 
+    def test_extract_all_zero_ids_keep_existing_span(self):
+        """Given an all-zero trace or span ID, keep the span already in the context"""
+        propagator = self.get_propagator()
+        existing = trace_api.NonRecordingSpan(
+            trace_api.SpanContext(
+                trace_id=0x0AF7651916CD43DD8448EB211C80319C,
+                span_id=0xB7AD6B7169203331,
+                is_remote=True,
+            )
+        )
+        old_ctx = trace_api.set_span_in_context(existing)
+        for trace_id, span_id in (
+            ("0" * 32, self.serialized_span_id),
+            ("0" * 16, self.serialized_span_id),
+            (self.serialized_trace_id, "0" * 16),
+        ):
+            for carrier in (
+                {
+                    propagator.TRACE_ID_KEY: trace_id,
+                    propagator.SPAN_ID_KEY: span_id,
+                    propagator.SAMPLED_KEY: "1",
+                },
+                {propagator.SINGLE_HEADER_KEY: f"{trace_id}-{span_id}-1"},
+            ):
+                with self.subTest(carrier=carrier):
+                    new_ctx = propagator.extract(carrier, old_ctx)
+                    self.assertDictEqual(new_ctx, old_ctx)
+
     def test_extract_missing_span_id_to_explicit_ctx(self):
         """Given no span ID, do not modify context"""
         old_ctx = Context({"k1": "v1"})

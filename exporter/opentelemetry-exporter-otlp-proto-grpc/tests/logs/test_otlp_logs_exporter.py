@@ -177,7 +177,7 @@ class TestOTLPLogExporter(TestCase):
         self.assertEqual(kwargs["headers"], " key1=value1,KEY2 = VALUE=2")
         self.assertEqual(kwargs["timeout"], 10)
         self.assertEqual(kwargs["compression"], Compression.Gzip)
-        self.assertIsNone(kwargs["credentials"])
+        self.assertIsInstance(kwargs["credentials"], ChannelCredentials)
 
     # Create a new test method specifically for client certificates
     @patch.dict(
