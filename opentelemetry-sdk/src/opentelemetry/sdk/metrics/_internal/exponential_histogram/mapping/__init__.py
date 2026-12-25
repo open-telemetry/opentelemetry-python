@@ -1,6 +1,8 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import os
+import weakref
 from abc import ABC, abstractmethod
 from threading import Lock
 
@@ -16,6 +18,17 @@ class Mapping(ABC):
     _min_scale: int
     _max_scale: int
 
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        super().__init_subclass__(**kwargs)
+        if hasattr(os, "register_at_fork") and "_mappings_lock" in cls.__dict__:
+            weak_cls = weakref.ref(cls)
+
+            def _after_in_child() -> None:
+                if (target_cls := weak_cls()) is not None:
+                    target_cls._mappings_lock = Lock()
+
+            os.register_at_fork(after_in_child=_after_in_child)
+
     # pylint: disable=no-member
     def __new__(cls, scale: int):
         with cls._mappings_lock:
@@ -25,8 +38,9 @@ class Mapping(ABC):
             # classes having the same instance of cls._mappings and
             # cls._mappings_lock.
             if scale not in cls._mappings:
-                cls._mappings[scale] = super().__new__(cls)
-                cls._mappings[scale]._init(scale)
+                mapping = super().__new__(cls)
+                mapping._init(scale)
+                cls._mappings[scale] = mapping
 
         return cls._mappings[scale]
 
