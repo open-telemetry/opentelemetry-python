@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from logging import getLogger
 from typing import TYPE_CHECKING
 
-from opentelemetry.attributes import _clean_attribute_value
+from opentelemetry.attributes import _SCALAR_TYPES, _clean_attribute_value
 from opentelemetry.context import Context
 from opentelemetry.util.types import Attributes
 
@@ -18,18 +18,33 @@ if TYPE_CHECKING:
     from opentelemetry.sdk.metrics._internal.instrument import _Instrument
 
 
-@dataclass(frozen=True)
+@dataclass(slots=True)
 class Measurement:
     """
     Represents a data point reported via the metrics API to the SDK.
+
+    A ``Measurement`` is created by the SDK for every synchronous instrument
+    call and for every ``Observation`` yielded by an asynchronous callback, so
+    it is deliberately lightweight: it is a ``__slots__`` dataclass that avoids
+    the per-field ``object.__setattr__`` cost of a frozen dataclass, and it
+    does not copy ``attributes`` when they are already valid. Treat instances
+    as read-only after construction.
 
     Attributes:
         value: Measured value
         time_unix_nano: The time the API call was made to record the Measurement
         instrument: The instrument that produced this `Measurement`.
         context: The active Context of the Measurement at API call time.
-        attributes: Measurement attributes. Mutating mutable attribute values (lists or dicts)
-        outside of the Measurement object can lead to undefined and bad behavior.
+        attributes: Measurement attributes. When the caller passes a plain
+            ``dict`` of valid keys and scalar values it is referenced rather
+            than copied; the SDK takes its own copy wherever it retains the
+            attributes (metric streams and exemplars), so mutating the dict
+            after the API call returns is safe.
+            Mutating it from another thread while the call is in progress is
+            not supported: the SDK may read the dict several times during the
+            call, so the results can be inconsistent. Mutating mutable
+            attribute values (lists or dicts) outside of the Measurement
+            object can lead to undefined and bad behavior.
     """
 
     value: int | float
@@ -39,16 +54,26 @@ class Measurement:
     attributes: Attributes = None
 
     def __post_init__(self) -> None:
-        if self.attributes is not None:
-            if isinstance(self.attributes, Mapping):
-                object.__setattr__(
-                    self,
-                    "attributes",
-                    _clean_attribute_value(self.attributes, None),
-                )
+        attrs = self.attributes
+        if attrs is None:
+            return
+        if type(attrs) is dict:  # pylint: disable=unidiomatic-typecheck
+            # Fast path: a plain dict whose keys are non-empty ``str`` and
+            # whose values ``_clean_attribute_value`` returns unchanged
+            # (``_SCALAR_TYPES``) is already clean, so it is used as-is.
+            # ``_clean_attribute_value`` would iterate it anyway, so scanning
+            # first only costs a partial extra pass when the dict is not clean.
+            for key, val in attrs.items():
+                if not key or not isinstance(key, str) or not isinstance(val, _SCALAR_TYPES):
+                    break
             else:
-                _logger.warning(
-                    "Invalid type '%s' for attributes. Expected a Mapping or None.",
-                    type(self.attributes),
-                )
-                object.__setattr__(self, "attributes", None)
+                return
+            self.attributes = _clean_attribute_value(attrs, None)
+        elif isinstance(attrs, Mapping):
+            self.attributes = _clean_attribute_value(attrs, None)
+        else:
+            _logger.warning(
+                "Invalid type '%s' for attributes. Expected a Mapping or None.",
+                type(attrs),
+            )
+            self.attributes = None

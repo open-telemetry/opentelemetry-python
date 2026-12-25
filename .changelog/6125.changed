@@ -1,0 +1,1 @@
+`opentelemetry-api`, `opentelemetry-sdk`: optimize `_clean_attribute_value` and `Measurement.__post_init__` to reduce CPU and allocation overhead on the metrics hot path. Custom `ExemplarFilter` and `ExemplarReservoir` implementations may now receive the caller's attributes mapping. They must not mutate it, and must copy it to retain it after the call.

@@ -13,6 +13,7 @@ from logging import DEBUG, WARNING
 from pathlib import Path
 from threading import Lock
 from time import sleep
+from types import MappingProxyType
 from typing import Any
 from unittest.mock import MagicMock, Mock, patch
 
@@ -1189,3 +1190,115 @@ class TestMeasurement(TestCase):
             attributes={},
         )
         self.assertEqual(m2.attributes, {})
+
+    def test_measurement_clean_dict_attributes_are_not_copied(self):
+        # A plain dict of valid keys and scalar values is already clean, so
+        # ``Measurement`` references it instead of making a copy.
+        attributes = {"a": "b", "c": 1, "d": 1.5, "e": True, "f": b"x", "g": None}
+        measurement = Measurement(
+            value=10,
+            time_unix_nano=0,
+            instrument=Mock(),
+            context=Mock(),
+            attributes=attributes,
+        )
+        self.assertIs(measurement.attributes, attributes)
+
+    def test_measurement_dict_subclass_attributes_are_cleaned_into_dict(self):
+        class _AttrDict(dict):
+            pass
+
+        measurement = Measurement(
+            value=10,
+            time_unix_nano=0,
+            instrument=Mock(),
+            context=Mock(),
+            attributes=_AttrDict({"a": "b"}),
+        )
+        self.assertIs(type(measurement.attributes), dict)
+        self.assertEqual(measurement.attributes, {"a": "b"})
+
+    def test_measurement_empty_and_non_str_keys_are_cleaned(self):
+        with self.assertLogs(level=WARNING):
+            measurement = Measurement(
+                value=10,
+                time_unix_nano=0,
+                instrument=Mock(),
+                context=Mock(),
+                attributes={"a": "b", "": "dropped", 1: 2},
+            )
+        self.assertEqual(measurement.attributes, {"a": "b", "1": 2})
+
+    def test_measurement_bytearray_in_plain_dict_is_converted_to_bytes(self):
+        raw = bytearray(b"hello")
+        measurement = Measurement(
+            value=10,
+            time_unix_nano=0,
+            instrument=Mock(),
+            context=Mock(),
+            attributes={"payload": raw},
+        )
+        raw[:] = b"world"
+        self.assertEqual(measurement.attributes, {"payload": b"hello"})
+        self.assertIsInstance(measurement.attributes["payload"], bytes)
+
+    def test_measurement_non_dict_mapping_is_cleaned_into_dict(self):
+        measurement = Measurement(
+            value=10,
+            time_unix_nano=0,
+            instrument=Mock(),
+            context=Mock(),
+            attributes=MappingProxyType({"a": "b", "c": [1, 2]}),
+        )
+        self.assertIs(type(measurement.attributes), dict)
+        self.assertEqual(measurement.attributes, {"a": "b", "c": (1, 2)})
+
+
+class TestMeasurementAttributesMutation(TestCase):
+    """The SDK must not be affected by the caller mutating the attributes dict
+    after the instrument call returns, even though ``Measurement`` itself does
+    not copy the dict."""
+
+    def test_mutating_attributes_after_add_does_not_change_stream(self):
+        reader = InMemoryMetricReader()
+        provider = MeterProvider(metric_readers=[reader])
+        counter = provider.get_meter("test").create_counter("counter")
+
+        attributes = {"http.route": "/a", "status": 200}
+        counter.add(1, attributes)
+        attributes["status"] = 500
+        counter.add(1, attributes)
+
+        data_points = sorted(
+            reader.get_metrics_data().resource_metrics[0].scope_metrics[0].metrics[0].data.data_points,
+            key=lambda point: point.attributes["status"],
+        )
+        self.assertEqual(len(data_points), 2)
+        self.assertEqual(dict(data_points[0].attributes), {"http.route": "/a", "status": 200})
+        self.assertEqual(data_points[0].value, 1)
+        self.assertEqual(dict(data_points[1].attributes), {"http.route": "/a", "status": 500})
+        self.assertEqual(data_points[1].value, 1)
+        provider.shutdown()
+
+    def test_mutating_attributes_after_add_does_not_change_exemplar(self):
+        reader = InMemoryMetricReader()
+        provider = MeterProvider(
+            metric_readers=[reader],
+            exemplar_filter=AlwaysOnExemplarFilter(),
+            views=[View(instrument_name="counter", attribute_keys={"http.route"})],
+        )
+        counter = provider.get_meter("test").create_counter("counter")
+
+        attributes = {"http.route": "/a", "status": 200}
+        counter.add(1, attributes)
+        attributes["status"] = 500
+
+        data_point = next(
+            iter(reader.get_metrics_data().resource_metrics[0].scope_metrics[0].metrics[0].data.data_points)
+        )
+        self.assertEqual(dict(data_point.attributes), {"http.route": "/a"})
+        self.assertEqual(len(data_point.exemplars), 1)
+        # The exemplar keeps the attributes the view filtered out of the stream,
+        # as they were at the time of the measurement.
+        self.assertEqual(dict(data_point.exemplars[0].filtered_attributes), {"status": 200})
+        provider.shutdown()
