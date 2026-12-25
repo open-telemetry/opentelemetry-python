@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: optimize `_hash_attributes` and cache hashed attributes on `Measurement` across unfiltered views and readers

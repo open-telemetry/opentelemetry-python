@@ -29,41 +29,76 @@ from opentelemetry.util.types import AnyValue, Attributes
 
 _logger = getLogger(__name__)
 
-# Every branch is tagged so that values Python considers equal but the OTel
-# data model does not -- True/1/1.0, or a sequence of pairs and the mapping
-# it resembles -- produce different aggregation keys.
-_HashedAttributes = tuple[
-    str,
+# Aggregation keys must keep apart values that Python considers equal but the
+# OTel data model does not: True/1/1.0, or a sequence of pairs and the mapping
+# it resembles. str, int and bytes never compare equal to one another or to a
+# tuple, so they are stored bare (no wrapper allocation per attribute value).
+# bool (an int subclass), float (1.0 == 1), None and containers are wrapped in
+# a tagged 2-tuple. Subclasses such as IntEnum or str-mixin Enum members hash
+# like their plain value, matching how OTLP encodes them.
+_HashedAttributes = (
     str
-    | bool
     | int
-    | float
     | bytes
-    | None
-    | tuple["_HashedAttributes", ...]
-    | tuple[tuple[str, "_HashedAttributes"], ...],
-]
+    | tuple[
+        str | type,
+        bool | float | None | tuple["_HashedAttributes", ...] | tuple[tuple[str, "_HashedAttributes"], ...],
+    ]
+)
+
+_EMPTY_MAPPING_HASH: _HashedAttributes = ("mapping", ())
+_NONE_HASH: _HashedAttributes = (NoneType, None)
+_TRUE_HASH: _HashedAttributes = (bool, True)
+_FALSE_HASH: _HashedAttributes = (bool, False)
+_SCALAR_DIRECT_TYPES = (str, int, bytes)
 
 
-# pylint: disable=inconsistent-return-statements
+# pylint: disable=inconsistent-return-statements,too-many-return-statements,consider-using-generator
 def _hash_attributes(value: Attributes | AnyValue) -> _HashedAttributes:
     # Attributes have been cleaned and validated when Measurement was instantiated,
     # so value is guaranteed to match one of the branches below at runtime.
-    if isinstance(value, (NoneType, str, int, float, bool, bytes)):
-        # bool is a subclass of int and 1 == 1.0, so the value alone is not
-        # enough to tell these apart.
-        return (type(value).__name__, value)
-    if isinstance(value, Sequence):
-        return ("sequence", tuple(_hash_attributes(v) for v in value))
-    if isinstance(value, Mapping):
+    if isinstance(value, (dict, Mapping)):
+        if not value:
+            return _EMPTY_MAPPING_HASH
+        try:
+            sorted_keys = sorted(value)
+        except TypeError:
+            sorted_keys = sorted(
+                value,
+                key=lambda item: item if isinstance(item, str) else str(item),
+            )
         return (
             "mapping",
             tuple(
-                (k, _hash_attributes(value[k]))
-                for k in sorted(
-                    value,
-                    key=lambda item: item if isinstance(item, str) else str(item),
-                )
+                [
+                    (
+                        key,
+                        val
+                        if isinstance(val := value[key], _SCALAR_DIRECT_TYPES) and not isinstance(val, bool)
+                        else _hash_attributes(val),
+                    )
+                    for key in sorted_keys
+                ]
+            ),
+        )
+    if isinstance(value, bool):
+        return _TRUE_HASH if value else _FALSE_HASH
+    if isinstance(value, _SCALAR_DIRECT_TYPES):
+        return value
+    if isinstance(value, float):
+        return (float, value)
+    if value is None:
+        return _NONE_HASH
+    if isinstance(value, (tuple, list, Sequence)):
+        return (
+            "sequence",
+            tuple(
+                [
+                    val
+                    if isinstance(val, _SCALAR_DIRECT_TYPES) and not isinstance(val, bool)
+                    else _hash_attributes(val)
+                    for val in value
+                ]
             ),
         )
     if TYPE_CHECKING:
@@ -156,37 +191,61 @@ class _ViewInstrumentMatch:
         return result
 
     # pylint: disable=protected-access
-    def consume_measurement(self, measurement: Measurement, should_sample_exemplar: bool = True) -> None:
+    def consume_measurement(
+        self,
+        measurement: Measurement,
+        should_sample_exemplar: bool = True,
+    ) -> None:
         if isinstance(self._aggregation, _DropAggregation):
             return
 
-        attributes = {}
-        if measurement.attributes:
-            # Make a shallow copy since the user can mutate the dict after the fact.
-            # The user can still modify mutable attribute values (lists/dicts)
-            # leading to unexpected behavior, but deep copying is expensive.
-            attributes = dict(measurement.attributes)
-        if self._attribute_keys is not None:
-            attributes = {k: v for k, v in attributes.items() if k in self._attribute_keys}
-
-        aggr_key = _hash_attributes(attributes)
+        attribute_keys = self._attribute_keys
+        raw_attributes = measurement.attributes
+        attributes: Attributes = None
+        if attribute_keys is not None:
+            if raw_attributes:
+                attributes = {k: v for k, v in raw_attributes.items() if k in attribute_keys}
+                aggr_key = _hash_attributes(attributes)
+            else:
+                aggr_key = _EMPTY_MAPPING_HASH
+        elif raw_attributes:
+            # The hash key is independent of the view and the reader, so it is
+            # computed once per measurement and cached on it.
+            aggr_key = measurement._hashed_attributes
+            if aggr_key is None:
+                aggr_key = measurement._hashed_attributes = _hash_attributes(raw_attributes)
+        else:
+            aggr_key = _EMPTY_MAPPING_HASH
 
         if self._reset_on_collect:
             # collect() discards the aggregations, so hold the lock until the
             # measurement is aggregated to not lose it.
             with self._lock:
-                self._get_or_create_aggregation(aggr_key, attributes).aggregate(measurement, should_sample_exemplar)
+                self._get_or_create_aggregation(aggr_key, attributes, raw_attributes).aggregate(
+                    measurement, should_sample_exemplar
+                )
             return
 
         aggregation = self._attributes_aggregation.get(aggr_key)
         if aggregation is None:
             with self._lock:
-                aggregation = self._get_or_create_aggregation(aggr_key, attributes)
+                aggregation = self._get_or_create_aggregation(aggr_key, attributes, raw_attributes)
 
         aggregation.aggregate(measurement, should_sample_exemplar)
 
-    def _get_or_create_aggregation(self, aggr_key: _HashedAttributes, attributes: Attributes) -> _Aggregation:
-        """Must be called with ``self._lock`` held."""
+    def _get_or_create_aggregation(
+        self,
+        aggr_key: _HashedAttributes,
+        attributes: Attributes,
+        raw_attributes: Attributes = None,
+    ) -> _Aggregation:
+        """Must be called with ``self._lock`` held.
+
+        ``attributes`` is the dict a new stream keeps, already filtered or
+        copied by the caller. ``None`` means the stream keeps all of
+        ``raw_attributes``; they are copied here, only when a stream is
+        actually created.
+        """
         aggregation = self._attributes_aggregation.get(aggr_key)
         if aggregation is not None:
             return aggregation
@@ -199,6 +258,11 @@ class _ViewInstrumentMatch:
             aggregation = self._attributes_aggregation.get(aggr_key)
             if aggregation is not None:
                 return aggregation
+        elif attributes is None:
+            # Make a shallow copy since the user can mutate the dict after the fact.
+            # The user can still modify mutable attribute values (lists/dicts)
+            # leading to unexpected behavior, but deep copying is expensive.
+            attributes = dict(raw_attributes) if raw_attributes else {}
 
         start_time_unix_nano = self._previous_collection_start_nanos
         if start_time_unix_nano is None or (
