@@ -174,7 +174,7 @@ class Urllib3HTTPTransport(BaseHTTPTransport):
                 body=data,
                 timeout=urllib3.Timeout(total=timeout) if timeout is not None else None,
                 preload_content=False,
-                # urllib3 otherwise reads redirect bodies in full.
+                # urllib3 1.x PoolManager otherwise follows redirects.
                 redirect=False,
             )
             chunks = response.stream(_READ_CHUNK_SIZE, decode_content=True)
