@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: use the export timeout for the final metric collection on shutdown
