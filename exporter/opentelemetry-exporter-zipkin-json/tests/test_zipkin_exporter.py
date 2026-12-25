@@ -1,12 +1,15 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import gzip
+import io
 import ipaddress
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import requests
+import urllib3
 
 from opentelemetry import trace
 from opentelemetry.exporter.zipkin.encoder import Protocol
@@ -151,7 +154,7 @@ class TestZipkinExporter(unittest.TestCase):
         )
 
         self.assertIsInstance(exporter.encoder, JsonV2Encoder)
-        self.assertIsInstance(exporter.session, requests.Session)
+        self.assertIs(exporter.session, session_param)
         self.assertEqual(exporter.endpoint, constructor_param_endpoint)
         self.assertEqual(exporter.local_node.service_name, TEST_SERVICE_NAME)
         self.assertEqual(exporter.local_node.ipv4, ipaddress.IPv4Address(local_node_ipv4))
@@ -218,12 +221,18 @@ class TestZipkinExporter(unittest.TestCase):
             data="[]",
             timeout=2,
             allow_redirects=False,
+            stream=True,
+            hooks=ANY,
         )
 
+
+class TestZipkinResponses(unittest.TestCase):
+    @patch("opentelemetry.exporter.zipkin._response._MAX_RESPONSE_SIZE", 3)
     @patch("requests.adapters.HTTPAdapter.send")
     def test_export_does_not_follow_redirects(self, mock_send):
         redirect = requests.Response()
         redirect.status_code = 307
+        redirect.raw = io.BytesIO(b"redirect")
         redirect.headers["Location"] = "http://redirect.test/api/v2/spans"
         redirect.request = requests.Request("POST", DEFAULT_ENDPOINT).prepare()
         success = requests.Response()
@@ -234,6 +243,63 @@ class TestZipkinExporter(unittest.TestCase):
 
         self.assertEqual(SpanExportResult.FAILURE, status)
         mock_send.assert_called_once()
+        self.assertEqual(redirect.content, b"red")
+
+    @patch("opentelemetry.exporter.zipkin._response._MAX_RESPONSE_SIZE", 10)
+    @patch("requests.adapters.HTTPAdapter.send")
+    def test_export_truncates_large_response(self, mock_send):
+        body = gzip.compress(b"a" * 11)
+        for status, expected in ((200, SpanExportResult.SUCCESS), (500, SpanExportResult.FAILURE)):
+            with self.subTest(status=status):
+                response = requests.Response()
+                response.status_code = status
+                response.raw = urllib3.HTTPResponse(
+                    io.BytesIO(body), headers={"Content-Encoding": "gzip"}, preload_content=False
+                )
+                mock_send.return_value = response
+                session = requests.Session()
+                seen = []
+                session.hooks["response"].append(lambda r, seen=seen, **kw: seen.append(b"".join(r.iter_content(2))))
+                self.assertEqual(ZipkinExporter(session=session).export([]), expected)
+                self.assertEqual(seen, [b"a" * 10])
+                self.assertEqual(response.content, b"a" * 10)
+
+    @patch("opentelemetry.exporter.zipkin._response._MAX_RESPONSE_SIZE", 3)
+    @patch("requests.adapters.HTTPAdapter.send")
+    def test_auth_and_session_hooks_receive_truncated_responses(self, send):
+        challenge = requests.Response()
+        challenge.status_code = 401
+        challenge.raw = io.BytesIO(b"challenge")
+        send.return_value = challenge
+        retry = requests.Response()
+        retry.status_code = 200
+        retry.raw = io.BytesIO(b"retry")
+        seen = []
+
+        def replace_response(response, **_kwargs):
+            seen.append(response.content)
+            return retry
+
+        def auth(request):
+            request.register_hook("response", replace_response)
+            return request
+
+        session = requests.Session()
+        session.auth = auth
+        session.hooks["response"].append(lambda r, **kw: seen.append(r.content))
+        self.assertEqual(ZipkinExporter(session=session).export([]), SpanExportResult.SUCCESS)
+        self.assertEqual(seen, [b"cha", b"ret"])
+        self.assertIs(session.auth, auth)
+
+    @patch("requests.adapters.HTTPAdapter.send")
+    def test_failed_read_closes_response(self, send):
+        response = requests.Response()
+        response.raw = io.BytesIO()
+        send.return_value = response
+        with patch.object(response, "iter_content", side_effect=requests.exceptions.ConnectionError):
+            with self.assertRaises(requests.exceptions.ConnectionError):
+                ZipkinExporter().export([])
+        self.assertTrue(response.raw.closed)
 
 
 class TestZipkinNodeEndpoint(unittest.TestCase):

@@ -712,7 +712,7 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
         self.assertIn("output_stream", str(ctx.exception))
         mock_exporter_cls.assert_not_called()
 
-    def test_otlp_http_max_request_size_passed_through(self):
+    def test_otlp_http_size_limits_passed_through(self):
         mock_exporter_cls = MagicMock()
         mock_module = MagicMock()
         mock_module.OTLPMetricExporter = mock_exporter_cls
@@ -725,10 +725,33 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
         ):
             create_meter_provider(
                 self._make_periodic_config(
-                    PushMetricExporterConfig(otlp_http=OtlpHttpMetricExporterConfig(max_request_size=1024))
+                    PushMetricExporterConfig(
+                        otlp_http=OtlpHttpMetricExporterConfig(max_request_size=1024, max_response_size=2048)
+                    )
                 )
             )
         self.assertEqual(mock_exporter_cls.call_args.kwargs["max_request_size"], 1024)
+        self.assertEqual(mock_exporter_cls.call_args.kwargs["max_response_size"], 2048)
+
+    def test_otlp_http_json_max_response_size_passed_through(self):
+        mock_exporter_cls = MagicMock()
+        with patch.dict(
+            sys.modules,
+            {
+                "opentelemetry.exporter.otlp.common.http": MagicMock(),
+                "opentelemetry.exporter.otlp.json.http.metric_exporter": MagicMock(
+                    OTLPMetricExporter=mock_exporter_cls
+                ),
+            },
+        ):
+            create_meter_provider(
+                self._make_periodic_config(
+                    PushMetricExporterConfig(
+                        otlp_http=OtlpHttpMetricExporterConfig(max_response_size=2048, encoding=OtlpHttpEncoding.json)
+                    )
+                )
+            )
+        self.assertEqual(mock_exporter_cls.call_args.kwargs["max_response_size"], 2048)
 
     def test_otlp_unsupported_size_limits_warn(self):
         modules = {
@@ -749,11 +772,6 @@ class TestCreateMetricReaders(unittest.TestCase):  # pylint: disable=too-many-pu
                 "grpc max_response_size",
                 PushMetricExporterConfig(otlp_grpc=OtlpGrpcMetricExporterConfig(max_response_size=1024)),
                 "max_response_size is not yet supported for otlp_grpc exporter for metrics",
-            ),
-            (
-                "http max_response_size",
-                PushMetricExporterConfig(otlp_http=OtlpHttpMetricExporterConfig(max_response_size=1024)),
-                "max_response_size is not yet supported for otlp_http exporter for metrics",
             ),
             (
                 "http json max_request_size",

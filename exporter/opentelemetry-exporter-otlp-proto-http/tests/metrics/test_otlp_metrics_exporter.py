@@ -451,6 +451,7 @@ class TestOTLPMetricExporter(TestCase):
             OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY,
             OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE,
             session=None,
+            max_response_size=None,
         )
 
         transport_session = exporter._client._transport._session

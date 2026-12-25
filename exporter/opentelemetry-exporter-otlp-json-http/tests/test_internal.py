@@ -18,6 +18,9 @@ from opentelemetry.exporter.otlp.json.http._internal import (
     _resolve_headers,
     _resolve_timeout,
 )
+from opentelemetry.exporter.otlp.json.http.log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.json.http.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.json.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.otlp.json.http.version import __version__
 from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_CERTIFICATE,
@@ -458,5 +461,11 @@ class TestBuildTransport(unittest.TestCase):
                     OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE,
                     transport_factory=mock_factory,
                 )
-                mock_factory.assert_called_once_with(verify=expected_verify, cert=expected_cert)
+                mock_factory.assert_called_once_with(verify=expected_verify, cert=expected_cert, max_response_size=None)
                 self.assertIs(result, mock_factory.return_value)
+
+    def test_exporters_pass_max_response_size_to_transport(self):
+        for exporter_class in (OTLPSpanExporter, OTLPMetricExporter, OTLPLogExporter):
+            with self.subTest(exporter_class.__name__):
+                exporter = exporter_class(max_response_size=1024)
+                self.assertEqual(exporter._client._transport._max_response_size, 1024)

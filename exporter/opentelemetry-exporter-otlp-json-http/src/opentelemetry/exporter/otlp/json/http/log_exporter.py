@@ -56,6 +56,8 @@ class OTLPLogExporter(LogRecordExporter):
         headers: Mapping[str, str] | None = None,
         timeout: float | None = None,
         compression: Compression | None = None,
+        *,
+        max_response_size: int | None = None,
     ) -> None: ...
 
     @overload
@@ -69,6 +71,7 @@ class OTLPLogExporter(LogRecordExporter):
         timeout: float | None = None,
         compression: Compression | None = None,
         *,
+        max_response_size: int | None = None,
         _transport: BaseHTTPTransport,
     ) -> None: ...
 
@@ -82,6 +85,7 @@ class OTLPLogExporter(LogRecordExporter):
         timeout: float | None = None,
         compression: Compression | None = None,
         *,
+        max_response_size: int | None = None,
         _transport: BaseHTTPTransport | None = None,
     ) -> None:
         """OTLP HTTP JSON log exporter.
@@ -90,6 +94,9 @@ class OTLPLogExporter(LogRecordExporter):
             endpoint: Full URL of the OTLP/HTTP signal endpoint, including the signal
                 path. Example: ``http://collector:4318/v1/logs``. For a base URL without a
                 signal path, set the ``OTEL_EXPORTER_OTLP_ENDPOINT`` environment variable.
+            max_response_size: Maximum size in bytes of a response body, measured
+                after decompression. A larger response is discarded and the export
+                fails without being retried. Must be positive. Defaults to 4 MiB.
         """
         transport = _transport or _build_transport(
             certificate_file,
@@ -98,6 +105,7 @@ class OTLPLogExporter(LogRecordExporter):
             OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE,
             OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY,
             OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE,
+            max_response_size=max_response_size,
         )
         self._client = _OTLPHTTPClient(
             transport=transport,
