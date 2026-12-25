@@ -85,12 +85,19 @@ def _check_yaml_aliases(root: yaml.Node) -> None:
     """
     # Expanded size by node id; ``None`` while the node is still being visited.
     sizes: dict[int, int | None] = {}
+    alias_nodes = 0
 
     def expanded_size(node: yaml.Node) -> int:
+        nonlocal alias_nodes
         if id(node) in sizes:
             size = sizes[id(node)]
             if size is None:
                 raise ConfigurationError("Configuration contains a cyclic YAML alias")
+            alias_nodes += size
+            if alias_nodes > _MAX_ALIAS_EXPANSION_NODES:
+                raise ConfigurationError(
+                    f"Configuration YAML aliases expand to more than {_MAX_ALIAS_EXPANSION_NODES} additional nodes"
+                )
             return size
         sizes[id(node)] = None
         size = 1
@@ -103,10 +110,7 @@ def _check_yaml_aliases(root: yaml.Node) -> None:
         sizes[id(node)] = size
         return size
 
-    if expanded_size(root) - len(sizes) > _MAX_ALIAS_EXPANSION_NODES:
-        raise ConfigurationError(
-            f"Configuration YAML aliases expand to more than {_MAX_ALIAS_EXPANSION_NODES} additional nodes"
-        )
+    expanded_size(root)
 
 
 def _substitute_env_in_yaml_node(

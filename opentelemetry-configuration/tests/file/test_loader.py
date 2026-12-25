@@ -412,6 +412,9 @@ tracer_provider:
         self.assertEqual(config.tracer_provider.sampler.parent_based.root.parent_based.root.always_on, {})
         with self.assertRaisesRegex(ConfigurationError, "aliases expand to more than"):
             self._load(nested_aliases(6))
+        # The limit is enforced during traversal, before the later cycle is reached.
+        with self.assertRaisesRegex(ConfigurationError, "aliases expand to more than"):
+            self._load(f"{nested_aliases(6)}\nunknown: &s [*s]\n")
 
     def test_too_deeply_nested_config_is_rejected(self):
         brackets = "[" * 100_000 + "]" * 100_000
