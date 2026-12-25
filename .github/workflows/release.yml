@@ -33,8 +33,8 @@ jobs:
       - name: Determine release versions
         id: versions
         run: |
-          stable_version=$(uv run --only-group toml ./scripts/eachdist.py version --mode stable)
-          unstable_version=$(uv run --only-group toml ./scripts/eachdist.py version --mode prerelease)
+          stable_version=$(uv run --only-group toml scripts/release.py version stable)
+          unstable_version=$(uv run --only-group toml scripts/release.py version prerelease)
 
           if [[ $stable_version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
             stable_major="${BASH_REMATCH[1]}"
