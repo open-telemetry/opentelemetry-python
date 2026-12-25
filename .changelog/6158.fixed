@@ -1,0 +1,1 @@
+`opentelemetry-exporter-zipkin-json`, `opentelemetry-exporter-zipkin-proto-http`: treat a timeout of 0 as no time limit

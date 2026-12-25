@@ -101,10 +101,10 @@ class TestZipkinExporter(unittest.TestCase):
                     exporter = ZipkinExporter(timeout=7)
                 self.assertEqual(exporter.timeout, 7)
 
-    def test_constructor_explicit_timeout_preserves_truthiness(self):
+    def test_constructor_explicit_timeout_overrides_env_var(self):
         with patch.dict(os.environ, {OTEL_EXPORTER_ZIPKIN_TIMEOUT: "15"}):
             with self.assertNoLogs("opentelemetry.sdk.environment_variables._internal", level="WARNING"):
-                self.assertEqual(ZipkinExporter(timeout=0).timeout, 15)
+                self.assertEqual(ZipkinExporter(timeout=0).timeout, 0)
                 self.assertEqual(ZipkinExporter(timeout=-1).timeout, -1)
 
     def test_constructor_protocol_endpoint(self):
@@ -219,6 +219,23 @@ class TestZipkinExporter(unittest.TestCase):
             timeout=2,
             allow_redirects=False,
         )
+
+    @patch("requests.Session.post")
+    def test_export_zero_timeout_means_no_limit(self, mock_post):
+        mock_post.return_value = MockResponse(200)
+        for env_value, timeout in (("0", None), ("15", 0)):
+            with (
+                self.subTest(env_value=env_value, timeout=timeout),
+                patch.dict(os.environ, {OTEL_EXPORTER_ZIPKIN_TIMEOUT: env_value}),
+            ):
+                status = ZipkinExporter(timeout=timeout).export([])
+                self.assertEqual(SpanExportResult.SUCCESS, status)
+                mock_post.assert_called_with(
+                    url="http://localhost:9411/api/v2/spans",
+                    data="[]",
+                    timeout=None,
+                    allow_redirects=False,
+                )
 
     @patch("requests.adapters.HTTPAdapter.send")
     def test_export_does_not_follow_redirects(self, mock_send):
