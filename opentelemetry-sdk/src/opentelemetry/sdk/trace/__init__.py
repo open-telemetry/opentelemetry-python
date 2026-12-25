@@ -340,21 +340,28 @@ class ConcurrentMultiSpanProcessor(SpanProcessor):
     def on_end(self, span: "ReadableSpan") -> None:
         self._submit_and_await(lambda sp: sp.on_end, span)
 
+    @staticmethod
+    def _shutdown_processor(sp: SpanProcessor) -> None:
+        try:
+            sp.shutdown()
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.exception("Exception while calling SpanProcessor.shutdown.")
+
     def shutdown(self) -> None:
         """Shuts down all underlying span processors in parallel."""
         futures = []
+        fallback_processors = []
         for sp in self._span_processors:
             try:
                 futures.append(self._executor.submit(sp.shutdown))
             except RuntimeError:
                 # ThreadPoolExecutor refuses new submissions during interpreter exit
                 # because threading._shutdown() runs before atexit hooks.
-                try:
-                    sp.shutdown()
-                except Exception:  # pylint: disable=broad-exception-caught
-                    logger.exception("Exception while calling SpanProcessor.shutdown.")
+                fallback_processors.append(sp)
             except Exception:  # pylint: disable=broad-exception-caught
                 logger.exception("Exception while submitting task to SpanProcessor executor.")
+        for sp in fallback_processors:
+            self._shutdown_processor(sp)
         for future in futures:
             try:
                 future.result()

@@ -5,11 +5,11 @@
 
 import subprocess
 import sys
-import textwrap
 import threading
 import time
 import unittest
 from abc import ABC, abstractmethod
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from opentelemetry.logs import LogRecord, SeverityNumber
@@ -477,47 +477,22 @@ class TestConcurrentMultiLogRecordProcessor(MultiLogRecordProcessorTestBase, uni
         self.assertGreaterEqual(ok_processor.shutdown.call_args.kwargs["timeout_millis"], 0)
 
     def test_shutdown_flushes_batch_processor_at_interpreter_exit(self):
-        script = textwrap.dedent(
-            """
-            from opentelemetry.sdk.logs import ConcurrentMultiLogRecordProcessor, LoggerProvider
-            from opentelemetry.sdk.logs.export import (
-                BatchLogRecordProcessor,
-                LogRecordExporter,
-                LogRecordExportResult,
-            )
-
-            class Exporter(LogRecordExporter):
-                def export(self, batch):
-                    for record in batch:
-                        print(f"EXPORTED:{record.log_record.body}")
-                    return LogRecordExportResult.SUCCESS
-
-                def shutdown(self):
-                    print("EXPORTER_SHUTDOWN")
-
-                def force_flush(self, timeout_millis=30000):
-                    return True
-
-            provider = LoggerProvider(
-                multi_log_record_processor=ConcurrentMultiLogRecordProcessor(2)
-            )
-            provider.add_log_record_processor(
-                BatchLogRecordProcessor(Exporter(), schedule_delay_millis=600000)
-            )
-            logger = provider.get_logger(__name__)
-            logger.emit(body="test-log")
-            """
-        )
-        proc = subprocess.run(
-            [sys.executable, "-c", script],
+        script_path = Path(__file__).parent / "scripts" / "concurrent_multi_log_record_processor_atexit.py"
+        result = subprocess.run(
+            [sys.executable, str(script_path)],
             capture_output=True,
+            check=False,
             text=True,
-            check=True,
             timeout=30,
         )
-        self.assertEqual(proc.stderr, "")
-        self.assertIn("EXPORTED:test-log", proc.stdout)
-        self.assertIn("EXPORTER_SHUTDOWN", proc.stdout)
+        self.assertEqual(
+            result.returncode,
+            0,
+            f"stdout: {result.stdout}\nstderr: {result.stderr}",
+        )
+        self.assertEqual(result.stderr, "")
+        self.assertIn("EXPORTED:test-log", result.stdout)
+        self.assertIn("EXPORTER_SHUTDOWN", result.stdout)
 
     def test_shutdown_runs_fallback_before_wait_and_collects_exceptions(self):
         multi_log_record_processor = ConcurrentMultiLogRecordProcessor(max_workers=2)

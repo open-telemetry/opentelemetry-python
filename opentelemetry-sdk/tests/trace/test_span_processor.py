@@ -7,10 +7,10 @@ import multiprocessing
 import os
 import subprocess
 import sys
-import textwrap
 import time
 import unittest
 import weakref
+from pathlib import Path
 from threading import Event, Thread
 from unittest import mock
 
@@ -929,33 +929,19 @@ class TestConcurrentMultiSpanProcessor(MultiSpanProcessorTestBase, unittest.Test
         self.assertTrue(any("Exception while calling SpanProcessor.shutdown." in msg for msg in cm.output))
 
     def test_shutdown_flushes_batch_processor_at_interpreter_exit(self):
-        script = textwrap.dedent(
-            """
-            from opentelemetry.sdk.trace import ConcurrentMultiSpanProcessor, TracerProvider
-            from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
-
-            class Exporter(SpanExporter):
-                def export(self, spans):
-                    for span in spans:
-                        print(f"EXPORTED:{span.name}")
-                    return SpanExportResult.SUCCESS
-
-                def shutdown(self):
-                    print("EXPORTER_SHUTDOWN")
-
-            provider = TracerProvider(active_span_processor=ConcurrentMultiSpanProcessor(2))
-            provider.add_span_processor(BatchSpanProcessor(Exporter(), schedule_delay_millis=600000))
-            with provider.get_tracer(__name__).start_as_current_span("test-span"):
-                pass
-            """
-        )
-        proc = subprocess.run(
-            [sys.executable, "-c", script],
+        script_path = Path(__file__).parent / "scripts" / "concurrent_multi_span_processor_atexit.py"
+        result = subprocess.run(
+            [sys.executable, str(script_path)],
             capture_output=True,
+            check=False,
             text=True,
-            check=True,
             timeout=30,
         )
-        self.assertEqual(proc.stderr, "")
-        self.assertIn("EXPORTED:test-span", proc.stdout)
-        self.assertIn("EXPORTER_SHUTDOWN", proc.stdout)
+        self.assertEqual(
+            result.returncode,
+            0,
+            f"stdout: {result.stdout}\nstderr: {result.stderr}",
+        )
+        self.assertEqual(result.stderr, "")
+        self.assertIn("EXPORTED:test-span", result.stdout)
+        self.assertIn("EXPORTER_SHUTDOWN", result.stdout)

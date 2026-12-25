@@ -11,8 +11,9 @@ import logging
 import os
 import threading
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from functools import partial
 from os import environ
 from threading import Lock
 from time import time_ns
@@ -540,6 +541,39 @@ class ConcurrentMultiLogRecordProcessor(LogRecordProcessor):
                 return True
         return False
 
+    @staticmethod
+    def _shutdown_processor(lp: LogRecordProcessor, deadline_ns: int) -> None:
+        lp.shutdown(timeout_millis=max(0, (deadline_ns - time_ns()) / 1e6))
+
+    def _submit_shutdown(
+        self, deadline_ns: int
+    ) -> tuple[list[concurrent.futures.Future[None]], list[LogRecordProcessor]]:
+        futures: list[concurrent.futures.Future[None]] = []
+        fallback_processors: list[LogRecordProcessor] = []
+        for lp in self._log_record_processors:
+            try:
+                futures.append(self._executor.submit(self._shutdown_processor, lp, deadline_ns))
+            except RuntimeError:
+                # ThreadPoolExecutor refuses new submissions during interpreter exit
+                # because threading._shutdown() runs before atexit hooks.
+                fallback_processors.append(lp)
+        return futures, fallback_processors
+
+    @staticmethod
+    def _run_and_collect_first_exc(
+        tasks: Iterable[Callable[[], Any]],
+        first_exc: Exception | None,
+    ) -> Exception | None:
+        for task in tasks:
+            try:
+                task()
+            except Exception as exc:  # pylint: disable=broad-exception-caught
+                if first_exc is None:
+                    first_exc = exc
+                else:
+                    _logger.exception("Exception while calling LogRecordProcessor.shutdown.")
+        return first_exc
+
     def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         """Shutdown the log processors in parallel.
 
@@ -554,45 +588,22 @@ class ConcurrentMultiLogRecordProcessor(LogRecordProcessor):
                 shutting down.
         """
         deadline_ns = time_ns() + int(timeout_millis * 1e6)
-
-        def _shutdown(lp: LogRecordProcessor) -> None:
-            lp.shutdown(timeout_millis=max(0, (deadline_ns - time_ns()) / 1e6))
-
         with self._lock:
             if self._shutdown:
                 return
             self._shutdown = True
-            futures = []
-            fallback_processors = []
-            for lp in self._log_record_processors:
-                try:
-                    futures.append(self._executor.submit(_shutdown, lp))
-                except RuntimeError:
-                    # ThreadPoolExecutor refuses new submissions during interpreter exit
-                    # because threading._shutdown() runs before atexit hooks.
-                    fallback_processors.append(lp)
+            futures, fallback_processors = self._submit_shutdown(deadline_ns)
         try:
-            first_exc: Exception | None = None
-
-            def _record_exc(exc: Exception) -> None:
-                nonlocal first_exc
-                if first_exc is None:
-                    first_exc = exc
-                else:
-                    _logger.exception("Exception while calling LogRecordProcessor.shutdown.")
-
-            for lp in fallback_processors:
-                try:
-                    _shutdown(lp)
-                except Exception as exc:  # pylint: disable=broad-exception-caught
-                    _record_exc(exc)
+            first_exc = self._run_and_collect_first_exc(
+                (partial(self._shutdown_processor, lp, deadline_ns) for lp in fallback_processors),
+                None,
+            )
             if futures:
                 done_futures, _ = concurrent.futures.wait(futures, max(0, (deadline_ns - time_ns()) / 1e9))
-                for future in done_futures:
-                    try:
-                        future.result()
-                    except Exception as exc:  # pylint: disable=broad-exception-caught
-                        _record_exc(exc)
+                first_exc = self._run_and_collect_first_exc(
+                    (future.result for future in done_futures),
+                    first_exc,
+                )
             if first_exc is not None:
                 raise first_exc
         finally:
