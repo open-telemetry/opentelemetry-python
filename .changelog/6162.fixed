@@ -1,0 +1,1 @@
+`opentelemetry-exporter-zipkin-json`, `opentelemetry-exporter-zipkin-proto-http`: encode `bytes` attributes as base64 in tags
