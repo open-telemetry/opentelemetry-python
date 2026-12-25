@@ -77,6 +77,9 @@ from opentelemetry.configuration.models import (
 )
 from opentelemetry.logs import get_logger_provider
 from opentelemetry.sdk.logs import LoggerProvider, LogRecordProcessor
+from opentelemetry.sdk.logs._processors_experimental import (
+    EventToSpanEventBridgeLogRecordProcessor,
+)
 from opentelemetry.sdk.logs.export import (
     BatchLogRecordProcessor,
     ConsoleLogRecordExporter,
@@ -1031,19 +1034,15 @@ class TestCreateLogRecordProcessorPlugin(unittest.TestCase):
         constructors.processor.assert_called_once_with(x=1)
         self.assertEqual(self._processors(provider), (mock_processor,))
 
-    def test_event_to_span_event_bridge_is_unsupported(self):
+    def test_event_to_span_event_bridge_is_builtin(self):
         for settings in (None, {}):
             with self.subTest(settings=settings):
                 config = _dict_to_dataclass(
                     {"event_to_span_event_bridge/development": settings}, LogRecordProcessorConfig
                 )
-                with (
-                    patch("opentelemetry.configuration._common.entry_points") as mock_entry_points,
-                    self.assertRaisesRegex(
-                        ConfigurationError, "The event-to-span event bridge processor is currently not supported"
-                    ),
-                ):
-                    _create_log_record_processor(config)
+                with patch("opentelemetry.configuration._common.entry_points") as mock_entry_points:
+                    processor = _create_log_record_processor(config)
+                self.assertIsInstance(processor, EventToSpanEventBridgeLogRecordProcessor)
                 mock_entry_points.assert_not_called()
 
     def test_duplicate_plugin_processor_entry_points_raise(self):
@@ -1073,15 +1072,17 @@ class TestCreateLogRecordProcessorPlugin(unittest.TestCase):
                         LogRecordProcessorConfig(
                             simple=SimpleLogRecordProcessorConfig(exporter=LogRecordExporterConfig(console={}))
                         ),
+                        LogRecordProcessorConfig(event_to_span_event_bridge_development={}),
                         # pylint: disable=unexpected-keyword-arg
                         LogRecordProcessorConfig(my_processor={}),
                     ]
                 )
             )
         procs = self._processors(provider)
-        self.assertEqual(len(procs), 2)
+        self.assertEqual(len(procs), 3)
         self.assertIsInstance(procs[0], SimpleLogRecordProcessor)
-        self.assertIs(procs[1], mock_processor)
+        self.assertIsInstance(procs[1], EventToSpanEventBridgeLogRecordProcessor)
+        self.assertIs(procs[2], mock_processor)
 
     def test_unknown_plugin_processor_raises_configuration_error(self):
         with patch("opentelemetry.configuration._common.entry_points", return_value=[]):

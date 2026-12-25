@@ -73,6 +73,9 @@ from opentelemetry.sdk.logs._internal import (
     _LoggerConfig,
     _RuleBasedLoggerConfigurator,
 )
+from opentelemetry.sdk.logs._processors_experimental import (
+    EventToSpanEventBridgeLogRecordProcessor,
+)
 from opentelemetry.sdk.logs.export import (
     BatchLogRecordProcessor,
     ConsoleLogRecordExporter,
@@ -297,7 +300,7 @@ def _create_log_record_processor(
     if config.simple is not None:
         return _create_simple_log_record_processor(config.simple)
     if config.event_to_span_event_bridge_development is not None:
-        raise ConfigurationError("The event-to-span event bridge processor is currently not supported.")
+        return EventToSpanEventBridgeLogRecordProcessor()
     if config.additional_properties:
         name, plugin_config = next(iter(config.additional_properties.items()))
         processor = load_entry_point("opentelemetry_logs_processor", name, require_unique=True)(**(plugin_config or {}))
@@ -308,7 +311,8 @@ def _create_log_record_processor(
             )
         return processor
     raise ConfigurationError(
-        "No processor type specified in log record processor config. Supported types: batch, simple."
+        "No processor type specified in log record processor config. "
+        "Supported types: batch, simple, event_to_span_event_bridge/development."
     )
 
 
