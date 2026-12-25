@@ -220,6 +220,21 @@ class TestResolveCommon(unittest.TestCase):
                 False,
             ),
             (
+                "invalid_per_signal_falls_back_to_general",
+                {
+                    OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "not-a-number",
+                    OTEL_EXPORTER_OTLP_TIMEOUT: "7",
+                },
+                7.0,
+                True,
+            ),
+            (
+                "negative_value_logs_and_defaults",
+                {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "-1"},
+                float(_DEFAULT_TIMEOUT),
+                True,
+            ),
+            (
                 "invalid_value_logs_and_defaults",
                 {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "not-a-number"},
                 float(_DEFAULT_TIMEOUT),
@@ -287,6 +302,15 @@ class TestResolveCommon(unittest.TestCase):
                 False,
             ),
             ("default", {}, _http.Compression.NONE, False),
+            (
+                "invalid_per_signal_falls_back_to_general",
+                {
+                    OTEL_EXPORTER_OTLP_TRACES_COMPRESSION: "bogus",
+                    OTEL_EXPORTER_OTLP_COMPRESSION: "gzip",
+                },
+                _http.Compression.GZIP,
+                True,
+            ),
             (
                 "invalid_warns",
                 {OTEL_EXPORTER_OTLP_TRACES_COMPRESSION: "bogus"},
@@ -426,6 +450,22 @@ class TestBuildTransport(unittest.TestCase):
                 ("general-cert2.pem", "general-key.pem"),
             ),
             (
+                "blank_per_signal_falls_back_to_general_env",
+                {
+                    OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE: "  ",
+                    OTEL_EXPORTER_OTLP_CERTIFICATE: "general-cert.pem",
+                    OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY: "",
+                    OTEL_EXPORTER_OTLP_CLIENT_KEY: "general-key.pem",
+                    OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE: " ",
+                    OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE: "general-cert2.pem",
+                },
+                None,
+                None,
+                None,
+                "general-cert.pem",
+                ("general-cert2.pem", "general-key.pem"),
+            ),
+            (
                 "empty_certificate_at_every_level_falls_back_to_default_true",
                 {
                     OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE: "",
@@ -505,6 +545,44 @@ class TestBuildTransport(unittest.TestCase):
 
 
 class TestLoadSessionFromEnvvar(unittest.TestCase):
+    def test_credential_provider_precedence(self):
+        cases = [
+            (
+                "per_signal_wins",
+                {
+                    _OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER: "signal",
+                    _OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER: "generic",
+                },
+                "signal",
+            ),
+            (
+                "falls_back_to_general",
+                {_OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER: "generic"},
+                "generic",
+            ),
+            (
+                "blank_per_signal_falls_back_to_general",
+                {
+                    _OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER: " ",
+                    _OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER: "generic",
+                },
+                "generic",
+            ),
+        ]
+        for label, env, expected in cases:
+            with (
+                self.subTest(label),
+                patch.dict(os.environ, env, clear=True),
+                patch("opentelemetry.exporter.otlp.proto.http._common.entry_points", return_value=[]) as mock_eps,
+                self.assertRaises(RuntimeError),
+            ):
+                _load_session_from_envvar(_OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER)
+            mock_eps.assert_called_once_with(group="opentelemetry_otlp_credential_provider", name=expected)
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_no_credential_provider_returns_none(self):
+        self.assertIsNone(_load_session_from_envvar(_OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER))
+
     @patch.dict(
         os.environ,
         {_OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER: "custom"},

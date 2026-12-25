@@ -145,7 +145,7 @@ class TestOTLPMetricExporter(TestCase):
         self.assertEqual(kwargs["headers"], " key1=value1,KEY2 = value=2")
         self.assertEqual(kwargs["timeout"], 10)
         self.assertEqual(kwargs["compression"], Compression.Gzip)
-        self.assertIsNone(kwargs["credentials"])
+        self.assertIsInstance(kwargs["credentials"], ChannelCredentials)
 
     @patch.dict(
         "os.environ",
@@ -734,11 +734,7 @@ class TestOTLPMetricExporter(TestCase):
                     ExplicitBucketHistogramAggregation,
                 )
             self.assertIn(
-                (
-                    "Invalid value for OTEL_EXPORTER_OTLP_METRICS_DEFAULT_"
-                    "HISTOGRAM_AGGREGATION: abc, using explicit bucket "
-                    "histogram aggregation"
-                ),
+                "Invalid value 'abc' for environment variable OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION",
                 log.output[0],
             )
 
