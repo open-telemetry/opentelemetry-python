@@ -1098,3 +1098,30 @@ class TestExponentialBucketHistogramAggregation(TestCase):
         )
 
         self.assertEqual(result.scale, result_1.scale)
+
+    def test_zero_measurement_exemplar_sampling(self):
+        now = time_ns()
+        ctx = Context()
+
+        for value, should_sample_exemplar, expected_count in [
+            (0, True, 1),
+            (0.0, True, 1),
+            (0, False, 0),
+        ]:
+            with self.subTest(value=value, should_sample_exemplar=should_sample_exemplar):
+                aggregation = _ExponentialBucketHistogramAggregation(
+                    {},
+                    _default_reservoir_factory(_ExponentialBucketHistogramAggregation),
+                    AggregationTemporality.DELTA,
+                    now,
+                )
+                aggregation.aggregate(
+                    Measurement(value, now, Mock(), ctx),
+                    should_sample_exemplar=should_sample_exemplar,
+                )
+                result = aggregation.collect(AggregationTemporality.CUMULATIVE, now)
+                self.assertEqual(result.count, 1)
+                self.assertEqual(result.zero_count, 1)
+                self.assertEqual(len(result.exemplars), expected_count)
+                if expected_count:
+                    self.assertEqual(result.exemplars[0].value, value)
