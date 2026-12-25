@@ -3,9 +3,22 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
 import logging
 import os
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterable,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Generator,
+    Iterable,
+    Iterator,
+)
 from contextvars import Token
+from typing import Any, ParamSpec, TypeVar, cast, overload
 from uuid import uuid4
 
 # pylint: disable=wrong-import-position
@@ -14,6 +27,11 @@ from opentelemetry.context.contextvars_context import ContextVarsRuntimeContext
 from opentelemetry.environment_variables import OTEL_PYTHON_CONTEXT
 
 logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
+_S = TypeVar("_S")
+_R = TypeVar("_R")
+_P = ParamSpec("_P")
 
 
 def _load_runtime_context() -> _RuntimeContext:
@@ -140,6 +158,272 @@ def detach(token: Token[Context]) -> None:
         logger.exception("Failed to detach context")
 
 
+async def wrap_coroutine(coro: Awaitable[_T], context: Context) -> _T:
+    """Await ``coro`` with ``context`` attached for the duration of the coroutine.
+
+    Useful in wrappers that intercept a coroutine-returning call synchronously
+    and need ``context`` to remain active when the returned coroutine is
+    awaited later.
+
+    Args:
+        coro: The awaitable / coroutine to wrap.
+        context: The Context to activate while ``coro`` runs.
+
+    Returns:
+        The awaited result of ``coro``.
+    """
+    token = attach(context)
+    try:
+        return await coro
+    finally:
+        detach(token)
+
+
+@overload
+def wrap_generator(gen: Generator[_T, _S, _R], context: Context) -> Generator[_T, _S, _R]: ...
+
+
+@overload
+def wrap_generator(gen: Iterable[_T], context: Context) -> Iterator[_T]: ...
+
+
+def wrap_generator(gen: Iterable[_T], context: Context) -> Iterator[_T]:
+    """Wrap a synchronous generator or iterable so ``context`` is active only while stepping it.
+
+    Attaches ``context`` before each step (including calling ``iter(gen)`` on
+    the first step) and detaches it before yielding each item back to the
+    caller, preventing context leaks into the consumer's loop and avoiding
+    out-of-order ``detach`` errors when generators are interleaved or closed
+    early. Any context changes left current by ``gen`` when it yields are
+    carried into its next step (and ``close()``) rather than being reset to
+    the initial ``context``, while remaining isolated from the consumer.
+    Forwards ``send()``, ``throw()``, ``close()``, and the generator's return
+    value when ``gen`` is a full generator.
+
+    Args:
+        gen: The generator, iterator, or iterable to wrap.
+        context: The Context to activate while advancing or closing ``gen``.
+
+    Returns:
+        A generator yielding the items from ``gen``.
+    """
+    return _drive_generator(gen, context)
+
+
+def _step_generator(
+    iterator: Iterator[_T],
+    send_value: Any,
+    pending_exc: BaseException | None,
+) -> _T:
+    if pending_exc is not None:
+        throw_fn = getattr(iterator, "throw", None)
+        if throw_fn is None:
+            raise pending_exc
+        return throw_fn(pending_exc)
+    if send_value is None:
+        return next(iterator)
+    send_fn = getattr(iterator, "send", None)
+    if send_fn is None:
+        raise TypeError(f"{type(iterator).__name__!r} object does not support send()")
+    return send_fn(send_value)
+
+
+def _drive_generator(gen: Iterable[_T], context: Context) -> Generator[_T, Any, Any]:
+    active_ctx = context
+    send_value: Any = None
+    pending_exc: BaseException | None = None
+    iterator: Iterator[_T] | None = None
+    while True:
+        token = attach(active_ctx)
+        try:
+            if iterator is None:
+                iterator = iter(gen)
+            exc, pending_exc = pending_exc, None
+            item = _step_generator(iterator, send_value, exc)
+        except StopIteration as stop:
+            return stop.value
+        finally:
+            active_ctx = get_current()
+            detach(token)
+
+        try:
+            send_value = yield item
+        except GeneratorExit:
+            close_fn = getattr(iterator, "close", None)
+            if close_fn is not None:
+                token = attach(active_ctx)
+                try:
+                    close_fn()
+                finally:
+                    detach(token)
+            raise
+        except BaseException as exc:
+            pending_exc = exc
+
+
+@overload
+def wrap_async_generator(agen: AsyncGenerator[_T, _S], context: Context) -> AsyncGenerator[_T, _S]: ...
+
+
+@overload
+def wrap_async_generator(agen: AsyncIterable[_T], context: Context) -> AsyncIterator[_T]: ...
+
+
+def wrap_async_generator(agen: AsyncIterable[_T], context: Context) -> AsyncIterator[_T]:
+    """Wrap an async generator or async iterable so ``context`` is active only while stepping it.
+
+    Attaches ``context`` before each ``__aiter__`` / ``__anext__`` / ``asend`` /
+    ``athrow`` / ``aclose`` step and detaches it before yielding each item back
+    to the caller, preventing cross-task ``Failed to detach context`` errors and
+    avoiding context leaks into the consumer's ``async for`` body. Any context
+    changes left current by ``agen`` when it yields are carried into its next
+    step (and ``aclose()``) rather than being reset to the initial ``context``,
+    while remaining isolated from the consumer.
+
+    Args:
+        agen: The async generator, async iterator, or async iterable to wrap.
+        context: The Context to activate while advancing or closing ``agen``.
+
+    Returns:
+        An async generator yielding the items from ``agen``.
+    """
+    return _drive_async_generator(agen, context)
+
+
+async def _astep_async_generator(
+    aiterator: AsyncIterator[_T],
+    send_value: Any,
+    pending_exc: BaseException | None,
+) -> _T:
+    if pending_exc is not None:
+        athrow_fn = getattr(aiterator, "athrow", None)
+        if athrow_fn is None:
+            raise pending_exc
+        return await athrow_fn(pending_exc)
+    if send_value is None:
+        return await anext(aiterator)
+    asend_fn = getattr(aiterator, "asend", None)
+    if asend_fn is None:
+        raise TypeError(f"{type(aiterator).__name__!r} object does not support asend()")
+    return await asend_fn(send_value)
+
+
+async def _drive_async_generator(agen: AsyncIterable[_T], context: Context) -> AsyncGenerator[_T, Any]:
+    active_ctx = context
+    send_value: Any = None
+    pending_exc: BaseException | None = None
+    aiterator: AsyncIterator[_T] | None = None
+    while True:
+        token = attach(active_ctx)
+        try:
+            if aiterator is None:
+                aiterator = aiter(agen)
+            exc, pending_exc = pending_exc, None
+            item = await _astep_async_generator(aiterator, send_value, exc)
+        except StopAsyncIteration:
+            return
+        finally:
+            active_ctx = get_current()
+            detach(token)
+
+        try:
+            send_value = yield item
+        except GeneratorExit:
+            aclose_fn = getattr(aiterator, "aclose", None)
+            if aclose_fn is not None:
+                token = attach(active_ctx)
+                try:
+                    await aclose_fn()
+                finally:
+                    detach(token)
+            raise
+        except BaseException as exc:
+            pending_exc = exc
+
+
+def _callable_target(fn: Callable[..., Any]) -> Any:
+    """Resolve ``functools.partial`` and callable class instances for ``inspect.is*function``."""
+    target: Any = fn
+    while True:
+        if isinstance(target, functools.partial):
+            target = target.func
+            continue
+        if (
+            callable(target)
+            and not inspect.isfunction(target)
+            and not inspect.ismethod(target)
+            and not inspect.isbuiltin(target)
+            and not inspect.isclass(target)
+        ):
+            call = type(target).__call__
+            if call is not target:
+                target = call
+                continue
+        return target
+
+
+def bind_callable(fn: Callable[_P, _R], context: Context | None = None) -> Callable[_P, _R]:
+    """Bind ``context`` (defaulting to the current Context) to a callable.
+
+    Useful for propagating OpenTelemetry Context across thread pools
+    (``ThreadPoolExecutor``, ``loop.run_in_executor``), deferred callbacks,
+    and scheduled jobs. Supports synchronous functions, ``async def``
+    coroutines, synchronous generators, async generators, ``functools.partial``,
+    and callable class instances.
+
+    Args:
+        fn: The callable to bind.
+        context: The Context to attach on invocation; if None, captures
+            :func:`get_current` at the time ``bind_callable`` is called.
+
+    Returns:
+        A wrapped callable that runs ``fn`` under the captured ``Context``.
+    """
+    captured = get_current() if context is None else context
+    target = _callable_target(fn)
+
+    if inspect.iscoroutinefunction(target):
+        async_fn = cast("Callable[_P, Awaitable[Any]]", fn)
+
+        @functools.wraps(fn)
+        async def _async_wrapped(*args: _P.args, **kwargs: _P.kwargs) -> Any:
+            token = attach(captured)
+            try:
+                return await async_fn(*args, **kwargs)
+            finally:
+                detach(token)
+
+        return cast("Callable[_P, _R]", _async_wrapped)
+
+    if inspect.isasyncgenfunction(target):
+        asyncgen_fn = cast("Callable[_P, AsyncIterable[Any]]", fn)
+
+        @functools.wraps(fn)
+        def _asyncgen_wrapped(*args: _P.args, **kwargs: _P.kwargs) -> Any:
+            return wrap_async_generator(asyncgen_fn(*args, **kwargs), captured)
+
+        return cast("Callable[_P, _R]", _asyncgen_wrapped)
+
+    if inspect.isgeneratorfunction(target):
+        gen_fn = cast("Callable[_P, Iterable[Any]]", fn)
+
+        @functools.wraps(fn)
+        def _gen_wrapped(*args: _P.args, **kwargs: _P.kwargs) -> Any:
+            return wrap_generator(gen_fn(*args, **kwargs), captured)
+
+        return cast("Callable[_P, _R]", _gen_wrapped)
+
+    @functools.wraps(fn)
+    def _wrapped(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        token = attach(captured)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            detach(token)
+
+    return _wrapped
+
+
 # FIXME This is a temporary location for the suppress instrumentation key.
 # Once the decision around how to suppress instrumentation is made in the
 # spec, this key should be moved accordingly.
@@ -150,9 +434,13 @@ _SUPPRESS_HTTP_INSTRUMENTATION_KEY = create_key("suppress_http_instrumentation")
 __all__ = [
     "Context",
     "attach",
+    "bind_callable",
     "create_key",
     "detach",
     "get_current",
     "get_value",
     "set_value",
+    "wrap_async_generator",
+    "wrap_coroutine",
+    "wrap_generator",
 ]
