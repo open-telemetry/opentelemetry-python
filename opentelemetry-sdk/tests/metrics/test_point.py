@@ -1,8 +1,13 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import json
+from dataclasses import dataclass
 from unittest import TestCase
+from unittest.mock import patch
 
+from opentelemetry.sdk.metrics import Exemplar
+from opentelemetry.sdk.metrics._internal import point as point_module
 from opentelemetry.sdk.metrics.export import (
     AggregationTemporality,
     Buckets,
@@ -263,3 +268,297 @@ class TestToJson(TestCase):
 
     def test_metrics_data(self):
         self.assertEqual(self.metrics_data_0.to_json(indent=None), self.metrics_data_0_str)
+
+    def test_metrics_data_to_json_avoids_intermediate_roundtrips(self):
+        with (
+            patch.object(point_module, "loads", wraps=point_module.loads) as mock_loads,
+            patch.object(point_module, "asdict", wraps=point_module.asdict) as mock_asdict,
+            patch.object(point_module, "dumps", wraps=point_module.dumps) as mock_dumps,
+        ):
+            compact = self.metrics_data_0.to_json(indent=None)
+            self.assertEqual(mock_loads.call_count, 0)
+            self.assertEqual(mock_asdict.call_count, 0)
+            self.assertEqual(mock_dumps.call_count, 1)
+
+            mock_dumps.reset_mock()
+            indented = self.metrics_data_0.to_json(indent=4)
+            self.assertEqual(mock_loads.call_count, 0)
+            self.assertEqual(mock_asdict.call_count, 0)
+            self.assertEqual(mock_dumps.call_count, 1)
+
+        self.assertEqual(compact, self.metrics_data_0_str)
+        self.assertEqual(
+            indented,
+            json.dumps(json.loads(self.metrics_data_0_str), indent=4),
+        )
+
+    def test_data_points_to_json_serializes_exemplars_and_bytes(self):
+        exemplars = [
+            Exemplar(
+                filtered_attributes={"tag": "a", "raw": b"\x01\x02"},
+                value=1.5,
+                time_unix_nano=10,
+                span_id=123,
+                trace_id=456,
+            ),
+            Exemplar(
+                filtered_attributes=None,
+                value=2,
+                time_unix_nano=20,
+            ),
+        ]
+        number_point = NumberDataPoint(
+            attributes={"k": b"abc"},
+            start_time_unix_nano=1,
+            time_unix_nano=2,
+            value=3,
+            exemplars=exemplars,
+        )
+        histogram_point = HistogramDataPoint(
+            attributes={"k": b"abc"},
+            start_time_unix_nano=1,
+            time_unix_nano=2,
+            count=1,
+            sum=1.5,
+            bucket_counts=(1, 0),
+            explicit_bounds=(1.0,),
+            min=None,
+            max=None,
+            exemplars=exemplars,
+        )
+        exp_histogram_point = ExponentialHistogramDataPoint(
+            attributes={"k": b"abc"},
+            start_time_unix_nano=1,
+            time_unix_nano=2,
+            count=1,
+            sum=1.5,
+            scale=2,
+            zero_count=0,
+            positive=Buckets(offset=1, bucket_counts=[1]),
+            negative=Buckets(offset=0, bucket_counts=[]),
+            flags=0,
+            min=None,
+            max=None,
+            exemplars=exemplars,
+        )
+        metrics_data = MetricsData(
+            resource_metrics=[
+                ResourceMetrics(
+                    resource=Resource({"raw_res": b"xyz"}),
+                    scope_metrics=[
+                        ScopeMetrics(
+                            scope=InstrumentationScope("s", "1.0", attributes={"raw_scope": b"123"}),
+                            metrics=[
+                                Metric(
+                                    "m_sum",
+                                    None,
+                                    None,
+                                    Sum([number_point], AggregationTemporality.CUMULATIVE, True),
+                                ),
+                                Metric("m_hist", "d", "u", Histogram([histogram_point], AggregationTemporality.DELTA)),
+                                Metric(
+                                    "m_exp",
+                                    "d",
+                                    "u",
+                                    ExponentialHistogram([exp_histogram_point], AggregationTemporality.CUMULATIVE),
+                                ),
+                            ],
+                            schema_url="",
+                        )
+                    ],
+                    schema_url="",
+                )
+            ]
+        )
+
+        with (
+            patch.object(point_module, "loads", wraps=point_module.loads) as mock_loads,
+            patch.object(point_module, "asdict", wraps=point_module.asdict) as mock_asdict,
+        ):
+            encoded = metrics_data.to_json(indent=None)
+            self.assertEqual(mock_loads.call_count, 0)
+            self.assertEqual(mock_asdict.call_count, 0)
+
+        parsed = json.loads(encoded)
+        resource_metrics = parsed["resource_metrics"][0]
+        self.assertEqual(resource_metrics["resource"]["attributes"]["raw_res"], "eHl6")
+        scope_metrics = resource_metrics["scope_metrics"][0]
+        self.assertEqual(scope_metrics["scope"]["attributes"]["raw_scope"], "MTIz")
+        sum_point = scope_metrics["metrics"][0]["data"]["data_points"][0]
+        self.assertEqual(sum_point["attributes"]["k"], "YWJj")
+        self.assertEqual(sum_point["exemplars"][0]["filtered_attributes"]["raw"], "AQI=")
+        self.assertIsNone(sum_point["exemplars"][1]["filtered_attributes"])
+        self.assertIsNone(scope_metrics["metrics"][1]["data"]["data_points"][0]["min"])
+        self.assertEqual(
+            scope_metrics["metrics"][2]["data"]["data_points"][0]["positive"],
+            {"offset": 1, "bucket_counts": [1]},
+        )
+
+    def test_to_json_respects_custom_subclass_overrides(self):
+        class CustomResource(Resource):
+            def to_json(self, indent=4):
+                return json.dumps({"custom_resource": True}, indent=indent)
+
+        class CustomScope(InstrumentationScope):
+            def to_json(self, indent=4):
+                return json.dumps({"custom_scope": True}, indent=indent)
+
+        class CustomPoint(NumberDataPoint):
+            def to_json(self, indent=4):
+                return json.dumps({"custom_point": self.value}, indent=indent)
+
+        class CustomHistogramPoint(HistogramDataPoint):
+            def to_json(self, indent=4):
+                return json.dumps({"custom_hist": self.count}, indent=indent)
+
+        class CustomExpHistogramPoint(ExponentialHistogramDataPoint):
+            def to_json(self, indent=4):
+                return json.dumps({"custom_exp": self.count}, indent=indent)
+
+        class CustomGauge(Gauge):
+            def to_json(self, indent=4):
+                return json.dumps({"custom_gauge": len(self.data_points)}, indent=indent)
+
+        class CustomMetric(Metric):
+            def to_json(self, indent=4):
+                return json.dumps({"custom_metric": self.name}, indent=indent)
+
+        class CustomScopeMetrics(ScopeMetrics):
+            def to_json(self, indent=4):
+                return json.dumps({"custom_scope_metrics": self.schema_url}, indent=indent)
+
+        class CustomResourceMetrics(ResourceMetrics):
+            def to_json(self, indent=4):
+                return json.dumps({"custom_resource_metrics": self.schema_url}, indent=indent)
+
+        metrics_data = MetricsData(
+            resource_metrics=[
+                ResourceMetrics(
+                    resource=CustomResource({}),
+                    scope_metrics=[
+                        ScopeMetrics(
+                            scope=CustomScope("s"),
+                            metrics=[
+                                Metric("m", "d", "1", Gauge([CustomPoint({}, 0, 1, 99)])),
+                                Metric(
+                                    "h",
+                                    "d",
+                                    "1",
+                                    Histogram(
+                                        [CustomHistogramPoint({}, 0, 1, 5, 1.0, [1], [1.0], 1.0, 1.0)],
+                                        AggregationTemporality.DELTA,
+                                    ),
+                                ),
+                                Metric(
+                                    "eh",
+                                    "d",
+                                    "1",
+                                    ExponentialHistogram(
+                                        [
+                                            CustomExpHistogramPoint(
+                                                {},
+                                                0,
+                                                1,
+                                                3,
+                                                1.0,
+                                                0,
+                                                0,
+                                                Buckets(0, []),
+                                                Buckets(0, []),
+                                                0,
+                                                None,
+                                                None,
+                                            )
+                                        ],
+                                        AggregationTemporality.CUMULATIVE,
+                                    ),
+                                ),
+                                Metric("cg", "d", "1", CustomGauge([])),
+                                CustomMetric("cm", "d", "1", Gauge([])),
+                            ],
+                            schema_url="",
+                        ),
+                        CustomScopeMetrics(InstrumentationScope("s2"), [], "custom_sm"),
+                    ],
+                    schema_url="",
+                ),
+                CustomResourceMetrics(Resource.get_empty(), [], "custom_rm"),
+            ]
+        )
+
+        parsed = json.loads(metrics_data.to_json(indent=None))
+
+        resource_metrics = parsed["resource_metrics"][0]
+        scope_metrics = resource_metrics["scope_metrics"][0]
+        self.assertEqual(resource_metrics["resource"], {"custom_resource": True})
+        self.assertEqual(scope_metrics["scope"], {"custom_scope": True})
+        self.assertEqual(scope_metrics["metrics"][0]["data"]["data_points"], [{"custom_point": 99}])
+        self.assertEqual(scope_metrics["metrics"][1]["data"]["data_points"], [{"custom_hist": 5}])
+        self.assertEqual(scope_metrics["metrics"][2]["data"]["data_points"], [{"custom_exp": 3}])
+        self.assertEqual(scope_metrics["metrics"][3]["data"], {"custom_gauge": 0})
+        self.assertEqual(scope_metrics["metrics"][4], {"custom_metric": "cm"})
+        self.assertEqual(resource_metrics["scope_metrics"][1], {"custom_scope_metrics": "custom_sm"})
+        self.assertEqual(parsed["resource_metrics"][1], {"custom_resource_metrics": "custom_rm"})
+
+    def test_to_json_preserves_dataclass_subclass_extra_fields(self):
+        @dataclass(frozen=True)
+        class ExtraFieldPoint(NumberDataPoint):
+            extra: int = 42
+
+        @dataclass(frozen=True)
+        class ExtraFieldExemplar(Exemplar):
+            extra_exemplar: str = "e"
+
+        @dataclass(frozen=True)
+        class ExtraFieldBuckets(Buckets):
+            extra_bucket: str = "b"
+
+        extra_point = ExtraFieldPoint({"p": 1}, 0, 2, 7, extra=9)
+        exp_with_extras = ExponentialHistogramDataPoint(
+            attributes={},
+            start_time_unix_nano=0,
+            time_unix_nano=1,
+            count=1,
+            sum=1.0,
+            scale=0,
+            zero_count=0,
+            positive=ExtraFieldBuckets(offset=0, bucket_counts=[1], extra_bucket="pos"),
+            negative=Buckets(offset=0, bucket_counts=[]),
+            flags=0,
+            min=1.0,
+            max=1.0,
+            exemplars=[ExtraFieldExemplar(filtered_attributes=None, value=1, time_unix_nano=1, extra_exemplar="x")],
+        )
+        metrics_data = MetricsData(
+            resource_metrics=[
+                ResourceMetrics(
+                    resource=Resource.get_empty(),
+                    scope_metrics=[
+                        ScopeMetrics(
+                            scope=InstrumentationScope("s"),
+                            metrics=[
+                                Metric("m", "d", "1", Gauge([extra_point])),
+                                Metric(
+                                    "eh",
+                                    "d",
+                                    "1",
+                                    ExponentialHistogram([exp_with_extras], AggregationTemporality.CUMULATIVE),
+                                ),
+                            ],
+                            schema_url="",
+                        )
+                    ],
+                    schema_url="",
+                )
+            ]
+        )
+
+        parsed = json.loads(metrics_data.to_json(indent=None))
+        direct_extra = json.loads(extra_point.to_json(indent=None))
+
+        scope_metrics = parsed["resource_metrics"][0]["scope_metrics"][0]
+        self.assertEqual(parsed["resource_metrics"][0]["resource"]["attributes"], {})
+        self.assertEqual(scope_metrics["metrics"][0]["data"]["data_points"][0]["extra"], 9)
+        self.assertEqual(scope_metrics["metrics"][1]["data"]["data_points"][0]["positive"]["extra_bucket"], "pos")
+        self.assertEqual(scope_metrics["metrics"][1]["data"]["data_points"][0]["exemplars"][0]["extra_exemplar"], "x")
+        self.assertEqual(direct_extra["extra"], 9)
