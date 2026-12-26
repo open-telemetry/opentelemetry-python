@@ -64,7 +64,6 @@ import threading
 import uuid
 from collections.abc import Mapping, Sequence
 from json import dumps
-from os import environ
 from types import ModuleType
 from urllib import parse
 
@@ -73,7 +72,9 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPERIMENTAL_RESOURCE_DETECTORS,
     OTEL_RESOURCE_ATTRIBUTES,
     OTEL_SERVICE_NAME,
+    parse_string_env_var,
 )
+from opentelemetry.sdk.util._json import BytesEncoder
 from opentelemetry.sdk.version import (
     __version__ as _OPENTELEMETRY_SDK_VERSION,
 )
@@ -292,7 +293,7 @@ class Resource:
         # in place after creation is unsupported and leaves _hash stale.
         if self._hash is None:
             self._hash = hash(
-                f"{dumps(self._attributes.copy(), sort_keys=True, default=_json_default)}"
+                f"{dumps(self._attributes.copy(), sort_keys=True, cls=BytesEncoder)}"
                 f"|{self._schema_url}|{self._schema_url_conflict}"
             )
         return self._hash
@@ -304,21 +305,8 @@ class Resource:
                 "schema_url": self._schema_url,
             },
             indent=indent,
-            default=_json_default,
+            cls=BytesEncoder,
         )
-
-
-def _json_default(value: object) -> str:
-    """Represent attribute values that `json` cannot encode natively.
-
-    `types.AnyValue` admits `bytes`, which `json.dumps` rejects. Rendering it
-    as hex keeps `to_json` readable and keeps `__hash__` working; `__eq__`
-    still distinguishes `b"\x01"` from the string `"01"`, so the resulting
-    hash collision is harmless.
-    """
-    if isinstance(value, (bytes, bytearray)):
-        return value.hex()
-    return str(value)
 
 
 _EMPTY_RESOURCE = Resource({})
@@ -365,7 +353,7 @@ class ResourceDetector(abc.ABC):
 class OTELResourceDetector(ResourceDetector):
     # pylint: disable=no-self-use
     def detect(self) -> "Resource":
-        env_resources_items = environ.get(OTEL_RESOURCE_ATTRIBUTES)
+        env_resources_items = parse_string_env_var(OTEL_RESOURCE_ATTRIBUTES)
         env_resource_map: dict[str, AnyValue] = {}
 
         if env_resources_items:
@@ -385,7 +373,7 @@ class OTELResourceDetector(ResourceDetector):
                 value_url_decoded = parse.unquote(value.strip())
                 env_resource_map[key_url_decoded] = value_url_decoded
 
-        service_name = environ.get(OTEL_SERVICE_NAME)
+        service_name = parse_string_env_var(OTEL_SERVICE_NAME)
         if service_name:
             env_resource_map[SERVICE_NAME] = service_name
         return Resource(env_resource_map)
@@ -681,7 +669,7 @@ class ServiceInstanceIdResourceDetector(ResourceDetector):
     Note: because this detector is process dependent, providers refresh it
     automatically after a fork and merge the newly detected value on top of
     the existing resource. This means that if a user explicitly sets
-    `service.instance.id` (e.g. via OTEL_RESOURCE_ATTRIBUTES or
+    ``service.instance.id`` (e.g. via OTEL_RESOURCE_ATTRIBUTES or
     Resource.create(attributes=...)), that value will be overwritten with a
     newly generated UUID the next time the process forks. This differs from
     Resource.create(), which does preserve user supplied overrides.
@@ -715,7 +703,9 @@ def _build_resource_detectors() -> list["ResourceDetector"]:
     OTEL_EXPERIMENTAL_RESOURCE_DETECTORS is respected for either name.
     """
     configured_detector_names = [
-        name.strip() for name in environ.get(OTEL_EXPERIMENTAL_RESOURCE_DETECTORS, "").split(",") if name.strip()
+        name.strip()
+        for name in parse_string_env_var(OTEL_EXPERIMENTAL_RESOURCE_DETECTORS, default="").split(",")
+        if name.strip()
     ]
     default_detector_names = [] if "service_instance" in configured_detector_names else ["service_instance"]
     detector_names: list[str] = list(dict.fromkeys(default_detector_names + configured_detector_names + ["otel"]))

@@ -10,7 +10,6 @@ logic to handle transient collector outages.
 """
 
 import math
-import os
 import random
 import threading
 from abc import ABC, abstractmethod
@@ -21,7 +20,6 @@ from collections.abc import (
 )
 from collections.abc import Sequence as TypingSequence
 from logging import getLogger
-from os import environ
 from time import time
 from typing import (  # noqa: F401
     Any,
@@ -33,7 +31,9 @@ from typing import (  # noqa: F401
 )
 from urllib.parse import urlparse
 
+from google.protobuf.message import DecodeError
 from google.rpc.error_details_pb2 import RetryInfo
+from google.rpc.status_pb2 import Status
 from typing_extensions import deprecated
 
 from grpc import (
@@ -51,10 +51,7 @@ from opentelemetry.exporter.otlp.common._exporter_metrics import (
 from opentelemetry.exporter.otlp.proto.common._internal import (
     _get_resource_data,
 )
-from opentelemetry.exporter.otlp.proto.grpc import (
-    _OTLP_GRPC_CHANNEL_OPTIONS,
-    _timeout_from_env,
-)
+from opentelemetry.exporter.otlp.proto.grpc import _OTLP_GRPC_CHANNEL_OPTIONS
 from opentelemetry.metrics import MeterProvider
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
     ExportLogsServiceRequest,
@@ -93,6 +90,10 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_INSECURE,
     OTEL_EXPORTER_OTLP_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
+    parse_boolean_env_var,
+    parse_enum_env_var,
+    parse_float_env_var,
+    parse_string_env_var,
 )
 from opentelemetry.sdk.logs import ReadableLogRecord
 from opentelemetry.sdk.logs.export import LogRecordExportResult
@@ -109,6 +110,9 @@ from opentelemetry.semconv._incubating.attributes.rpc_attributes import (
 from opentelemetry.util._importlib_metadata import entry_points
 from opentelemetry.util.re import parse_env_headers
 
+_DEFAULT_ENDPOINT = "http://localhost:4317"
+_DEFAULT_TIMEOUT = 10
+_SECURE_SCHEMES = ("https", "grpcs", "tls")
 _RETRYABLE_ERROR_CODES = frozenset(
     [
         StatusCode.CANCELLED,
@@ -147,9 +151,6 @@ ExportResultT = TypeVar(
 ExportStubT = TypeVar("ExportStubT", TraceServiceStub, MetricsServiceStub, LogsServiceStub)
 
 _ENVIRON_TO_COMPRESSION = {
-    None: None,
-    # An empty value is treated as unset, as the spec asks for every env var.
-    "": None,
     "none": Compression.NoCompression,
     "gzip": Compression.Gzip,
 }
@@ -160,11 +161,13 @@ class InvalidCompressionValueException(Exception):
         super().__init__(f'Invalid value "{environ_value}" for compression envvar {environ_key}')
 
 
-def environ_to_compression(environ_key: str) -> Compression | None:
-    environ_value = environ[environ_key].lower().strip() if environ_key in environ else None
-    if environ_value not in _ENVIRON_TO_COMPRESSION and environ_value is not None:
-        raise InvalidCompressionValueException(environ_key, environ_value)
-    return _ENVIRON_TO_COMPRESSION[environ_value]
+def environ_to_compression(environ_key: str, *fallback_environ_keys: str) -> Compression | None:
+    """Return the compression of the first valid value among ``environ_key`` and ``fallback_environ_keys``, else ``None``.
+
+    Invalid values log a warning and are skipped.
+    """
+    value = parse_enum_env_var(environ_key, *fallback_environ_keys, choices=tuple(_ENVIRON_TO_COMPRESSION))
+    return None if value is None else _ENVIRON_TO_COMPRESSION[value]
 
 
 @deprecated(
@@ -178,16 +181,16 @@ def get_resource_data(
     return _get_resource_data(sdk_resource_scope_data, resource_class, name)
 
 
-def _read_file(file_path: str) -> bytes | None:
+def _read_file(file_path: str) -> bytes:
     try:
         with open(file_path, "rb") as file:
             return file.read()
     except FileNotFoundError as e:
-        logger.exception(
+        logger.error(
             "Failed to read file: %s. Please check if the file exists and is accessible.",
             e.filename,
         )
-        return None
+        raise
 
 
 def _load_credentials(
@@ -206,47 +209,137 @@ def _load_credentials(
     )
 
 
+def _resolve_endpoint_and_insecure(
+    endpoint: str | None,
+    insecure: bool | None,
+    *,
+    endpoint_env_var: str | None = None,
+    insecure_env_var: str | None = None,
+) -> tuple[str, bool]:
+    """Resolve the endpoint and channel security, falling back to generic OTLP settings."""
+    endpoint = endpoint or parse_string_env_var(
+        *((endpoint_env_var, OTEL_EXPORTER_OTLP_ENDPOINT) if endpoint_env_var else (OTEL_EXPORTER_OTLP_ENDPOINT,)),
+        default=_DEFAULT_ENDPOINT,
+    )
+    scheme = urlparse(endpoint).scheme
+    if scheme in _SECURE_SCHEMES:
+        return endpoint, False
+    if insecure is None:
+        insecure = parse_boolean_env_var(
+            *((insecure_env_var, OTEL_EXPORTER_OTLP_INSECURE) if insecure_env_var else (OTEL_EXPORTER_OTLP_INSECURE,)),
+            default=scheme == "http",
+        )
+    return endpoint, insecure
+
+
+def _load_credential_provider(name: str) -> ChannelCredentials:
+    try:
+        maybe_channel_creds = next(
+            iter(
+                entry_points(
+                    group="opentelemetry_otlp_credential_provider",
+                    name=name,
+                )
+            )
+        ).load()()
+    except StopIteration:
+        raise RuntimeError(
+            f"Requested component '{name}' not found in entry point 'opentelemetry_otlp_credential_provider'"
+        )
+    if isinstance(maybe_channel_creds, ChannelCredentials):
+        return maybe_channel_creds
+    raise RuntimeError(
+        f"Requested component '{name}' is of type {type(maybe_channel_creds)} must be of type `grpc.ChannelCredentials`."
+    )
+
+
 def _get_credentials(
     creds: ChannelCredentials | None,
-    credential_entry_point_env_key: str,
-    certificate_file_env_key: str,
-    client_key_file_env_key: str,
-    client_certificate_file_env_key: str,
+    *,
+    credential_provider_env_var: str | None = None,
+    certificate_env_var: str | None = None,
+    client_key_env_var: str | None = None,
+    client_certificate_env_var: str | None = None,
 ) -> ChannelCredentials:
+    """Prefer a provider over TLS files at each level, checking signal settings first."""
     if creds is not None:
         return creds
-    _credential_env = environ.get(credential_entry_point_env_key)
-    if _credential_env:
-        try:
-            maybe_channel_creds = next(
-                iter(
-                    entry_points(
-                        group="opentelemetry_otlp_credential_provider",
-                        name=_credential_env,
-                    )
-                )
-            ).load()()
-        except StopIteration:
-            raise RuntimeError(
-                f"Requested component '{_credential_env}' not found in "
-                f"entry point 'opentelemetry_otlp_credential_provider'"
-            )
-        if isinstance(maybe_channel_creds, ChannelCredentials):
-            return maybe_channel_creds
-        else:
-            raise RuntimeError(
-                f"Requested component '{_credential_env}' is of type {type(maybe_channel_creds)}"
-                f" must be of type `grpc.ChannelCredentials`."
-            )
 
-    certificate_file = environ.get(certificate_file_env_key)
-    if certificate_file:
-        client_key_file = environ.get(client_key_file_env_key)
-        client_certificate_file = environ.get(client_certificate_file_env_key)
-        credentials = _load_credentials(certificate_file, client_key_file, client_certificate_file)
-        if credentials is not None:
-            return credentials
-    return ssl_channel_credentials()
+    if credential_provider_env_var and (provider := parse_string_env_var(credential_provider_env_var)):
+        return _load_credential_provider(provider)
+
+    certificate_file = parse_string_env_var(certificate_env_var) if certificate_env_var else None
+    client_key_file = parse_string_env_var(client_key_env_var) if client_key_env_var else None
+    client_certificate_file = parse_string_env_var(client_certificate_env_var) if client_certificate_env_var else None
+
+    if not (certificate_file or client_key_file or client_certificate_file):
+        if provider := parse_string_env_var(_OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER):
+            return _load_credential_provider(provider)
+
+    certificate_file = certificate_file or parse_string_env_var(OTEL_EXPORTER_OTLP_CERTIFICATE)
+    client_key_file = client_key_file or parse_string_env_var(OTEL_EXPORTER_OTLP_CLIENT_KEY)
+    client_certificate_file = client_certificate_file or parse_string_env_var(OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE)
+
+    if client_key_file is None and client_certificate_file is not None:
+        names = (
+            (client_key_env_var, OTEL_EXPORTER_OTLP_CLIENT_KEY)
+            if client_key_env_var
+            else (OTEL_EXPORTER_OTLP_CLIENT_KEY,)
+        )
+        raise ValueError(f"A client certificate requires a client key: set {' or '.join(names)}")
+    if client_certificate_file is None and client_key_file is not None:
+        names = (
+            (client_certificate_env_var, OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE)
+            if client_certificate_env_var
+            else (OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE,)
+        )
+        raise ValueError(f"A client key requires a client certificate: set {' or '.join(names)}")
+    return _load_credentials(certificate_file, client_key_file, client_certificate_file)
+
+
+def _get_status_details_retry_delay(status_bin: bytes | None) -> float | None:
+    if status_bin is not None:
+        retry_info = RetryInfo()
+        status = Status()
+        try:
+            status.ParseFromString(status_bin)
+            for detail in status.details:
+                # Unpack returns False when the detail is not a RetryInfo.
+                if detail.Unpack(retry_info):
+                    delay = retry_info.retry_delay.seconds + retry_info.retry_delay.nanos / 1.0e9
+                    return delay if delay > 0 else None
+        except DecodeError:
+            pass
+
+    return None
+
+
+def _get_legacy_retry_delay(retry_info_bin: bytes | None) -> float | None:
+    if retry_info_bin is not None:
+        retry_info = RetryInfo()
+        try:
+            retry_info.ParseFromString(retry_info_bin)
+            delay = retry_info.retry_delay.seconds + retry_info.retry_delay.nanos / 1.0e9
+            return delay if delay > 0 else None
+        except DecodeError:
+            pass
+
+    return None
+
+
+def _get_retry_delay(error: RpcError) -> float | None:
+    try:
+        trailers = dict(error.trailing_metadata() or ())  # type: ignore [reportAttributeAccessIssue]
+        status_bin = trailers.get("grpc-status-details-bin")  # type: ignore [reportArgumentType]
+        status_details_retry_delay = _get_status_details_retry_delay(status_bin)
+        if status_details_retry_delay is not None:
+            return status_details_retry_delay
+
+        retry_info_bin = trailers.get("google.rpc.retryinfo-bin")  # type: ignore [reportArgumentType]
+        return _get_legacy_retry_delay(retry_info_bin)
+    except Exception:
+        # force the use of the exponential backoff
+        return None
 
 
 # pylint: disable=no-member
@@ -263,7 +356,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         insecure: Connection type
         credentials: ChannelCredentials object for server authentication
         headers: Headers to send when exporting
-        timeout: Backend request timeout in seconds; ``math.inf`` disables the deadline
+        timeout: Backend request timeout in seconds. Zero or ``math.inf`` disables the deadline.
         compression: gRPC compression method to use
         channel_options: gRPC channel options
     """
@@ -288,18 +381,9 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         super().__init__()
         self._result = result
         self._stub = stub
-        self._endpoint = endpoint or environ.get(OTEL_EXPORTER_OTLP_ENDPOINT, "http://localhost:4317")
+        self._endpoint, insecure = _resolve_endpoint_and_insecure(endpoint, insecure)
 
         parsed_url = urlparse(self._endpoint)
-
-        if parsed_url.scheme == "https":
-            insecure = False
-        insecure_exporter = environ.get(OTEL_EXPORTER_OTLP_INSECURE)
-        if insecure is None:
-            if insecure_exporter is not None:
-                insecure = insecure_exporter.lower() == "true"
-            else:
-                insecure = parsed_url.scheme == "http"
 
         if parsed_url.netloc:
             self._endpoint = parsed_url.netloc
@@ -313,7 +397,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
 
         self._insecure = insecure
         self._credentials = credentials
-        self._headers = headers or environ.get(OTEL_EXPORTER_OTLP_HEADERS)
+        self._headers = headers or parse_string_env_var(OTEL_EXPORTER_OTLP_HEADERS)
         if isinstance(self._headers, str):
             temp_headers = parse_env_headers(self._headers, liberal=True)
             self._headers = tuple(temp_headers.items())
@@ -334,14 +418,16 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         else:
             self._channel_options = tuple(_OTLP_GRPC_CHANNEL_OPTIONS)
 
-        self._timeout = timeout or _timeout_from_env(OTEL_EXPORTER_OTLP_TIMEOUT, default=10)
+        if timeout is None:
+            timeout = parse_float_env_var(OTEL_EXPORTER_OTLP_TIMEOUT, default=_DEFAULT_TIMEOUT)
+        self._timeout = math.inf if timeout == 0 else timeout
         self._collector_kwargs = None
 
         self._compression = (
             environ_to_compression(OTEL_EXPORTER_OTLP_COMPRESSION) if compression is None else compression
         ) or Compression.NoCompression
 
-        self._retryable_error_codes = retryable_error_codes or os.environ.get(
+        self._retryable_error_codes = retryable_error_codes or parse_string_env_var(
             _OTEL_PYTHON_EXPORTER_OTLP_GRPC_RETRYABLE_ERROR_CODES
         )
         if isinstance(self._retryable_error_codes, str):
@@ -360,13 +446,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         self._shutdown = False
 
         if not self._insecure:
-            self._credentials = _get_credentials(
-                self._credentials,
-                _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
-                OTEL_EXPORTER_OTLP_CERTIFICATE,
-                OTEL_EXPORTER_OTLP_CLIENT_KEY,
-                OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE,
-            )
+            self._credentials = _get_credentials(self._credentials)
 
         self._component_type = component_type
         self._signal: Literal["traces", "metrics", "logs"] = signal
@@ -375,7 +455,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
             signal,
             self._endpoint,
             meter_provider,
-            os.environ.get(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED, "").strip().lower() == "true",
+            parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
         )
 
         self._initialize_channel_and_stub()
@@ -442,15 +522,13 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
                     )
                     return self._result.SUCCESS  # type: ignore [reportReturnType]
                 except RpcError as error:
-                    retry_info_bin = dict(error.trailing_metadata()).get(  # type: ignore [reportAttributeAccessIssue]
-                        "google.rpc.retryinfo-bin"  # type: ignore [reportArgumentType]
-                    )
+                    retry_delay = _get_retry_delay(error)
                     # multiplying by a random number between .8 and 1.2 introduces a +/20% jitter to each backoff.
                     backoff_seconds = 2**retry_num * random.uniform(0.8, 1.2)
-                    if retry_info_bin is not None:
-                        retry_info = RetryInfo()
-                        retry_info.ParseFromString(retry_info_bin)
-                        backoff_seconds = retry_info.retry_delay.seconds + retry_info.retry_delay.nanos / 1.0e9
+
+                    # use the max between the server's RetryInfo and exponential backoff
+                    if retry_delay is not None:
+                        backoff_seconds = max(backoff_seconds, retry_delay)
 
                     # For UNAVAILABLE errors, reinitialize the channel to force reconnection
                     if error.code() == StatusCode.UNAVAILABLE and retry_num == 0:  # type: ignore
@@ -532,5 +610,5 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
             self._signal,
             self._endpoint,
             meter_provider,
-            os.environ.get(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED, "").strip().lower() == "true",
+            parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
         )

@@ -1,9 +1,11 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
-import gc
+from __future__ import annotations
+
 import os
-import tracemalloc
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 from unittest import mock
 
 import pytest
@@ -13,6 +15,9 @@ from opentelemetry.logs._internal import ProxyLogger
 from opentelemetry.sdk.environment_variables import OTEL_SDK_DISABLED
 from opentelemetry.sdk.logs import LoggerProvider, LogRecordProcessor
 from opentelemetry.sdk.logs._internal import _disable_logger_configurator
+
+if TYPE_CHECKING:
+    from pytest_benchmark.fixture import BenchmarkFixture
 
 
 class _SeverityFilteringProcessor(LogRecordProcessor):
@@ -132,27 +137,6 @@ _EMIT_FUNCTIONS = {
 }
 
 
-def _measure_allocations(benchmark, emit, logger):
-    for index in range(100):
-        emit(logger, index)
-
-    peaks = []
-    for index in range(200):
-        tracemalloc.start()
-        emit(logger, index)
-        _, peak = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
-        peaks.append(peak)
-    benchmark.extra_info["mean_alloc_bytes"] = sum(peaks) / len(peaks)
-
-    # Measure gen-0 collections before/after emitting 10,000 log records
-    gc.collect()
-    collections_before = gc.get_stats()[0]["collections"]
-    for index in range(10_000):
-        emit(logger, index)
-    benchmark.extra_info["gc_gen0_collections_per_10k"] = gc.get_stats()[0]["collections"] - collections_before
-
-
 @pytest.mark.parametrize("guarded", [False, True], ids=["unguarded", "guarded"])
 @pytest.mark.parametrize("style", ["kwargs", "log_record"])
 @pytest.mark.parametrize(
@@ -165,11 +149,17 @@ def _measure_allocations(benchmark, emit, logger):
         "api_proxy_noop",
     ],
 )
-def test_disabled_emit(benchmark, mechanism, style, guarded):
+def test_disabled_emit(
+    benchmark: BenchmarkFixture,
+    record_alloc_and_gc_stats: Callable[[Callable[[], object]], None],
+    mechanism: str,
+    style: str,
+    guarded: bool,
+) -> None:
     benchmark.group = f"disabled-{mechanism}-{style}"
     logger = _make_disabled_logger(mechanism)
     emit = _EMIT_FUNCTIONS[(style, guarded)]
-    _measure_allocations(benchmark, emit, logger)
+    record_alloc_and_gc_stats(lambda: emit(logger, 42))
 
     benchmark(emit, logger, 42)
 

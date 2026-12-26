@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "project": "opentelemetry-python",
+  "project_url": "https://github.com/open-telemetry/opentelemetry-python",
+  "repo": ".",
+  "branches": ["main"],
+  "environment_type": "uv",
+  "show_commit_url": "https://github.com/open-telemetry/opentelemetry-python/commit/",
+  "benchmark_dir": "benchmarks/asv",
+  "env_dir": ".asv/env",
+  "results_dir": ".asv/results",
+  "html_dir": ".asv/html",
+  "matrix": {
+    "fastapi": [""],
+    "uv": [""]
+  },
+  // Workspace root is not an installable package; install the core sub-packages directly
+  // (see https://github.com/airspeed-velocity/asv/issues/1561).
+  "build_command": [],
+  "install_command": [
+    "in-dir={env_dir} uv pip install --python {env_dir} --reinstall-package opentelemetry-api --reinstall-package opentelemetry-sdk --reinstall-package opentelemetry-semantic-conventions {build_dir}/opentelemetry-api {build_dir}/opentelemetry-sdk {build_dir}/opentelemetry-semantic-conventions"
+  ],
+  "uninstall_command": []
+}

@@ -1,0 +1,1 @@
+`opentelemetry-propagator-b3`: ignore all-zero trace and span IDs on extract instead of replacing the span in the context

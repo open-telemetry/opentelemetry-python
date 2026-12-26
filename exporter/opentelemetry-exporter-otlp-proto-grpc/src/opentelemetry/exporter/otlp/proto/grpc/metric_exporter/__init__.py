@@ -7,7 +7,6 @@ from collections.abc import Iterable
 from collections.abc import Sequence as TypingSequence
 from dataclasses import replace
 from logging import getLogger
-from os import environ
 
 from grpc import ChannelCredentials, Compression, StatusCode
 from opentelemetry.exporter.otlp.proto.common._internal.metrics_encoder import (
@@ -16,10 +15,11 @@ from opentelemetry.exporter.otlp.proto.common._internal.metrics_encoder import (
 from opentelemetry.exporter.otlp.proto.common.metrics_encoder import (
     encode_metrics,
 )
-from opentelemetry.exporter.otlp.proto.grpc import _timeout_from_env
 from opentelemetry.exporter.otlp.proto.grpc.exporter import (  # noqa: F401
+    _DEFAULT_TIMEOUT,
     OTLPExporterMixin,
     _get_credentials,
+    _resolve_endpoint_and_insecure,
     environ_to_compression,
     get_resource_data,
 )
@@ -36,6 +36,8 @@ from opentelemetry.proto.common.v1.common_pb2 import (  # noqa: F401
 from opentelemetry.proto.metrics.v1 import metrics_pb2 as pb2  # noqa: F401
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_GRPC_METRICS_CREDENTIAL_PROVIDER,
+    OTEL_EXPORTER_OTLP_COMPRESSION,
+    OTEL_EXPORTER_OTLP_HEADERS,
     OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE,
     OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE,
     OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY,
@@ -44,6 +46,9 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_METRICS_HEADERS,
     OTEL_EXPORTER_OTLP_METRICS_INSECURE,
     OTEL_EXPORTER_OTLP_METRICS_TIMEOUT,
+    OTEL_EXPORTER_OTLP_TIMEOUT,
+    parse_float_env_var,
+    parse_string_env_var,
 )
 from opentelemetry.sdk.metrics._internal.aggregation import Aggregation
 from opentelemetry.sdk.metrics.export import (  # noqa: F401
@@ -106,24 +111,32 @@ class OTLPMetricExporter(
         *,
         meter_provider: MeterProvider | None = None,
     ):
-        insecure_metrics = environ.get(OTEL_EXPORTER_OTLP_METRICS_INSECURE)
-        if insecure is None and insecure_metrics is not None:
-            insecure = insecure_metrics.lower() == "true"
+        endpoint, insecure = _resolve_endpoint_and_insecure(
+            endpoint,
+            insecure,
+            endpoint_env_var=OTEL_EXPORTER_OTLP_METRICS_ENDPOINT,
+            insecure_env_var=OTEL_EXPORTER_OTLP_METRICS_INSECURE,
+        )
 
-        if not insecure and environ.get(OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE) is not None:
+        if not insecure:
             credentials = _get_credentials(
                 credentials,
-                _OTEL_PYTHON_EXPORTER_OTLP_GRPC_METRICS_CREDENTIAL_PROVIDER,
-                OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE,
-                OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY,
-                OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE,
+                credential_provider_env_var=_OTEL_PYTHON_EXPORTER_OTLP_GRPC_METRICS_CREDENTIAL_PROVIDER,
+                certificate_env_var=OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE,
+                client_key_env_var=OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY,
+                client_certificate_env_var=OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE,
             )
 
-        environ_timeout = _timeout_from_env(OTEL_EXPORTER_OTLP_METRICS_TIMEOUT)
+        if compression is None:
+            compression = (
+                environ_to_compression(OTEL_EXPORTER_OTLP_METRICS_COMPRESSION, OTEL_EXPORTER_OTLP_COMPRESSION)
+                or Compression.NoCompression
+            )
 
-        compression = (
-            environ_to_compression(OTEL_EXPORTER_OTLP_METRICS_COMPRESSION) if compression is None else compression
-        )
+        if timeout is None:
+            timeout = parse_float_env_var(
+                OTEL_EXPORTER_OTLP_METRICS_TIMEOUT, OTEL_EXPORTER_OTLP_TIMEOUT, default=_DEFAULT_TIMEOUT
+            )
 
         self._common_configuration(preferred_temporality, preferred_aggregation)
 
@@ -131,11 +144,11 @@ class OTLPMetricExporter(
             self,
             stub=MetricsServiceStub,
             result=MetricExportResult,
-            endpoint=endpoint or environ.get(OTEL_EXPORTER_OTLP_METRICS_ENDPOINT),
+            endpoint=endpoint,
             insecure=insecure,
             credentials=credentials,
-            headers=headers or environ.get(OTEL_EXPORTER_OTLP_METRICS_HEADERS),
-            timeout=timeout or environ_timeout,
+            headers=headers or parse_string_env_var(OTEL_EXPORTER_OTLP_METRICS_HEADERS, OTEL_EXPORTER_OTLP_HEADERS),
+            timeout=timeout,
             compression=compression,
             channel_options=channel_options,
             retryable_error_codes=retryable_error_codes,
