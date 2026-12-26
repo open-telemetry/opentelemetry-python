@@ -1648,3 +1648,31 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
             self.assertIn('k1="",k2="v2"', text)
         finally:
             reader.shutdown()
+
+    def test_collect_drains_metrics_datas_before_yielding_target_info(self):
+        collector = _CustomCollector(disable_target_info=False, scope_info_enabled=False)
+        metric = _generate_gauge("queued_gauge", 7, attributes={"env": "prod"}, unit="")
+        collector.add_metrics_data(
+            MetricsData(
+                resource_metrics=[
+                    ResourceMetrics(
+                        resource=Resource({"service.name": "test-service"}),
+                        scope_metrics=[
+                            ScopeMetrics(
+                                scope=InstrumentationScope("s1"),
+                                metrics=[metric],
+                                schema_url="",
+                            )
+                        ],
+                        schema_url="",
+                    )
+                ]
+            )
+        )
+
+        gen = iter(collector.collect())
+        first = next(gen)
+        self.assertEqual(first.name, "target")
+        self.assertEqual(list(collector.collect()), [])
+        remaining = list(gen)
+        self.assertEqual([family.name for family in remaining], ["queued_gauge"])

@@ -423,8 +423,9 @@ class _CustomCollector:
 
         pending_families: dict[_MetricFamilyKey, _PendingMetricFamily] = {}
         reserved_families: dict[str, _PendingFamilyEntry] = {}
+        target_info: InfoMetricFamily | None = None
 
-        if len(self._metrics_datas):
+        if self._metrics_datas:
             if not self._disable_target_info:
                 if self._target_info is None:
                     attributes: Attributes = {}
@@ -436,9 +437,9 @@ class _CustomCollector:
                             _TARGET_INFO_NAME, _TARGET_INFO_DESCRIPTION, attributes
                         )
                 if self._target_info is not None:
-                    reserved_families[_TARGET_INFO_NAME] = self._target_info
-                    reserved_families[f"{_TARGET_INFO_NAME}_info"] = self._target_info
-                    yield self._target_info
+                    target_info = self._target_info
+                    reserved_families[_TARGET_INFO_NAME] = target_info
+                    reserved_families[f"{_TARGET_INFO_NAME}_info"] = target_info
 
         while self._metrics_datas:
             self._translate_to_prometheus(
@@ -446,6 +447,9 @@ class _CustomCollector:
                 pending_families,
                 reserved_families,
             )
+
+        if target_info is not None:
+            yield target_info
 
         for pending in pending_families.values():
             yield pending.build()
