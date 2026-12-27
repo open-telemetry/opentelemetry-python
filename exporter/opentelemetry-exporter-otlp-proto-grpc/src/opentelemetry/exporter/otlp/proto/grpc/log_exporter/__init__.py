@@ -1,7 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Sequence as TypingSequence
 from os import environ
 from typing import Literal
@@ -58,7 +58,7 @@ class OTLPLogExporter(
         endpoint: str | None = None,
         insecure: bool | None = None,
         credentials: ChannelCredentials | None = None,
-        headers: TypingSequence[tuple[str, str]] | dict[str, str] | str | None = None,
+        headers: TypingSequence[tuple[str, str]] | Mapping[str, str] | str | None = None,
         timeout: float | None = None,
         compression: Compression | None = None,
         channel_options: tuple[tuple[str, str]] | None = None,
