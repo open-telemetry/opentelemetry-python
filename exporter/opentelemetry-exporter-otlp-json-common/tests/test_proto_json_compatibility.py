@@ -17,8 +17,7 @@ from typing import Any
 
 from google.protobuf.json_format import MessageToDict, ParseDict
 
-from opentelemetry._logs import SeverityNumber
-from opentelemetry.exporter.otlp.json.common._log_encoder import (
+from opentelemetry.exporter.otlp.json.common.log_encoder import (
     encode_logs as json_encode_logs,
 )
 from opentelemetry.exporter.otlp.json.common.metrics_encoder import (
@@ -27,7 +26,7 @@ from opentelemetry.exporter.otlp.json.common.metrics_encoder import (
 from opentelemetry.exporter.otlp.json.common.trace_encoder import (
     encode_spans as json_encode_spans,
 )
-from opentelemetry.exporter.otlp.proto.common._log_encoder import (
+from opentelemetry.exporter.otlp.proto.common.log_encoder import (
     encode_logs as proto_encode_logs,
 )
 from opentelemetry.exporter.otlp.proto.common.metrics_encoder import (
@@ -36,6 +35,7 @@ from opentelemetry.exporter.otlp.proto.common.metrics_encoder import (
 from opentelemetry.exporter.otlp.proto.common.trace_encoder import (
     encode_spans as proto_encode_spans,
 )
+from opentelemetry.logs import SeverityNumber
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
     ExportLogsServiceRequest as PB2ExportLogsServiceRequest,
 )
@@ -50,6 +50,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, SpanContext
 from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.trace import Link
+from opentelemetry.trace.span import TraceState
 from tests import (
     BASE_TIME,
     PARENT_SPAN_ID,
@@ -103,7 +104,12 @@ def _denormalize_otlp_json(data: Any) -> Any:
 
 def _make_spans():
     parent_ctx = SpanContext(TRACE_ID, PARENT_SPAN_ID, is_remote=True)
-    link_ctx = SpanContext(TRACE_ID, 0x2222222222222222, is_remote=False)
+    link_ctx = SpanContext(
+        TRACE_ID,
+        0x2222222222222222,
+        is_remote=False,
+        trace_state=TraceState([("vendor", "v1")]),
+    )
 
     span1 = make_span(
         name="span-with-everything",

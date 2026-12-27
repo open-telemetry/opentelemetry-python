@@ -91,7 +91,8 @@ def get_test_job_datas(tox_envs: list, operating_systems: list) -> list:
         "py312": "3.12",
         "py313": "3.13",
         "py314": "3.14",
-        "py314t": "3.14t",
+        "py315": "3.15",
+        "py315t": "3.15t",
     }
 
     pr_tox_envs = _get_pr_tox_envs(tox_envs)
@@ -175,7 +176,10 @@ def get_contrib_job_datas(tox_ini_path: Path, job_datas: list) -> list:
     return [
         job_data
         for job_data in job_datas
-        if "{env:CONTRIB_REPO_" in tox_ini.get(f"testenv:{job_data}", "deps", fallback="")
+        if any(
+            "{env:CONTRIB_REPO_" in tox_ini.get(f"testenv:{job_data}", option, fallback="")
+            for option in ("deps", "commands_pre")
+        )
     ]
 
 
