@@ -15,7 +15,7 @@ API change breaks existing implementations.
 
 import contextlib
 import unittest
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from typing import Any
 
 from opentelemetry import logs, metrics, trace
@@ -75,7 +75,7 @@ class FrozenTracer(trace.NoOpTracer):
         record_exception: bool = True,
         set_status_on_exception: bool = True,
         end_on_exit: bool = True,
-    ) -> Iterator[trace.Span]:
+    ) -> Generator[trace.Span, None, None]:
         self.spans.append((name, kind, attributes))
         yield trace.INVALID_SPAN
 
@@ -177,6 +177,20 @@ class TestFrozenTracer(TraceGlobalsTest):
             self.assertIs(span, trace.INVALID_SPAN)
 
         self.assertEqual(provider.tracer.spans, [("work", trace.SpanKind.CLIENT, None)])
+
+    def test_span_type(self) -> None:
+        tracer = trace.get_tracer("my.library")
+        provider = FrozenTracerProvider()
+        trace.set_tracer_provider(provider)
+
+        tracer.start_span("GET", _type="http.client.request")
+        with tracer.start_as_current_span("POST", _type="http.client.request"):
+            pass
+
+        self.assertEqual(
+            provider.tracer.spans,
+            [("GET", trace.SpanKind.INTERNAL, None), ("POST", trace.SpanKind.INTERNAL, None)],
+        )
 
 
 class TestFrozenMeter(MetricsGlobalsTest):

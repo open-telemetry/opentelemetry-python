@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from opentelemetry.context import Context
+from opentelemetry.sdk.trace.sampling import Decision
 from opentelemetry.trace import Link, SpanKind, TraceState
 from opentelemetry.util.types import Attributes
 
@@ -19,14 +20,14 @@ class SamplingIntent:
     threshold: int
     """The sampling threshold value. A lower threshold increases the likelihood of sampling."""
 
-    threshold_reliable: bool = field(default=True)
+    adjusted_count_reliable: bool = field(default=True)
     """Indicates whether the threshold is reliable for Span-to-Metrics estimation."""
 
     attributes: Attributes = field(default=None)
     """Any attributes to be added to a sampled span."""
 
-    update_trace_state: Callable[[TraceState], TraceState] = field(default=lambda ts: ts)
-    """Any updates to be made to trace state."""
+    trace_state_provider: Callable[[TraceState, Decision], TraceState] = field(default=lambda ts, _: ts)
+    """Returns the trace state for the span, given the parent trace state and the final sampling decision."""
 
 
 class ComposableSampler(Protocol):

@@ -4,10 +4,12 @@
 # type: ignore
 
 import copy
+import enum
 import logging
 import threading
 import unittest
 import unittest.mock
+from types import MappingProxyType
 
 from opentelemetry.attributes import (
     BoundedAttributes,
@@ -20,8 +22,20 @@ class _NoStrNoReprObject:
         pass
 
 
+class _StrEnum(str, enum.Enum):
+    VALUE = "hello"
+
+
+class _IntEnum(enum.IntEnum):
+    VALUE = 1
+
+
+class _Bytes(bytes):
+    pass
+
+
 class TestBoundedAttributes(unittest.TestCase):
-    # pylint: disable=consider-using-dict-items
+    # pylint: disable=consider-using-dict-items,too-many-public-methods
     base = {
         "name": "Firulais",
         "age": 7,
@@ -102,6 +116,23 @@ class TestBoundedAttributes(unittest.TestCase):
             {"a": 1, "c": 3, "d": (2, 3), "bytes": b"\xff"},
         )
 
+    def test_clean_attribute_value_subclasses(self):
+        for value in (_StrEnum.VALUE, _IntEnum.VALUE, _Bytes(b"hello")):
+            with self.subTest(value=value):
+                self.assertIs(_clean_attribute_value(value, 5), value)
+
+        for value, expected in (
+            (_StrEnum.VALUE, "hell"),
+            (_Bytes(b"hello"), b"hell"),
+            (bytearray(b"hello"), b"hell"),
+        ):
+            with self.subTest(value=value, truncated=True):
+                with self.assertLogs("opentelemetry", level="WARNING") as cm:
+                    cleaned = _clean_attribute_value(value, 4)
+                self.assertEqual(cleaned, expected)
+                self.assertIs(type(cleaned), type(expected))
+                self.assertEqual(len(cm.output), 1)
+
     def test_same_key_value_overwritten(self):
         bdict = BoundedAttributes(1, {"name": "Firulais"}, immutable=False)
         self.assertEqual(bdict["name"], "Firulais")
@@ -118,6 +149,14 @@ class TestBoundedAttributes(unittest.TestCase):
         self.assertIn("invalid key", cm.output[0])
         self.assertNotIn(1, bdict)
         self.assertEqual(bdict.dropped, 1)
+
+    def test_initial_attribute_keys_validated(self):
+        with self.assertLogs("opentelemetry", level="WARNING"):
+            bdict = BoundedAttributes(attributes={"": 1, _NoStrNoReprObject(): 2, 3: 4, "3": 5, "key": 6})
+
+        self.assertEqual(dict(bdict), {"3": 5, "key": 6})
+        # The empty key, the key without a string representation and the overwritten "3".
+        self.assertEqual(bdict.dropped, 3)
 
     def test_maxlen_reached(self):
         bdict = BoundedAttributes(1, {"first": "value"}, immutable=False)
@@ -223,6 +262,35 @@ class TestBoundedAttributes(unittest.TestCase):
         bdict = BoundedAttributes()
         with self.assertRaises(TypeError):
             bdict["should-not-work"] = "dict immutable"
+
+    def test_no_deadlock_setting_items_from_own_view(self):
+        bdict = BoundedAttributes(attributes={"key": "value"}, immutable=False)
+        completed = threading.Event()
+
+        def run():
+            bdict._set_items(MappingProxyType(bdict))  # pylint: disable=protected-access
+            completed.set()
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        thread.join(timeout=5)
+
+        self.assertTrue(completed.is_set())
+        self.assertEqual(dict(bdict), {"key": "value"})
+
+    def test_no_deadlock_logging_dict_full(self):
+        bdict = BoundedAttributes(1, {"first": "value"}, immutable=False)
+        # Simulates a logging handler reading the attributes, which acquires the lock.
+        with unittest.mock.patch(
+            "opentelemetry.attributes._logger.warning", side_effect=lambda *_: list(bdict)
+        ) as mock_warning:
+            thread = threading.Thread(target=bdict.__setitem__, args=("second", "value"), daemon=True)
+            thread.start()
+            thread.join(timeout=5)
+
+        self.assertFalse(thread.is_alive())
+        mock_warning.assert_called_once()
+        self.assertEqual(bdict.dropped, 1)
 
     def test_no_deadlock_on_reentrant_logging(self):
         """Regression test for #3858.

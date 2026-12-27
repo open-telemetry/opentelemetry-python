@@ -241,6 +241,30 @@ class TestResources(unittest.TestCase):
                     with self.subTest(check):
                         self.assertEqual(actual, expected)
 
+    def test_hash_cached(self):
+        with patch("opentelemetry.sdk.resources.dumps", wraps=_resources_module.dumps) as mock_dumps:
+            resource = Resource(
+                {"service.name": "svc", "env": "prod", "tags": ["a", "b"]},
+                "https://opentelemetry.io/schemas/1.2.0",
+            )
+            self.assertEqual(mock_dumps.call_count, 0)
+
+            first_hash = hash(resource)
+            self.assertEqual(mock_dumps.call_count, 1)
+
+            lookup = {resource: "ok"}
+            self.assertEqual(hash(resource), first_hash)
+            self.assertEqual(lookup[resource], "ok")
+            self.assertEqual(mock_dumps.call_count, 1)
+
+            equal_resource = Resource(
+                {"env": "prod", "service.name": "svc", "tags": ("a", "b")},
+                "https://opentelemetry.io/schemas/1.2.0",
+            )
+            self.assertEqual(hash(equal_resource), first_hash)
+            self.assertEqual(lookup[equal_resource], "ok")
+            self.assertEqual(mock_dumps.call_count, 2)
+
     def test_resource_merge_empty_string(self):
         """Verify Resource.merge behavior with the empty string.
 
@@ -705,6 +729,14 @@ class TestOTELResourceDetector(unittest.TestCase):
                     "key2": parse.unquote("value+%202"),
                 }
             ),
+        )
+
+    def test_url_decode_keys(self):
+        detector = OTELResourceDetector()
+        environ[OTEL_RESOURCE_ATTRIBUTES] = "my%2Ckey=v1, k%3Dv=v2, plain%20key=v3"
+        self.assertEqual(
+            detector.detect(),
+            Resource({"my,key": "v1", "k=v": "v2", "plain key": "v3"}),
         )
 
     @patch.dict(

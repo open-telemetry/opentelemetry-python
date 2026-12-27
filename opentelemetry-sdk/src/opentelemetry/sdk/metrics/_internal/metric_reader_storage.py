@@ -1,9 +1,12 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+from collections import defaultdict
+from collections.abc import Sequence  # pylint: disable=unused-import
 from logging import getLogger
 from threading import RLock
 from time import time_ns
+from typing import cast
 
 from opentelemetry.metrics import (
     Asynchronous,
@@ -12,6 +15,7 @@ from opentelemetry.metrics import (
 )
 from opentelemetry.sdk.metrics._internal._view_instrument_match import (
     _DEFAULT_CARDINALITY_LIMIT,
+    _is_view_stream_disabled,
     _ViewInstrumentMatch,
 )
 from opentelemetry.sdk.metrics._internal.aggregation import (
@@ -30,12 +34,17 @@ from opentelemetry.sdk.metrics._internal.instrument import (
     _Instrument,
 )
 from opentelemetry.sdk.metrics._internal.measurement import Measurement
+
+# pylint: disable=unused-import
 from opentelemetry.sdk.metrics._internal.point import (
     ExponentialHistogram,
+    ExponentialHistogramDataPoint,
     Gauge,
     Histogram,
+    HistogramDataPoint,
     Metric,
     MetricsData,
+    NumberDataPoint,
     ResourceMetrics,
     ScopeMetrics,
     Sum,
@@ -62,6 +71,7 @@ class MetricReaderStorage:
         instrument_class_cardinality_limit: dict[type, int] | None = None,
     ) -> None:
         self._lock = RLock()
+        self._previous_collection_start_nanos: int | None = None
         self._sdk_config = sdk_config
         self._instrument_view_instrument_matches: dict[_Instrument, list[_ViewInstrumentMatch]] = {}
         self._instrument_class_temporality = instrument_class_temporality
@@ -84,12 +94,19 @@ class MetricReaderStorage:
             instrument.__class__
         ] is AggregationTemporality.DELTA and not isinstance(instrument, _Asynchronous)
 
+        previous_collection_start_nanos = self._previous_collection_start_nanos
+        if previous_collection_start_nanos is None:
+            start_time_unix_nano = instrument._creation_time_unix_nano
+        else:
+            start_time_unix_nano = max(previous_collection_start_nanos, instrument._creation_time_unix_nano)
+
         return _ViewInstrumentMatch(
             view=view,
             instrument=instrument,
             instrument_class_aggregation=self._instrument_class_aggregation,
             cardinality_limit=cardinality_limit,
             reset_on_collect=reset_on_collect,
+            start_time_unix_nano=start_time_unix_nano,
         )
 
     def _get_or_init_view_instrument_match(self, instrument: _Instrument) -> list[_ViewInstrumentMatch]:
@@ -133,10 +150,11 @@ class MetricReaderStorage:
         # streams produced by the SDK, but we still align the output timestamps
         # for a single instrument.
 
-        collection_start_nanos = time_ns()
-
         with self._lock:
-            instrumentation_scope_scope_metrics: dict[InstrumentationScope, ScopeMetrics] = {}
+            # A newly registered instrument must not be newer than the end of
+            # the collection interval that includes its measurements.
+            collection_start_nanos = time_ns()
+            metrics_by_scope: defaultdict[InstrumentationScope, list[Metric]] = defaultdict(list)
 
             instrument_matches_snapshot = list(self._instrument_view_instrument_matches.items())
 
@@ -161,7 +179,7 @@ class MetricReaderStorage:
                     ):
                         data = Sum(
                             aggregation_temporality=aggregation_temporality,
-                            data_points=data_points,
+                            data_points=cast("Sequence[NumberDataPoint]", data_points),
                             is_monotonic=isinstance(instrument, (Counter, ObservableCounter)),
                         )
                     elif isinstance(
@@ -169,14 +187,14 @@ class MetricReaderStorage:
                         view_instrument_match._aggregation,
                         _LastValueAggregation,
                     ):
-                        data = Gauge(data_points=data_points)
+                        data = Gauge(data_points=cast("Sequence[NumberDataPoint]", data_points))
                     elif isinstance(
                         # pylint: disable=protected-access
                         view_instrument_match._aggregation,
                         _ExplicitBucketHistogramAggregation,
                     ):
                         data = Histogram(
-                            data_points=data_points,
+                            data_points=cast("Sequence[HistogramDataPoint]", data_points),
                             aggregation_temporality=aggregation_temporality,
                         )
                     elif isinstance(
@@ -192,14 +210,18 @@ class MetricReaderStorage:
                         _ExponentialBucketHistogramAggregation,
                     ):
                         data = ExponentialHistogram(
-                            data_points=data_points,
+                            data_points=cast("Sequence[ExponentialHistogramDataPoint]", data_points),
                             aggregation_temporality=aggregation_temporality,
+                        )
+                    else:
+                        raise RuntimeError(
+                            # pylint: disable=protected-access
+                            f"Unsupported aggregation type {type(view_instrument_match._aggregation).__name__}"
                         )
 
                     metrics.append(
                         Metric(
                             # pylint: disable=protected-access
-                            # pylint: disable=possibly-used-before-assignment
                             name=view_instrument_match._name,
                             description=view_instrument_match._description,
                             unit=view_instrument_match._instrument.unit,
@@ -208,21 +230,18 @@ class MetricReaderStorage:
                     )
 
                 if metrics:
-                    if instrument.instrumentation_scope not in (instrumentation_scope_scope_metrics):
-                        instrumentation_scope_scope_metrics[instrument.instrumentation_scope] = ScopeMetrics(
-                            scope=instrument.instrumentation_scope,
-                            metrics=metrics,
-                            schema_url=instrument.instrumentation_scope.schema_url,
-                        )
-                    else:
-                        instrumentation_scope_scope_metrics[instrument.instrumentation_scope].metrics.extend(metrics)
+                    metrics_by_scope[instrument.instrumentation_scope].extend(metrics)
 
-            if instrumentation_scope_scope_metrics:
+            self._previous_collection_start_nanos = collection_start_nanos
+            if metrics_by_scope:
                 return MetricsData(
                     resource_metrics=[
                         ResourceMetrics(
                             resource=self._sdk_config.resource,
-                            scope_metrics=list(instrumentation_scope_scope_metrics.values()),
+                            scope_metrics=[
+                                ScopeMetrics(scope=scope, metrics=metrics, schema_url=scope.schema_url or "")
+                                for scope, metrics in metrics_by_scope.items()
+                            ],
                             schema_url=self._sdk_config.resource.schema_url,
                         )
                     ]
@@ -268,12 +287,16 @@ class MetricReaderStorage:
         result = True
 
         # pylint: disable=protected-access
-        if isinstance(instrument, Asynchronous) and isinstance(
-            view._aggregation,
-            (
-                ExplicitBucketHistogramAggregation,
-                ExponentialBucketHistogramAggregation,
-            ),
+        if (
+            not _is_view_stream_disabled(view, instrument)
+            and isinstance(instrument, Asynchronous)
+            and isinstance(
+                view._aggregation,
+                (
+                    ExplicitBucketHistogramAggregation,
+                    ExponentialBucketHistogramAggregation,
+                ),
+            )
         ):
             _logger.warning(
                 "View %s and instrument %s will produce semantic errors when matched, the view has not been applied.",

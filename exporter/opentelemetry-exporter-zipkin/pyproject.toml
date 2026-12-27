@@ -28,8 +28,8 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "opentelemetry-exporter-zipkin-json == 1.46.0.dev",
-  "opentelemetry-exporter-zipkin-proto-http == 1.46.0.dev",
+  "opentelemetry-exporter-zipkin-json == 1.47.0.dev",
+  "opentelemetry-exporter-zipkin-proto-http == 1.47.0.dev",
 ]
 
 [project.entry-points.opentelemetry_traces_exporter]
@@ -38,6 +38,12 @@ zipkin = "opentelemetry.exporter.zipkin.proto.http:ZipkinExporter"
 [project.urls]
 Homepage = "https://github.com/open-telemetry/opentelemetry-python/tree/main/exporter/opentelemetry-exporter-zipkin"
 Repository = "https://github.com/open-telemetry/opentelemetry-python"
+
+[dependency-groups]
+lint = [
+  "pylint",
+  "pytest",
+]
 
 [tool.hatch.version]
 path = "src/opentelemetry/exporter/zipkin/version/__init__.py"

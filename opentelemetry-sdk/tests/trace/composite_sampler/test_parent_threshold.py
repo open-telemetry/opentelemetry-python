@@ -34,4 +34,4 @@ def test_parent_threshold_consistency(
         set_span_in_context(parent), "child", None, None, None, trace_state
     )
     assert intent.threshold == threshold
-    assert intent.threshold_reliable is reliable
+    assert intent.adjusted_count_reliable is reliable
