@@ -1,6 +1,8 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+from typing_extensions import Never
+
 from opentelemetry.sdk.logs import ConcurrentMultiLogRecordProcessor, LoggerProvider
 from opentelemetry.sdk.logs.export import (
     BatchLogRecordProcessor,
@@ -15,7 +17,7 @@ class _Exporter(LogRecordExporter):
             print(f"EXPORTED:{record.log_record.body}")
         return LogRecordExportResult.SUCCESS
 
-    def shutdown(self):
+    def shutdown(self, timeout_millis: float = 30_000, **_kwargs: Never) -> None:
         print("EXPORTER_SHUTDOWN")
 
     def force_flush(self, timeout_millis=30000):
