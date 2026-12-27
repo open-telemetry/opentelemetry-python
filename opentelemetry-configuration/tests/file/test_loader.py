@@ -27,6 +27,7 @@ from opentelemetry.configuration.file._loader import (
     _parse_config_content,
     _substitute_env_in_json_value,
     _substitute_env_in_yaml_node,
+    _validate_schema,
 )
 from opentelemetry.configuration.models import (
     BatchSpanProcessor as BatchSpanProcessorConfig,
@@ -378,6 +379,58 @@ tracer_provider:
         # A sibling nullable dict-typed node (console:) was still coerced.
         self.assertEqual(config.tracer_provider.processors[0].batch.exporter.console, {})
 
+    def test_cyclic_alias_is_rejected(self):
+        for name, content in (
+            ("sampler", "tracer_provider:\n  sampler: &s\n    parent_based:\n      root: *s\n"),
+            ("sequence", "unknown: &s [*s]\n"),
+            ("merge key", "unknown: &s\n  <<: *s\n"),
+        ):
+            with self.subTest(name):
+                with self.assertRaisesRegex(ConfigurationError, "cyclic YAML alias"):
+                    self._load(f"file_format: '1.0'\n{content}")
+
+    def test_alias_expansion_is_bounded(self):
+        branches = (
+            "root",
+            "remote_parent_sampled",
+            "remote_parent_not_sampled",
+            "local_parent_sampled",
+            "local_parent_not_sampled",
+        )
+
+        def nested_aliases(depth: int) -> str:
+            lines = ["file_format: '1.0'", "samplers:", "  - &s0 {always_on: {}}"]
+            for level in range(1, depth + 1):
+                aliases = ", ".join(f"{branch}: *s{level - 1}" for branch in branches)
+                lines.append(f"  - &s{level} {{parent_based: {{{aliases}}}}}")
+            lines.append("tracer_provider:")
+            lines.append("  processors: [{simple: {exporter: {console: {}}}}]")
+            lines.append(f"  sampler: *s{depth}")
+            return "\n".join(lines)
+
+        config = self._load(nested_aliases(2))
+        self.assertEqual(config.tracer_provider.sampler.parent_based.root.parent_based.root.always_on, {})
+        with self.assertRaisesRegex(ConfigurationError, "aliases expand to more than"):
+            self._load(nested_aliases(6))
+        # The limit is enforced during traversal, before the later cycle is reached.
+        with self.assertRaisesRegex(ConfigurationError, "aliases expand to more than"):
+            self._load(f"{nested_aliases(6)}\nunknown: &s [*s]\n")
+
+    def test_too_deeply_nested_config_is_rejected(self):
+        brackets = "[" * 100_000 + "]" * 100_000
+        sampler = {"always_on": {}}
+        for _ in range(10_000):
+            sampler = {"parent_based": {"root": sampler}}
+        data = {"file_format": "1.0", "tracer_provider": {"processors": [], "sampler": sampler}}
+        for name, load in (
+            ("yaml", lambda: _parse_config_content(brackets, ".yaml", "config.yaml")),
+            ("json", lambda: _parse_config_content(brackets, ".json", "config.json")),
+            ("schema", lambda: _validate_schema(data)),
+        ):
+            with self.subTest(name):
+                with self.assertRaisesRegex(ConfigurationError, "too deeply nested"):
+                    load()
+
 
 class TestFileFormatValidation(unittest.TestCase):
     """Validate the file_format version per the configuration spec."""
@@ -400,10 +453,12 @@ class TestFileFormatValidation(unittest.TestCase):
         self.assertEqual(config.file_format, self._SUPPORTED)
 
     def test_pre_release_meta_tag_is_accepted(self):
-        # The meta tag is stripped, so the version is read as the supported one.
-        version = f"{self._SUPPORTED}-rc.2"
-        config = self._load(version)
-        self.assertEqual(config.file_format, version)
+        for tag in ["rc.2", "alpha", "beta-1.x-y.0"]:
+            version = f"{self._SUPPORTED}-{tag}"
+            with self.subTest(version=version):
+                with self.assertNoLogs("opentelemetry.configuration.file._loader", level="WARNING"):
+                    config = self._load(version)
+                self.assertEqual(config.file_format, version)
 
     @unittest.skipIf(
         _SUPPORTED_SCHEMA_MINOR == 0,
@@ -416,11 +471,13 @@ class TestFileFormatValidation(unittest.TestCase):
         self.assertEqual(config.file_format, version)
 
     def test_newer_minor_is_accepted_with_warning(self):
-        version = f"{_SUPPORTED_SCHEMA_MAJOR}.{_SUPPORTED_SCHEMA_MINOR + 1}"
-        with self.assertLogs("opentelemetry.configuration.file._loader", level="WARNING") as logs:
-            config = self._load(version)
-        self.assertEqual(config.file_format, version)
-        self.assertTrue(any("newer minor version" in message for message in logs.output))
+        newer = f"{_SUPPORTED_SCHEMA_MAJOR}.{_SUPPORTED_SCHEMA_MINOR + 1}"
+        for version in [newer, f"{newer}-rc.1"]:
+            with self.subTest(version=version):
+                with self.assertLogs("opentelemetry.configuration.file._loader", level="WARNING") as logs:
+                    config = self._load(version)
+                self.assertEqual(config.file_format, version)
+                self.assertTrue(any("newer minor version" in message for message in logs.output))
 
     def test_unsupported_major_is_rejected(self):
         versions = ["0.4", f"{_SUPPORTED_SCHEMA_MAJOR + 1}.0"]
@@ -431,9 +488,31 @@ class TestFileFormatValidation(unittest.TestCase):
                 self.assertIn("file_format", str(ctx.exception))
 
     def test_malformed_version_is_rejected(self):
-        with self.assertRaises(ConfigurationError) as ctx:
-            self._load("not-a-version")
-        self.assertIn("file_format", str(ctx.exception))
+        major = _SUPPORTED_SCHEMA_MAJOR
+        versions = [
+            "not-a-version",
+            f"{major}.1.bogus",
+            f"{major}.1bogus",
+            f"{major}.1 ",
+            f"{major}",
+            f"{major}.",
+            f"{major}.2.0",
+            f"{major}.2.3.4",
+            f"{major}.-1",
+            f"-{major}.0",
+            f"0{major}.0",
+            f"{major}.01",
+            f"{major}.0-",
+            f"{major}.0-rc..2",
+            f"{major}.0-rc.",
+            f"{major}.0-rc_1",
+            f"{major}.0+build",
+        ]
+        for version in versions:
+            with self.subTest(version=version):
+                with self.assertRaises(ConfigurationError) as ctx:
+                    self._load(version)
+                self.assertIn("file_format", str(ctx.exception))
 
 
 def _substitute_yaml(text: str):
