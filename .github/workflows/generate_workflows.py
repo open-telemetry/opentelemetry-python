@@ -176,7 +176,10 @@ def get_contrib_job_datas(tox_ini_path: Path, job_datas: list) -> list:
     return [
         job_data
         for job_data in job_datas
-        if "{env:CONTRIB_REPO_" in tox_ini.get(f"testenv:{job_data}", "deps", fallback="")
+        if any(
+            "{env:CONTRIB_REPO_" in tox_ini.get(f"testenv:{job_data}", option, fallback="")
+            for option in ("deps", "commands_pre")
+        )
     ]
 
 

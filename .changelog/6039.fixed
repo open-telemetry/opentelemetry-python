@@ -1,0 +1,1 @@
+`opentelemetry-api`: preserve explicitly empty Context in LogRecord

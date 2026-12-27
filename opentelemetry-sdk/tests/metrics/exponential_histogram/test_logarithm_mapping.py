@@ -3,7 +3,7 @@
 
 # pylint: disable=protected-access
 
-from math import sqrt
+from math import inf, ldexp, nextafter, sqrt
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -90,6 +90,14 @@ class TestLogarithmMapping(TestCase):
         self.assertEqual(logarithm_exponent_histogram_mapping.map_to_index(0.75), -1)
         self.assertEqual(logarithm_exponent_histogram_mapping.map_to_index(0.55), -2)
         self.assertEqual(logarithm_exponent_histogram_mapping.map_to_index(0.45), -3)
+
+    def test_logarithm_exact_powers_of_two(self):
+        for scale in (1, 2, 5, 10, 20):
+            logarithm_mapping = LogarithmMapping(scale)
+            for exp in (-1021, -1, 0, 1, 3, 10, 1022, 1023):
+                power_of_two = ldexp(1.0, exp)
+                self.assertEqual(logarithm_mapping.map_to_index(power_of_two), (exp << scale) - 1)
+                self.assertEqual(logarithm_mapping.map_to_index(nextafter(power_of_two, inf)), exp << scale)
 
     def test_logarithm_boundary(self):
         for scale in [1, 2, 3, 4, 10, 15]:
