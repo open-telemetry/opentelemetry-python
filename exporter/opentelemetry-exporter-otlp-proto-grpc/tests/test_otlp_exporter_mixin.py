@@ -17,11 +17,15 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 import grpc
+from google.protobuf.any_pb2 import Any as AnyProto  # pylint: disable=no-name-in-module
 from google.protobuf.duration_pb2 import (  # pylint: disable=no-name-in-module
     Duration,
 )
 from google.rpc.error_details_pb2 import (  # pylint: disable=no-name-in-module
     RetryInfo,
+)
+from google.rpc.status_pb2 import (  # pylint: disable=no-name-in-module
+    Status,
 )
 from grpc import ChannelCredentials, Compression, StatusCode, server
 
@@ -30,10 +34,12 @@ from opentelemetry.exporter.otlp.proto.common.trace_encoder import (
 )
 from opentelemetry.exporter.otlp.proto.grpc.exporter import (
     _RETRYABLE_ERROR_CODES,
-    InvalidCompressionValueException,
     OTLPExporterMixin,
     environ_to_compression,
 )
+from opentelemetry.exporter.otlp.proto.grpc.log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.otlp.proto.grpc.version import __version__
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
@@ -51,7 +57,10 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_CLIENT_KEY,
     OTEL_EXPORTER_OTLP_COMPRESSION,
     OTEL_EXPORTER_OTLP_INSECURE,
+    OTEL_EXPORTER_OTLP_LOGS_TIMEOUT,
+    OTEL_EXPORTER_OTLP_METRICS_TIMEOUT,
     OTEL_EXPORTER_OTLP_TIMEOUT,
+    OTEL_EXPORTER_OTLP_TRACES_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
 )
 from opentelemetry.sdk.metrics import MeterProvider
@@ -117,27 +126,40 @@ class TraceServiceServicerWithExportParams(TraceServiceServicer):
         optional_retry_nanos: int | None = None,
         optional_export_sleep: float | None = None,
         optional_error_details: str | None = None,
+        optional_status_details_retry_nanos: int | None = None,
     ):
         self.export_result = export_result
         self.optional_export_sleep = optional_export_sleep
         self.optional_retry_nanos = optional_retry_nanos
         self.num_requests = 0
         self.optional_error_details = optional_error_details
+        self.optional_status_details_retry_nanos = optional_status_details_retry_nanos
 
     # pylint: disable=invalid-name,unused-argument
     def Export(self, request, context):
         self.num_requests += 1
         if self.optional_export_sleep:
             time.sleep(self.optional_export_sleep)
-        if self.export_result != StatusCode.OK and self.optional_retry_nanos:
-            context.set_trailing_metadata(
-                (
+        if self.export_result != StatusCode.OK:
+            trailing_metadata = []
+            if self.optional_retry_nanos:
+                trailing_metadata.append(
                     (
                         "google.rpc.retryinfo-bin",
                         RetryInfo(retry_delay=Duration(nanos=self.optional_retry_nanos)).SerializeToString(),
-                    ),
+                    )
                 )
-            )
+            if self.optional_status_details_retry_nanos:
+                detail = AnyProto()
+                detail.Pack(RetryInfo(retry_delay=Duration(nanos=self.optional_status_details_retry_nanos)))
+                trailing_metadata.append(
+                    (
+                        "grpc-status-details-bin",
+                        Status(code=self.export_result.value[0], details=[detail]).SerializeToString(),
+                    )
+                )
+            if trailing_metadata:
+                context.set_trailing_metadata(trailing_metadata)
         context.set_code(self.export_result)
         if self.optional_error_details:
             context.set_details(self.optional_error_details)
@@ -173,13 +195,19 @@ class TestOTLPExporterMixin(TestCase):
     def setUp(self):
         self.server = server(ThreadPoolExecutor(max_workers=10))
 
-        self.server.add_insecure_port("127.0.0.1:4317")
+        self.port = self.server.add_insecure_port("127.0.0.1:0")
+        self.assertNotEqual(self.port, 0)
+        self.endpoint = f"127.0.0.1:{self.port}"
 
         self.server.start()
 
         self.metric_reader = InMemoryMetricReader()
         self.meter_provider = MeterProvider(metric_readers=[self.metric_reader])
-        self.exporter = OTLPSpanExporterForTesting(insecure=True, meter_provider=self.meter_provider)
+        self.exporter = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint,
+            insecure=True,
+            meter_provider=self.meter_provider,
+        )
         self.span = _Span(
             "a",
             context=Mock(
@@ -351,8 +379,13 @@ class TestOTLPExporterMixin(TestCase):
             self.assertIsNone(
                 environ_to_compression("missing_key"),
             )
-            with self.assertRaises(InvalidCompressionValueException):
-                environ_to_compression("test_invalid")
+            self.assertEqual(environ_to_compression("test_empty", "test_gzip"), Compression.Gzip)
+            self.assertEqual(environ_to_compression(environ_key="test_gzip"), Compression.Gzip)
+            with self.assertLogs(level=WARNING) as logs:
+                self.assertIsNone(environ_to_compression("test_invalid"))
+            self.assertIn("test_invalid", logs.records[0].getMessage())
+            with self.assertLogs(level=WARNING):
+                self.assertEqual(environ_to_compression("test_invalid", "test_gzip"), Compression.Gzip)
 
     # pylint: disable=no-self-use
     @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.insecure_channel")
@@ -439,7 +472,11 @@ class TestOTLPExporterMixin(TestCase):
             TraceServiceServicerWithExportParams(StatusCode.OK),
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, meter_provider=self.meter_provider)
+        exporter = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint,
+            insecure=True,
+            meter_provider=self.meter_provider,
+        )
         self.assertEqual(exporter.export([self.span]), SpanExportResult.SUCCESS)
         metrics_data = self.metric_reader.get_metrics_data()
         scope_metrics = metrics_data.resource_metrics[0].scope_metrics[0]
@@ -535,22 +572,26 @@ class TestOTLPExporterMixin(TestCase):
     def test_retry_info_is_respected(self):
         mock_trace_service = TraceServiceServicerWithExportParams(
             StatusCode.UNAVAILABLE,
-            optional_retry_nanos=200000000,  # .2 seconds
+            optional_retry_nanos=1500000000,  # 1.5 seconds
         )
         add_TraceServiceServicer_to_server(
             mock_trace_service,
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=10, meter_provider=self.meter_provider)
-        before = time.time()
-        self.assertEqual(
-            exporter.export([self.span]),
-            SpanExportResult.FAILURE,
+        exporter = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint, insecure=True, timeout=20, meter_provider=self.meter_provider
         )
-        after = time.time()
+        # pylint: disable=protected-access
+        exporter._shutdown_in_progress.wait = Mock(return_value=False)
+        with patch("opentelemetry.exporter.otlp.proto.grpc.exporter.random.uniform", return_value=1.0):
+            self.assertEqual(
+                exporter.export([self.span]),
+                SpanExportResult.FAILURE,
+            )
         self.assertEqual(mock_trace_service.num_requests, 6)
-        # 1 second plus wiggle room so the test passes consistently.
-        self.assertAlmostEqual(after - before, 1, delta=0.5)
+        waits = [call.args[0] for call in exporter._shutdown_in_progress.wait.call_args_list]
+        # server delay wins over the 1s backoff, then exponential backoff wins
+        self.assertEqual(waits, [1.5, 2, 4, 8, 16])
 
         metrics_data = self.metric_reader.get_metrics_data()
         scope_metrics = metrics_data.resource_metrics[0].scope_metrics[0]
@@ -589,13 +630,66 @@ class TestOTLPExporterMixin(TestCase):
         system() == "Windows",
         "For gRPC + windows there's some added delay in the RPCs which breaks the assertion over amount of time passed.",
     )
+    def test_retry_info_in_status_details_is_respected(self):
+        mock_trace_service = TraceServiceServicerWithExportParams(
+            StatusCode.UNAVAILABLE,
+            optional_status_details_retry_nanos=1500000000,  # 1.5 seconds
+        )
+        add_TraceServiceServicer_to_server(
+            mock_trace_service,
+            self.server,
+        )
+        exporter = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint, insecure=True, timeout=20, meter_provider=self.meter_provider
+        )
+        # pylint: disable=protected-access
+        exporter._shutdown_in_progress.wait = Mock(return_value=False)
+        with patch("opentelemetry.exporter.otlp.proto.grpc.exporter.random.uniform", return_value=1.0):
+            self.assertEqual(
+                exporter.export([self.span]),
+                SpanExportResult.FAILURE,
+            )
+        self.assertEqual(mock_trace_service.num_requests, 6)
+        waits = [call.args[0] for call in exporter._shutdown_in_progress.wait.call_args_list]
+        self.assertEqual(waits, [1.5, 2, 4, 8, 16])
+
+    @unittest.skipIf(
+        system() == "Windows",
+        "For gRPC + windows there's some added delay in the RPCs which breaks the assertion over amount of time passed.",
+    )
+    def test_retry_info_in_status_details_is_prioritized(self):
+        mock_trace_service = TraceServiceServicerWithExportParams(
+            StatusCode.UNAVAILABLE,
+            optional_retry_nanos=900000000,  # .9 seconds, must be ignored
+            optional_status_details_retry_nanos=1500000000,  # 1.5 seconds
+        )
+        add_TraceServiceServicer_to_server(mock_trace_service, self.server)
+        exporter = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint, insecure=True, timeout=20, meter_provider=self.meter_provider
+        )
+        # pylint: disable=protected-access
+        exporter._shutdown_in_progress.wait = Mock(return_value=False)
+        with patch("opentelemetry.exporter.otlp.proto.grpc.exporter.random.uniform", return_value=1.0):
+            self.assertEqual(
+                exporter.export([self.span]),
+                SpanExportResult.FAILURE,
+            )
+        self.assertEqual(mock_trace_service.num_requests, 6)
+        waits = [call.args[0] for call in exporter._shutdown_in_progress.wait.call_args_list]
+        # status details (1.5s) wins over legacy (0.9s); legacy would make the first wait 1.0
+        self.assertEqual(waits, [1.5, 2, 4, 8, 16])
+
+    @unittest.skipIf(
+        system() == "Windows",
+        "For gRPC + windows there's some added delay in the RPCs which breaks the assertion over amount of time passed.",
+    )
     def test_retry_not_made_if_would_exceed_timeout(self):
         mock_trace_service = TraceServiceServicerWithExportParams(StatusCode.UNAVAILABLE)
         add_TraceServiceServicer_to_server(
             mock_trace_service,
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=4)
+        exporter = OTLPSpanExporterForTesting(endpoint=self.endpoint, insecure=True, timeout=4)
         before = time.time()
         self.assertEqual(
             exporter.export([self.span]),
@@ -618,7 +712,7 @@ class TestOTLPExporterMixin(TestCase):
             mock_trace_service,
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=1.4)
+        exporter = OTLPSpanExporterForTesting(endpoint=self.endpoint, insecure=True, timeout=1.4)
         # Should timeout after 1.4 seconds. First attempt takes .25 seconds
         # Then a 1 second sleep, then deadline exceeded after .15 seconds,
         # mid way through second call.
@@ -638,13 +732,48 @@ class TestOTLPExporterMixin(TestCase):
             self.assertEqual(mock_trace_service.num_requests, 2)
             self.assertAlmostEqual(after - before, 1.4, delta=0.5)
 
+    def test_zero_timeout_precedence(self):
+        # pylint: disable=protected-access
+        for cls, signal_timeout in (
+            (OTLPSpanExporter, OTEL_EXPORTER_OTLP_TRACES_TIMEOUT),
+            (OTLPLogExporter, OTEL_EXPORTER_OTLP_LOGS_TIMEOUT),
+            (OTLPMetricExporter, OTEL_EXPORTER_OTLP_METRICS_TIMEOUT),
+        ):
+            for timeout, env, expected in (
+                (0, {signal_timeout: "5"}, math.inf),
+                (None, {signal_timeout: "0", OTEL_EXPORTER_OTLP_TIMEOUT: "5"}, math.inf),
+                (None, {OTEL_EXPORTER_OTLP_TIMEOUT: "0"}, math.inf),
+                (5, {signal_timeout: "0"}, 5),
+            ):
+                with self.subTest(cls=cls, timeout=timeout, env=env), patch.dict("os.environ", env, clear=True):
+                    exporter = cls(insecure=True, timeout=timeout)
+                    self.addCleanup(exporter.shutdown)
+                    self.assertEqual(exporter._timeout, expected)
+
     def test_infinite_timeout_sets_no_deadline(self):
         # pylint: disable=protected-access
-        exporter = OTLPSpanExporterForTesting(insecure=True, timeout=math.inf)
-        exporter._client = Mock()
+        service = TraceServiceServicerWithExportParams(StatusCode.RESOURCE_EXHAUSTED)
+        add_TraceServiceServicer_to_server(service, self.server)
 
-        self.assertEqual(exporter.export([self.span]), SpanExportResult.SUCCESS)
-        self.assertIsNone(exporter._client.Export.call_args.kwargs["timeout"])
+        def recover_during_backoff(_delay):
+            service.export_result = StatusCode.OK
+            return False
+
+        for timeout in (0, math.inf):
+            with self.subTest(timeout=timeout):
+                service.export_result = StatusCode.RESOURCE_EXHAUSTED
+                exporter = OTLPSpanExporterForTesting(
+                    endpoint=self.endpoint,
+                    insecure=True,
+                    timeout=timeout,
+                )
+                self.addCleanup(exporter.shutdown)
+                with (
+                    patch.object(exporter._shutdown_in_progress, "wait", side_effect=recover_during_backoff),
+                    patch.object(exporter._client, "Export", wraps=exporter._client.Export) as rpc,
+                ):
+                    self.assertEqual(exporter.export([self.span]), SpanExportResult.SUCCESS)
+                self.assertEqual([call.kwargs["timeout"] for call in rpc.call_args_list], [None, None])
 
     @patch.dict("os.environ", {OTEL_EXPORTER_OTLP_TIMEOUT: "invalid"})
     def test_invalid_timeout_from_env_uses_default(self):
@@ -673,7 +802,11 @@ class TestOTLPExporterMixin(TestCase):
 
     @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
     def test_permanent_failure(self):
-        exporter = OTLPSpanExporterForTesting(insecure=True, meter_provider=self.meter_provider)
+        exporter = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint,
+            insecure=True,
+            meter_provider=self.meter_provider,
+        )
         with self.assertLogs(level=WARNING) as warning:
             add_TraceServiceServicer_to_server(
                 TraceServiceServicerWithExportParams(
@@ -685,7 +818,7 @@ class TestOTLPExporterMixin(TestCase):
             self.assertEqual(exporter.export([self.span]), SpanExportResult.FAILURE)
             self.assertEqual(
                 warning.records[-1].message,
-                "Failed to export traces to localhost:4317, error code: StatusCode.ALREADY_EXISTS, error details: This already exists.",
+                f"Failed to export traces to {self.endpoint}, error code: StatusCode.ALREADY_EXISTS, error details: This already exists.",
             )
 
         metrics_data = self.metric_reader.get_metrics_data()
@@ -776,13 +909,19 @@ class TestOTLPExporterMixin(TestCase):
         custom_codes = [StatusCode.INTERNAL]
         mock_trace_service = TraceServiceServicerWithExportParams(
             StatusCode.INTERNAL,
-            optional_retry_nanos=200000000,  # .2 seconds
         )
         add_TraceServiceServicer_to_server(
             mock_trace_service,
             self.server,
         )
-        exporter = OTLPSpanExporterForTesting(insecure=True, retryable_error_codes=custom_codes, timeout=10)
+        exporter = OTLPSpanExporterForTesting(
+            endpoint=self.endpoint,
+            insecure=True,
+            retryable_error_codes=custom_codes,
+            timeout=20,
+        )
+        # pylint: disable=protected-access
+        exporter._shutdown_in_progress.wait = Mock(return_value=False)
 
         self.assertEqual(
             exporter.export([self.span]),
@@ -803,8 +942,26 @@ class TestOTLPExporterMixin(TestCase):
     def assert_standard_metric_attrs(self, attributes):
         self.assertEqual(attributes["otel.component.type"], "otlp_grpc_span_exporter")
         self.assertTrue(attributes["otel.component.name"].startswith("otlp_grpc_span_exporter/"))
-        self.assertEqual(attributes["server.address"], "localhost")
-        self.assertEqual(attributes["server.port"], 4317)
+        self.assertEqual(attributes["server.address"], "127.0.0.1")
+        self.assertEqual(attributes["server.port"], self.port)
+
+    def test_ipv6_listener_on_same_port_does_not_intercept_export(self):
+        add_TraceServiceServicer_to_server(
+            TraceServiceServicerWithExportParams(StatusCode.OK),
+            self.server,
+        )
+        dummy_ipv6 = server(ThreadPoolExecutor(max_workers=2))
+        try:
+            ipv6_port = dummy_ipv6.add_insecure_port(f"[::1]:{self.port}")
+        except RuntimeError:
+            ipv6_port = 0
+        if ipv6_port == 0:
+            dummy_ipv6.stop(None)
+            self.skipTest("IPv6 loopback unavailable")
+        dummy_ipv6.start()
+        self.addCleanup(dummy_ipv6.stop, None)
+
+        self.assertEqual(self.exporter.export([self.span]), SpanExportResult.SUCCESS)
 
     @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.logger.warning")
     @patch("opentelemetry.exporter.otlp.proto.grpc.exporter.insecure_channel")

@@ -50,6 +50,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, SpanContext
 from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.trace import Link
+from opentelemetry.trace.span import TraceState
 from tests import (
     BASE_TIME,
     PARENT_SPAN_ID,
@@ -103,7 +104,12 @@ def _denormalize_otlp_json(data: Any) -> Any:
 
 def _make_spans():
     parent_ctx = SpanContext(TRACE_ID, PARENT_SPAN_ID, is_remote=True)
-    link_ctx = SpanContext(TRACE_ID, 0x2222222222222222, is_remote=False)
+    link_ctx = SpanContext(
+        TRACE_ID,
+        0x2222222222222222,
+        is_remote=False,
+        trace_state=TraceState([("vendor", "v1")]),
+    )
 
     span1 = make_span(
         name="span-with-everything",

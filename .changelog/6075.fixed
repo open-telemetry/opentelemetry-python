@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: treat empty environment variables as unset and warn on and ignore invalid values
