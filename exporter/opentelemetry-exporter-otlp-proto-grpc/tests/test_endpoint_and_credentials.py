@@ -111,6 +111,26 @@ class TestResolveEndpointAndInsecure(TestCase):
             )
             for scheme, insecure in product(_SECURE_SCHEMES, (None, True, False))
         ]
+        # An explicit http:// endpoint wins over OTEL_EXPORTER_*_INSECURE env vars when insecure=None,
+        # while an explicit insecure=False argument still overrides it.
+        cases += [
+            ("http://collector:4317", None, {OTEL_EXPORTER_OTLP_INSECURE: "false"}, ("http://collector:4317", True)),
+            ("http://collector:4317", None, {OTEL_EXPORTER_OTLP_TRACES_INSECURE: "false"}, ("http://collector:4317", True)),
+            (
+                None,
+                None,
+                {OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4317", OTEL_EXPORTER_OTLP_INSECURE: "false"},
+                ("http://collector:4317", True),
+            ),
+            (
+                None,
+                None,
+                {OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://traces:4317", OTEL_EXPORTER_OTLP_TRACES_INSECURE: "false"},
+                ("http://traces:4317", True),
+            ),
+            ("http://collector:4317", False, {}, ("http://collector:4317", False)),
+            (None, None, {OTEL_EXPORTER_OTLP_INSECURE: "false"}, ("http://localhost:4317", False)),
+        ]
         for endpoint, insecure, env, expected in cases:
             with (
                 self.subTest(endpoint=endpoint, insecure=insecure, env=env),

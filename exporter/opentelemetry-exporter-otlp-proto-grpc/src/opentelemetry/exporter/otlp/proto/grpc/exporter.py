@@ -217,13 +217,15 @@ def _resolve_endpoint_and_insecure(
     insecure_env_var: str | None = None,
 ) -> tuple[str, bool]:
     """Resolve the endpoint and channel security, falling back to generic OTLP settings."""
-    endpoint = endpoint or parse_string_env_var(
+    configured = endpoint or parse_string_env_var(
         *((endpoint_env_var, OTEL_EXPORTER_OTLP_ENDPOINT) if endpoint_env_var else (OTEL_EXPORTER_OTLP_ENDPOINT,)),
-        default=_DEFAULT_ENDPOINT,
     )
+    endpoint = configured or _DEFAULT_ENDPOINT
     scheme = urlparse(endpoint).scheme
     if scheme in _SECURE_SCHEMES:
         return endpoint, False
+    if scheme == "http" and configured and insecure is None:
+        return endpoint, True
     if insecure is None:
         insecure = parse_boolean_env_var(
             *((insecure_env_var, OTEL_EXPORTER_OTLP_INSECURE) if insecure_env_var else (OTEL_EXPORTER_OTLP_INSECURE,)),
