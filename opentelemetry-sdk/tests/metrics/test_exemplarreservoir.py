@@ -113,6 +113,11 @@ class TestSimpleFixedSizeExemplarReservoir(TestCase):
         self.assertEqual(new_exemplars[0].value, 4.0)
         self.assertEqual(new_exemplars[1].value, 5.0)
 
+    def test_accepts_extra_aggregation_kwargs(self):
+        reservoir = SimpleFixedSizeExemplarReservoir(size=2, boundaries=[0.0, 5.0])
+        reservoir.offer(1.0, time_ns(), {"k": "v"}, Context())
+        self.assertEqual(len(reservoir.collect({})), 1)
+
 
 class TestAlignedHistogramBucketExemplarReservoir(TestCase):
     TRACE_ID = int("d4cda95b652f4a1592b449d5929fda1b", 16)
@@ -167,6 +172,11 @@ class TestAlignedHistogramBucketExemplarReservoir(TestCase):
         self.assertEqual(exemplars[0].value, 2)
         self.assertEqual(exemplars[1].value, 8)
         self.assertEqual(exemplars[2].value, 15)
+
+    def test_accepts_extra_aggregation_kwargs(self):
+        reservoir = AlignedHistogramBucketExemplarReservoir([0.0, 5.0], extra_param="ignored")
+        reservoir.offer(1.0, time_ns(), {"k": "v"}, Context())
+        self.assertEqual(len(reservoir.collect({})), 1)
 
 
 class TestExemplarReservoirFactory(TestCase):
