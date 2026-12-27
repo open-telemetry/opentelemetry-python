@@ -36,6 +36,13 @@ dependencies = [
 Homepage = "https://github.com/open-telemetry/opentelemetry-python/tree/main/shim/opentelemetry-opentracing-shim"
 Repository = "https://github.com/open-telemetry/opentelemetry-python"
 
+[dependency-groups]
+lint = [
+  "pylint",
+  "pytest",
+  "opentelemetry-test-utils",
+]
+
 [tool.hatch.version]
 path = "src/opentelemetry/shim/opentracing_shim/version/__init__.py"
 

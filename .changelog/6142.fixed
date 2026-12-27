@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: encode `bytes` attributes as base64 in `to_json()`
