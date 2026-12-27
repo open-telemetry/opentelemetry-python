@@ -3,11 +3,15 @@
 
 # pylint: disable=protected-access
 
+import re
 from time import sleep
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from opentelemetry.metrics import Observation
+from opentelemetry.sdk.environment_variables import (
+    OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
+)
 from opentelemetry.sdk.metrics import Counter, MeterProvider
 from opentelemetry.sdk.metrics._internal.point import (
     MetricsData,
@@ -137,6 +141,29 @@ class TestInMemoryMetricReader(TestCase):
                 ("without_schema", "", ("second",)),
             ],
         )
+
+    @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    def test_component_type_is_class_name(self):
+        class CustomMetricReader(InMemoryMetricReader):
+            pass
+
+        for reader_class in (InMemoryMetricReader, CustomMetricReader):
+            with self.subTest(reader_class=reader_class):
+                reader = reader_class()
+                meter_provider = MeterProvider(metric_readers=[reader])
+                self.addCleanup(meter_provider.shutdown)
+
+                # The duration of the first collection is reported by the second one
+                reader.collect()
+                metrics_data = reader.get_metrics_data()
+
+                (scope_metrics,) = metrics_data.resource_metrics[0].scope_metrics
+                (metric,) = scope_metrics.metrics
+                self.assertEqual(metric.name, "otel.sdk.metric_reader.collection.duration")
+                attributes = metric.data.data_points[0].attributes
+                type_name = reader_class.__qualname__
+                self.assertEqual(attributes["otel.component.type"], type_name)
+                self.assertRegex(attributes["otel.component.name"], rf"{re.escape(type_name)}/\d+$")
 
     def test_cumulative_multiple_collect(self):
         reader = InMemoryMetricReader(preferred_temporality={Counter: AggregationTemporality.CUMULATIVE})

@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Callable
 from typing import Literal, Protocol
 
 from opentelemetry.metrics import CallbackOptions, MeterProvider, Observation
+from opentelemetry.sdk.util._component_name import _next_component_name
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OTEL_COMPONENT_NAME,
     OTEL_COMPONENT_TYPE,
@@ -22,8 +22,6 @@ from opentelemetry.semconv._incubating.metrics.otel_metrics import (
     create_otel_sdk_processor_span_processed,
 )
 from opentelemetry.semconv.attributes.error_attributes import ERROR_TYPE
-
-_component_counter = Counter()
 
 
 class ProcessorMetricsT(Protocol):
@@ -58,12 +56,9 @@ class ProcessorMetrics:
         meter = meter_provider.get_meter("opentelemetry-sdk")
         self._meter = meter
 
-        count = _component_counter[component_type.value]
-        _component_counter[component_type.value] = count + 1
-
         self._standard_attrs = {
             OTEL_COMPONENT_TYPE: component_type.value,
-            OTEL_COMPONENT_NAME: f"{component_type.value}/{count}",
+            OTEL_COMPONENT_NAME: _next_component_name(component_type.value),
         }
 
         self._dropped_attrs = {

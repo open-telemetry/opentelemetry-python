@@ -377,7 +377,7 @@ class MetricReader(ABC):
             for typ, limit in cardinality_limits.items():
                 self._instrument_class_cardinality_limit[_validate_cardinality_limit(typ, limit)] = limit
 
-        self._otel_component_type = otel_component_type.value if otel_component_type else type(self).__qualname__
+        self._otel_component_type = otel_component_type.value if otel_component_type else type(self)
         self._metrics = create_metric_reader_metrics(
             self._otel_component_type,
             NoOpMeterProvider(),

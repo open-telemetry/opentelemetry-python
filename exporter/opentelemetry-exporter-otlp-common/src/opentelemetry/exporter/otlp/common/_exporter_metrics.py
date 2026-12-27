@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
@@ -12,6 +11,10 @@ from typing import TYPE_CHECKING, Protocol
 from urllib.parse import urlparse
 
 from opentelemetry.metrics import MeterProvider, get_meter_provider
+from opentelemetry.sdk.util._component_name import (
+    _get_component_type_name,
+    _next_component_name,
+)
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OTEL_COMPONENT_NAME,
     OTEL_COMPONENT_TYPE,
@@ -36,8 +39,6 @@ if TYPE_CHECKING:
     from typing import Literal
 
     from opentelemetry.util.types import AnyValue, Attributes
-
-_component_counter = Counter()
 
 _GRPC_COMPONENT_TYPES = frozenset(
     {
@@ -68,7 +69,7 @@ class NoOpExporterMetrics:
 class ExporterMetrics:
     def __init__(
         self,
-        component_type: OtelComponentTypeValues | None,
+        component_type: OtelComponentTypeValues | type[object],
         signal: Literal["traces", "metrics", "logs"],
         endpoint: str,
         meter_provider: MeterProvider | None,
@@ -94,12 +95,12 @@ class ExporterMetrics:
             elif parsed_endpoint.scheme == "http":
                 port = 80
 
-        component_type_value = component_type.value if component_type else "unknown_otlp_exporter"
-        count = _component_counter[component_type_value]
-        _component_counter[component_type_value] = count + 1
+        component_type_value = (
+            component_type.value if isinstance(component_type, OtelComponentTypeValues) else component_type
+        )
         self._standard_attrs: dict[str, AnyValue] = {
-            OTEL_COMPONENT_TYPE: component_type_value,
-            OTEL_COMPONENT_NAME: f"{component_type_value}/{count}",
+            OTEL_COMPONENT_TYPE: _get_component_type_name(component_type_value),
+            OTEL_COMPONENT_NAME: _next_component_name(component_type_value),
         }
         if parsed_endpoint.hostname:
             self._standard_attrs[SERVER_ADDRESS] = parsed_endpoint.hostname
@@ -135,7 +136,7 @@ class ExporterMetrics:
 
 
 def create_exporter_metrics(
-    component_type: OtelComponentTypeValues | None,
+    component_type: OtelComponentTypeValues | type[object],
     signal: Literal["traces", "metrics", "logs"],
     endpoint: str,
     meter_provider: MeterProvider | None,

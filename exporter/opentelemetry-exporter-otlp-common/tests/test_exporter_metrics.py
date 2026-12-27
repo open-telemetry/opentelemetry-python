@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import unittest
 from unittest.mock import Mock, patch
 
@@ -12,6 +13,8 @@ from opentelemetry.exporter.otlp.common._exporter_metrics import (
     create_exporter_metrics,
 )
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
+    OTEL_COMPONENT_NAME,
+    OTEL_COMPONENT_TYPE,
     OtelComponentTypeValues,
 )
 from opentelemetry.semconv.attributes.server_attributes import (
@@ -58,6 +61,23 @@ class TestExporterMetrics(unittest.TestCase):
             unit="s",
             explicit_bucket_boundaries_advisory=[],
         )
+
+    def test_component_attributes(self):
+        class CustomExporter:
+            pass
+
+        cases: list[tuple[OtelComponentTypeValues | type[object], str]] = [
+            (OtelComponentTypeValues.OTLP_HTTP_SPAN_EXPORTER, "otlp_http_span_exporter"),
+            (CustomExporter, CustomExporter.__qualname__),
+        ]
+
+        for component_type, expected_type in cases:
+            with self.subTest(component_type=component_type):
+                metrics = ExporterMetrics(component_type, "traces", "http://localhost:4318", Mock())
+                # pylint: disable-next=protected-access
+                attributes = metrics._standard_attrs
+                self.assertEqual(attributes[OTEL_COMPONENT_TYPE], expected_type)
+                self.assertRegex(str(attributes[OTEL_COMPONENT_NAME]), rf"^{re.escape(expected_type)}/\d+$")
 
     def test_noop_export_operation_yields_result(self):
         metrics = NoOpExporterMetrics()
