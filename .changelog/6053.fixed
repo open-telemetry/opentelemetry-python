@@ -1,0 +1,1 @@
+`opentelemetry-propagator-jaeger`: reject malformed and over-width trace and span IDs while preserving the existing context

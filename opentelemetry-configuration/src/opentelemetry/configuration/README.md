@@ -18,7 +18,7 @@ Which fields of the configuration schema the Python SDK actually applies at runt
 2. Regenerate `models.py`:
 
    ```sh
-   tox -e generate-config-from-jsonschema
+   tox -e generate-config-models
    ```
 
 3. Bump `_SUPPORTED_SCHEMA_MAJOR` / `_SUPPORTED_SCHEMA_MINOR` in `file/_loader.py` to the version of the vendored schema.

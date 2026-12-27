@@ -7,6 +7,8 @@ rules:
     ignore:
       # The project-board job uses PR metadata but never checks out or runs PR code.
       - add-to-project.yml:3
+      # AgentScan only reads PR metadata and never checks out or runs PR code.
+      - agentscan.yml:3
   unpinned-uses:
     config:
       policies:
@@ -16,5 +18,5 @@ rules:
   use-trusted-publishing:
     ignore:
       # TestPyPI and PyPI publishing use existing tokens until trusted publishers are configured.
-      - release.yml:97
-      - release.yml:104
+      - release.yml:138
+      - release.yml:145

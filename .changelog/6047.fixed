@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: reject non-lowercase-hex `th` and `rv` values in `OtelTraceState`

@@ -10,9 +10,9 @@ from opentelemetry.trace import (
     NoOpTracer,
     Span,
     Tracer,
-    _agnosticcontextmanager,
     get_current_span,
 )
+from opentelemetry.util._decorator import _agnosticcontextmanager
 
 
 class TestTracer(TestCase):
@@ -70,3 +70,16 @@ class TestTracer(TestCase):
             get_current_span().set_attribute("test", "test")
             self.assertFalse(span.is_recording())
             self.assertFalse(hasattr("span", "attributes"))
+
+    def test_start_as_current_span_forwards_type(self):
+        types = []
+
+        class TypeRecordingTracer(NoOpTracer):
+            def start_span(self, *args, _type=None, **kwargs):
+                types.append(_type)
+                return INVALID_SPAN
+
+        with TypeRecordingTracer().start_as_current_span("test", _type="http.client.request"):
+            pass
+
+        self.assertEqual(types, ["http.client.request"])
