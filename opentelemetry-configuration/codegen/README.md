@@ -24,7 +24,7 @@ remain valid. Component schemas with object-or-null additional properties use
 Templates are applied automatically when regenerating models:
 
 ```sh
-tox -e generate-config-from-jsonschema
+tox -e generate-config-models
 ```
 
 The template directory is configured in `pyproject.toml` under `[tool.datamodel-codegen]`.

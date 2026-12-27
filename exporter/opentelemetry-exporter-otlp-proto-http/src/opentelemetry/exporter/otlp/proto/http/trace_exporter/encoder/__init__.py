@@ -35,10 +35,8 @@ from opentelemetry.proto.trace.v1.trace_pb2 import (  # noqa: F401
 from opentelemetry.proto.trace.v1.trace_pb2 import (  # noqa: F401
     Status as PB2Status,
 )
-from opentelemetry.sdk.trace import (
-    Event,  # noqa: F401
-    Resource,  # noqa: F401
-)
+from opentelemetry.sdk.resources import Resource  # noqa: F401
+from opentelemetry.sdk.trace import Event  # noqa: F401
 from opentelemetry.sdk.trace import Span as SDKSpan  # noqa: F401
 from opentelemetry.sdk.util.instrumentation import (  # noqa: F401
     InstrumentationScope,
@@ -49,7 +47,7 @@ from opentelemetry.trace import (
 )
 from opentelemetry.trace.span import (  # noqa: F401
     SpanContext,
-    Status,
     TraceState,
 )
+from opentelemetry.trace.status import Status  # noqa: F401
 from opentelemetry.util.types import Attributes  # noqa: F401

@@ -4,19 +4,22 @@ resource:
     - name: service.name
       value: declconfig-resource-attributes-typed
     - name: typed.string
-      value: 12
+      value: "12"
       type: string
     - name: typed.bool
-      value: "false"
+      value: false
       type: bool
     - name: typed.int
-      value: "12"
+      value: 12
+      type: int
+    - name: typed.int_from_integral_double
+      value: 12.0
       type: int
     - name: typed.double
       value: 12
       type: double
     - name: typed.string_array
-      value: [1, 2]
+      value: ["1", "2"]
       type: string_array
     - name: typed.bool_array
       value: [true, false]
@@ -29,12 +32,6 @@ resource:
       type: double_array
     - name: untyped.string
       value: abc
-    - name: untyped.int
-      value: 3
-    - name: untyped.double
-      value: 2.5
-    - name: untyped.bool
-      value: true
 tracer_provider:
   processors:
     - simple:

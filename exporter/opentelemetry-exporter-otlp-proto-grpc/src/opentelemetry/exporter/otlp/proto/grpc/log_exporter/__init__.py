@@ -3,17 +3,17 @@
 
 from collections.abc import Iterable, Sequence
 from collections.abc import Sequence as TypingSequence
-from os import environ
 from typing import Literal
 
 from typing_extensions import Never
 
 from grpc import ChannelCredentials, Compression, StatusCode
 from opentelemetry.exporter.otlp.proto.common.log_encoder import encode_logs
-from opentelemetry.exporter.otlp.proto.grpc import _timeout_from_env
 from opentelemetry.exporter.otlp.proto.grpc.exporter import (
+    _DEFAULT_TIMEOUT,
     OTLPExporterMixin,
     _get_credentials,
+    _resolve_endpoint_and_insecure,
     environ_to_compression,
 )
 from opentelemetry.metrics import MeterProvider
@@ -25,6 +25,8 @@ from opentelemetry.proto.collector.logs.v1.logs_service_pb2_grpc import (
 )
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_GRPC_LOGS_CREDENTIAL_PROVIDER,
+    OTEL_EXPORTER_OTLP_COMPRESSION,
+    OTEL_EXPORTER_OTLP_HEADERS,
     OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE,
     OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE,
     OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY,
@@ -33,6 +35,9 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_LOGS_HEADERS,
     OTEL_EXPORTER_OTLP_LOGS_INSECURE,
     OTEL_EXPORTER_OTLP_LOGS_TIMEOUT,
+    OTEL_EXPORTER_OTLP_TIMEOUT,
+    parse_float_env_var,
+    parse_string_env_var,
 )
 from opentelemetry.sdk.logs import ReadableLogRecord
 from opentelemetry.sdk.logs.export import (
@@ -66,32 +71,40 @@ class OTLPLogExporter(
         *,
         meter_provider: MeterProvider | None = None,
     ):
-        insecure_logs = environ.get(OTEL_EXPORTER_OTLP_LOGS_INSECURE)
-        if insecure is None and insecure_logs is not None:
-            insecure = insecure_logs.lower() == "true"
+        endpoint, insecure = _resolve_endpoint_and_insecure(
+            endpoint,
+            insecure,
+            endpoint_env_var=OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
+            insecure_env_var=OTEL_EXPORTER_OTLP_LOGS_INSECURE,
+        )
 
-        if not insecure and environ.get(OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE) is not None:
+        if not insecure:
             credentials = _get_credentials(
                 credentials,
-                _OTEL_PYTHON_EXPORTER_OTLP_GRPC_LOGS_CREDENTIAL_PROVIDER,
-                OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE,
-                OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY,
-                OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE,
+                credential_provider_env_var=_OTEL_PYTHON_EXPORTER_OTLP_GRPC_LOGS_CREDENTIAL_PROVIDER,
+                certificate_env_var=OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE,
+                client_key_env_var=OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY,
+                client_certificate_env_var=OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE,
             )
 
-        environ_timeout = _timeout_from_env(OTEL_EXPORTER_OTLP_LOGS_TIMEOUT)
+        if compression is None:
+            compression = (
+                environ_to_compression(OTEL_EXPORTER_OTLP_LOGS_COMPRESSION, OTEL_EXPORTER_OTLP_COMPRESSION)
+                or Compression.NoCompression
+            )
 
-        compression = (
-            environ_to_compression(OTEL_EXPORTER_OTLP_LOGS_COMPRESSION) if compression is None else compression
-        )
+        if timeout is None:
+            timeout = parse_float_env_var(
+                OTEL_EXPORTER_OTLP_LOGS_TIMEOUT, OTEL_EXPORTER_OTLP_TIMEOUT, default=_DEFAULT_TIMEOUT
+            )
 
         OTLPExporterMixin.__init__(
             self,
-            endpoint=endpoint or environ.get(OTEL_EXPORTER_OTLP_LOGS_ENDPOINT),
+            endpoint=endpoint,
             insecure=insecure,
             credentials=credentials,
-            headers=headers or environ.get(OTEL_EXPORTER_OTLP_LOGS_HEADERS),
-            timeout=timeout or environ_timeout,
+            headers=headers or parse_string_env_var(OTEL_EXPORTER_OTLP_LOGS_HEADERS, OTEL_EXPORTER_OTLP_HEADERS),
+            timeout=timeout,
             compression=compression,
             stub=LogsServiceStub,
             result=LogRecordExportResult,

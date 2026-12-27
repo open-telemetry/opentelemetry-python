@@ -170,6 +170,8 @@ class Urllib3HTTPTransport(BaseHTTPTransport):
                 body=data,
                 timeout=urllib3.Timeout(total=timeout) if timeout is not None else None,
                 preload_content=True,
+                # urllib3 < 2.5 ignores the redirect setting of PoolManager retries
+                redirect=False,
             )
         # pylint: disable-next=broad-exception-caught
         except Exception as error:
