@@ -125,8 +125,11 @@ class BatchProcessor(Generic[Telemetry]):
             os.register_at_fork(after_in_child=_after_in_child)
         self._pid = os.getpid()
 
-        metrics.register_queue_size(lambda: len(self._queue))
+        metrics.register_queue_size(self._get_queue_size)
         self._metrics = metrics
+
+    def _get_queue_size(self) -> int:
+        return len(self._queue)
 
     def _should_export_batch(self, batch_strategy: BatchExportStrategy, num_iterations: int) -> bool:
         if not self._queue or self._shutdown_timeout_exceeded:

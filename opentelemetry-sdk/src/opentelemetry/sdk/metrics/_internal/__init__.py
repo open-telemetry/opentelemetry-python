@@ -233,6 +233,9 @@ class Meter(APIMeter):
 
         if not status.already_registered:
             self._measurement_consumer.register_asynchronous_instrument(instrument)
+        else:
+            # pylint: disable-next=protected-access
+            instrument._add_callbacks(callbacks)
 
         if status.conflict:
             # FIXME #2558 go through all views here and check if this
@@ -362,6 +365,9 @@ class Meter(APIMeter):
 
         if not status.already_registered:
             self._measurement_consumer.register_asynchronous_instrument(instrument)
+        else:
+            # pylint: disable-next=protected-access
+            instrument._add_callbacks(callbacks)
 
         if status.conflict:
             # FIXME #2558 go through all views here and check if this
@@ -406,6 +412,9 @@ class Meter(APIMeter):
 
         if not status.already_registered:
             self._measurement_consumer.register_asynchronous_instrument(instrument)
+        else:
+            # pylint: disable-next=protected-access
+            instrument._add_callbacks(callbacks)
 
         if status.conflict:
             # FIXME #2558 go through all views here and check if this

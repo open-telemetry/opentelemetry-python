@@ -13,7 +13,7 @@ import unittest
 import weakref
 from platform import system
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -23,12 +23,17 @@ from opentelemetry.logs import (
 from opentelemetry.sdk._shared_internal import (
     DuplicateFilter,
 )
+from opentelemetry.sdk.environment_variables import (
+    OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
+)
 from opentelemetry.sdk.logs import (
     ReadWriteLogRecord,
 )
 from opentelemetry.sdk.logs.export import (
     BatchLogRecordProcessor,
 )
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.util.instrumentation import InstrumentationScope
@@ -246,6 +251,33 @@ class TestBatchProcessor:
 
         # Then the reference to the processor should no longer exist
         assert weak_ref() is None
+
+    @patch.dict(os.environ, {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    def test_garbage_collected_processors_stop_reporting_queue_metrics(self, batch_processor_class, telemetry):
+        metric_reader = InMemoryMetricReader()
+        meter_provider = MeterProvider(metric_readers=[metric_reader], shutdown_on_exit=False)
+        processors = [batch_processor_class(Mock(), meter_provider=meter_provider) for _ in range(3)]
+        weak_refs = [weakref.ref(processor._batch_processor) for processor in processors]
+
+        def num_queue_data_points() -> list[int]:
+            metrics_data = metric_reader.get_metrics_data()
+            if metrics_data is None:
+                return []
+            return [
+                len(metric.data.data_points)
+                for metric in metrics_data.resource_metrics[0].scope_metrics[0].metrics
+                if ".queue." in metric.name
+            ]
+
+        assert num_queue_data_points() == [3, 3]
+
+        while processors:
+            processors.pop().shutdown()
+        gc.collect()
+
+        assert [weak_ref() for weak_ref in weak_refs] == [None, None, None]
+        assert num_queue_data_points() == []
+        meter_provider.shutdown()
 
     @unittest.skipUnless(
         hasattr(os, "fork") and hasattr(os, "register_at_fork"),
