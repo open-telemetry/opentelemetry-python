@@ -1,5 +1,6 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
+from __future__ import annotations
 
 import logging
 from collections import defaultdict
@@ -22,9 +23,12 @@ from opentelemetry.proto.trace.v1.trace_pb2 import ScopeSpans as PB2ScopeSpans
 from opentelemetry.proto.trace.v1.trace_pb2 import Span as PB2SPan
 from opentelemetry.proto.trace.v1.trace_pb2 import SpanFlags as PB2SpanFlags
 from opentelemetry.proto.trace.v1.trace_pb2 import Status as PB2Status
+from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan
+from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.trace import Link, SpanKind
-from opentelemetry.trace.span import SpanContext, Status, TraceState
+from opentelemetry.trace.span import SpanContext, TraceState
+from opentelemetry.trace.status import Status, StatusCode
 
 # pylint: disable=E1101
 _SPAN_KIND_MAP = {
@@ -33,6 +37,12 @@ _SPAN_KIND_MAP = {
     SpanKind.CLIENT: PB2SPan.SpanKind.SPAN_KIND_CLIENT,
     SpanKind.PRODUCER: PB2SPan.SpanKind.SPAN_KIND_PRODUCER,
     SpanKind.CONSUMER: PB2SPan.SpanKind.SPAN_KIND_CONSUMER,
+}
+
+_STATUS_CODE_MAP = {
+    StatusCode.UNSET: PB2Status.STATUS_CODE_UNSET,
+    StatusCode.OK: PB2Status.STATUS_CODE_OK,
+    StatusCode.ERROR: PB2Status.STATUS_CODE_ERROR,
 }
 
 _logger = logging.getLogger(__name__)
@@ -58,7 +68,9 @@ def _encode_resource_spans(
     #
     # Second loop encodes the data into Protobuf format.
     #
-    sdk_resource_spans = defaultdict(lambda: defaultdict(list))
+    sdk_resource_spans: defaultdict[Resource, defaultdict[InstrumentationScope | None, list[PB2SPan]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
 
     for sdk_span in sdk_spans:
         sdk_resource = sdk_span.resource
@@ -76,7 +88,7 @@ def _encode_resource_spans(
                 PB2ScopeSpans(
                     scope=(_encode_instrumentation_scope(sdk_instrumentation)),
                     spans=pb2_spans,
-                    schema_url=sdk_instrumentation.schema_url if sdk_instrumentation else None,
+                    schema_url=(sdk_instrumentation.schema_url or "") if sdk_instrumentation else "",
                 )
             )
         pb2_resource_spans.append(
@@ -100,14 +112,14 @@ def _span_flags(parent_span_context: SpanContext | None) -> int:
 def _encode_span(sdk_span: ReadableSpan) -> PB2SPan:
     span_context = sdk_span.get_span_context()
     return PB2SPan(
-        trace_id=_encode_trace_id(span_context.trace_id),
-        span_id=_encode_span_id(span_context.span_id),
-        trace_state=_encode_trace_state(span_context.trace_state),
+        trace_id=_encode_trace_id(span_context.trace_id if span_context else 0),
+        span_id=_encode_span_id(span_context.span_id if span_context else 0),
+        trace_state=_encode_trace_state(span_context.trace_state if span_context else None),
         parent_span_id=_encode_parent_id(sdk_span.parent),
         name=sdk_span.name,
         kind=_SPAN_KIND_MAP[sdk_span.kind],
-        start_time_unix_nano=sdk_span.start_time,
-        end_time_unix_nano=sdk_span.end_time,
+        start_time_unix_nano=sdk_span.start_time or 0,
+        end_time_unix_nano=sdk_span.end_time or 0,
         attributes=_encode_attributes(sdk_span.attributes),
         events=_encode_events(sdk_span.events),
         links=_encode_links(sdk_span.links),
@@ -137,7 +149,7 @@ def _encode_events(
     return pb2_events
 
 
-def _encode_links(links: Sequence[Link]) -> Sequence[PB2SPan.Link]:
+def _encode_links(links: Sequence[Link]) -> list[PB2SPan.Link] | None:
     pb2_links = None
     if links:
         pb2_links = []
@@ -154,24 +166,23 @@ def _encode_links(links: Sequence[Link]) -> Sequence[PB2SPan.Link]:
     return pb2_links
 
 
-def _encode_status(status: Status) -> PB2Status | None:
+def _encode_status(status: Status | None) -> PB2Status | None:
     pb2_status = None
     if status is not None:
         pb2_status = PB2Status(
-            code=status.status_code.value,
-            message=status.description,
+            code=_STATUS_CODE_MAP[status.status_code],
+            message=status.description or "",
         )
     return pb2_status
 
 
-def _encode_trace_state(trace_state: TraceState) -> str | None:
-    pb2_trace_state = None
+def _encode_trace_state(trace_state: TraceState | None) -> str:
     if trace_state is not None:
-        pb2_trace_state = ",".join([f"{key}={value}" for key, value in (trace_state.items())])
-    return pb2_trace_state
+        return ",".join([f"{key}={value}" for key, value in trace_state.items()])
+    return ""
 
 
-def _encode_parent_id(context: SpanContext | None) -> bytes | None:
+def _encode_parent_id(context: SpanContext | None) -> bytes:
     if context:
         return _encode_span_id(context.span_id)
-    return None
+    return b""

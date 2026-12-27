@@ -262,3 +262,31 @@ class TestOTLPLogEncoder(unittest.TestCase):
         )
 
         return [log1, log2]
+
+    def test_encode_log_record_with_optional_none_fields(self):
+        log_record = ReadWriteLogRecord(
+            LogRecord(
+                timestamp=None,
+                observed_timestamp=0,
+                context=None,
+                severity_text=None,
+                severity_number=None,
+                body=None,
+                attributes=None,
+                event_name=None,
+            ),
+            resource=SDKResource({}),
+            instrumentation_scope=InstrumentationScope("scope_without_version", version=None),
+        )
+        encoded = encode_logs([log_record])
+        scope_logs = encoded.resource_logs[0].scope_logs[0]
+        self.assertEqual(scope_logs.scope.name, "scope_without_version")
+        self.assertEqual(scope_logs.scope.version, "")
+        self.assertEqual(scope_logs.schema_url, "")
+        pb2_log = scope_logs.log_records[0]
+        self.assertEqual(pb2_log.time_unix_nano, 0)
+        self.assertEqual(pb2_log.span_id, b"")
+        self.assertEqual(pb2_log.trace_id, b"")
+        self.assertEqual(pb2_log.severity_text, "")
+        self.assertEqual(pb2_log.severity_number, 0)
+        self.assertEqual(pb2_log.event_name, "")
