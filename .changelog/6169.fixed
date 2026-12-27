@@ -1,0 +1,1 @@
+`opentelemetry-exporter-otlp-proto-grpc`: honor `http://` endpoint scheme over `OTEL_EXPORTER_*_INSECURE` env vars when `insecure` is not explicitly passed
