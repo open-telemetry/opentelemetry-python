@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Sequence
+from typing import cast
 
 from opentelemetry.exporter.otlp.proto.common._internal import (
     _encode_attributes,
@@ -28,7 +29,7 @@ from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.trace import Link, SpanKind
 from opentelemetry.trace.span import SpanContext, TraceState
-from opentelemetry.trace.status import Status, StatusCode
+from opentelemetry.trace.status import Status
 
 # pylint: disable=E1101
 _SPAN_KIND_MAP = {
@@ -37,12 +38,6 @@ _SPAN_KIND_MAP = {
     SpanKind.CLIENT: PB2SPan.SpanKind.SPAN_KIND_CLIENT,
     SpanKind.PRODUCER: PB2SPan.SpanKind.SPAN_KIND_PRODUCER,
     SpanKind.CONSUMER: PB2SPan.SpanKind.SPAN_KIND_CONSUMER,
-}
-
-_STATUS_CODE_MAP = {
-    StatusCode.UNSET: PB2Status.STATUS_CODE_UNSET,
-    StatusCode.OK: PB2Status.STATUS_CODE_OK,
-    StatusCode.ERROR: PB2Status.STATUS_CODE_ERROR,
 }
 
 _logger = logging.getLogger(__name__)
@@ -170,7 +165,7 @@ def _encode_status(status: Status | None) -> PB2Status | None:
     pb2_status = None
     if status is not None:
         pb2_status = PB2Status(
-            code=_STATUS_CODE_MAP[status.status_code],
+            code=cast("PB2Status.StatusCode.ValueType", status.status_code.value),
             message=status.description or "",
         )
     return pb2_status

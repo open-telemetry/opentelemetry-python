@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from typing import cast
 
 from opentelemetry.exporter.otlp.proto.common._internal import (
     _encode_attributes,
@@ -13,7 +14,6 @@ from opentelemetry.exporter.otlp.proto.common._internal import (
     _encode_trace_id,
     _encode_value,
 )
-from opentelemetry.logs import SeverityNumber
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
     ExportLogsServiceRequest,
 )
@@ -28,34 +28,6 @@ from opentelemetry.proto.logs.v1.logs_pb2 import (
 from opentelemetry.sdk.logs import ReadableLogRecord
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.util.instrumentation import InstrumentationScope
-
-_SEVERITY_NUMBER_MAP = {
-    SeverityNumber.UNSPECIFIED: PB2SeverityNumber.SEVERITY_NUMBER_UNSPECIFIED,
-    SeverityNumber.TRACE: PB2SeverityNumber.SEVERITY_NUMBER_TRACE,
-    SeverityNumber.TRACE2: PB2SeverityNumber.SEVERITY_NUMBER_TRACE2,
-    SeverityNumber.TRACE3: PB2SeverityNumber.SEVERITY_NUMBER_TRACE3,
-    SeverityNumber.TRACE4: PB2SeverityNumber.SEVERITY_NUMBER_TRACE4,
-    SeverityNumber.DEBUG: PB2SeverityNumber.SEVERITY_NUMBER_DEBUG,
-    SeverityNumber.DEBUG2: PB2SeverityNumber.SEVERITY_NUMBER_DEBUG2,
-    SeverityNumber.DEBUG3: PB2SeverityNumber.SEVERITY_NUMBER_DEBUG3,
-    SeverityNumber.DEBUG4: PB2SeverityNumber.SEVERITY_NUMBER_DEBUG4,
-    SeverityNumber.INFO: PB2SeverityNumber.SEVERITY_NUMBER_INFO,
-    SeverityNumber.INFO2: PB2SeverityNumber.SEVERITY_NUMBER_INFO2,
-    SeverityNumber.INFO3: PB2SeverityNumber.SEVERITY_NUMBER_INFO3,
-    SeverityNumber.INFO4: PB2SeverityNumber.SEVERITY_NUMBER_INFO4,
-    SeverityNumber.WARN: PB2SeverityNumber.SEVERITY_NUMBER_WARN,
-    SeverityNumber.WARN2: PB2SeverityNumber.SEVERITY_NUMBER_WARN2,
-    SeverityNumber.WARN3: PB2SeverityNumber.SEVERITY_NUMBER_WARN3,
-    SeverityNumber.WARN4: PB2SeverityNumber.SEVERITY_NUMBER_WARN4,
-    SeverityNumber.ERROR: PB2SeverityNumber.SEVERITY_NUMBER_ERROR,
-    SeverityNumber.ERROR2: PB2SeverityNumber.SEVERITY_NUMBER_ERROR2,
-    SeverityNumber.ERROR3: PB2SeverityNumber.SEVERITY_NUMBER_ERROR3,
-    SeverityNumber.ERROR4: PB2SeverityNumber.SEVERITY_NUMBER_ERROR4,
-    SeverityNumber.FATAL: PB2SeverityNumber.SEVERITY_NUMBER_FATAL,
-    SeverityNumber.FATAL2: PB2SeverityNumber.SEVERITY_NUMBER_FATAL2,
-    SeverityNumber.FATAL3: PB2SeverityNumber.SEVERITY_NUMBER_FATAL3,
-    SeverityNumber.FATAL4: PB2SeverityNumber.SEVERITY_NUMBER_FATAL4,
-}
 
 
 def encode_logs(
@@ -74,7 +46,10 @@ def _encode_log(readable_log_record: ReadableLogRecord) -> PB2LogRecord:
         else _encode_trace_id(readable_log_record.log_record.trace_id)
     )
     severity_number = (
-        _SEVERITY_NUMBER_MAP[readable_log_record.log_record.severity_number]
+        cast(
+            "PB2SeverityNumber.ValueType",
+            readable_log_record.log_record.severity_number.value,
+        )
         if readable_log_record.log_record.severity_number is not None
         else PB2SeverityNumber.SEVERITY_NUMBER_UNSPECIFIED
     )

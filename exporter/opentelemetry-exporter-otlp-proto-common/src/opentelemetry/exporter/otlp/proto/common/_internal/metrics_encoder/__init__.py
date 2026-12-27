@@ -58,12 +58,6 @@ from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 
 _logger = logging.getLogger(__name__)
 
-_AGGREGATION_TEMPORALITY_MAP = {
-    AggregationTemporality.UNSPECIFIED: pb2.AGGREGATION_TEMPORALITY_UNSPECIFIED,
-    AggregationTemporality.DELTA: pb2.AGGREGATION_TEMPORALITY_DELTA,
-    AggregationTemporality.CUMULATIVE: pb2.AGGREGATION_TEMPORALITY_CUMULATIVE,
-}
-
 
 class OTLPMetricExporterMixin:
     def _common_configuration(
@@ -250,9 +244,10 @@ def _encode_metric(metric: Metric, pb2_metric: pb2.Metric) -> None:
                 max=data_point.max,
                 min=data_point.min,
             )
-            pb2_metric.histogram.aggregation_temporality = _AGGREGATION_TEMPORALITY_MAP[
-                metric.data.aggregation_temporality
-            ]
+            pb2_metric.histogram.aggregation_temporality = cast(
+                "pb2.AggregationTemporality.ValueType",
+                metric.data.aggregation_temporality,
+            )
             pb2_metric.histogram.data_points.append(pt)
 
     elif isinstance(metric.data, Sum):
@@ -270,7 +265,10 @@ def _encode_metric(metric: Metric, pb2_metric: pb2.Metric) -> None:
             # note that because sum is a message type, the
             # fields must be set individually rather than
             # instantiating a pb2.Sum and setting it once
-            pb2_metric.sum.aggregation_temporality = _AGGREGATION_TEMPORALITY_MAP[metric.data.aggregation_temporality]
+            pb2_metric.sum.aggregation_temporality = cast(
+                "pb2.AggregationTemporality.ValueType",
+                metric.data.aggregation_temporality,
+            )
             pb2_metric.sum.is_monotonic = metric.data.is_monotonic
             pb2_metric.sum.data_points.append(pt)
 
@@ -307,9 +305,10 @@ def _encode_metric(metric: Metric, pb2_metric: pb2.Metric) -> None:
                 max=data_point.max,
                 min=data_point.min,
             )
-            pb2_metric.exponential_histogram.aggregation_temporality = _AGGREGATION_TEMPORALITY_MAP[
-                metric.data.aggregation_temporality
-            ]
+            pb2_metric.exponential_histogram.aggregation_temporality = cast(
+                "pb2.AggregationTemporality.ValueType",
+                metric.data.aggregation_temporality,
+            )
             pb2_metric.exponential_histogram.data_points.append(pt)
 
     else:
