@@ -100,43 +100,43 @@ class SynchronousMeasurementConsumer(MeasurementConsumer):
             deadline_ns = time_ns() + (timeout_millis * 1e6)
 
             default_timeout_ns = 10000 * 1e6
-            # Buffer async observations until every callback succeeds within the
-            # deadline so a MetricsTimeoutError never leaves stale uncollected
-            # async values in MetricReaderStorage for the next cycle.
-            async_measurements: list[tuple[Measurement, bool]] = []
+            invoked_count = 0
 
-            for async_instrument in self._async_instruments:
-                remaining_time = deadline_ns - time_ns()
-                if remaining_time <= 0:
-                    raise MetricsTimeoutError(
-                        f"Timed out before executing callback for instrument {async_instrument.name}"
-                    )
+            try:
+                for async_instrument in self._async_instruments:
+                    remaining_time = deadline_ns - time_ns()
+                    if remaining_time <= 0:
+                        raise MetricsTimeoutError(
+                            f"Timed out before executing callback for instrument {async_instrument.name}"
+                        )
 
-                if remaining_time < default_timeout_ns:
-                    callback_options = CallbackOptions(timeout_millis=remaining_time / 1e6)
-                else:
-                    # for now, just use the defaults
-                    callback_options = CallbackOptions()
+                    if remaining_time < default_timeout_ns:
+                        callback_options = CallbackOptions(timeout_millis=remaining_time / 1e6)
+                    else:
+                        # for now, just use the defaults
+                        callback_options = CallbackOptions()
 
-                # callback() is a generator function: the user callback
-                # only runs while the loop below iterates it, so the
-                # deadline can only be observed after iteration completes.
-                for measurement in async_instrument.callback(callback_options):
-                    should_sample_exemplar = self._sdk_config.exemplar_filter.should_sample(
-                        measurement.value,
-                        measurement.time_unix_nano,
-                        measurement.attributes,
-                        measurement.context,
-                    )
-                    async_measurements.append((measurement, should_sample_exemplar))
+                    invoked_count += 1
+                    # callback() is a generator function: the user callback
+                    # only runs while the loop below iterates it, so the
+                    # deadline can only be observed after iteration completes.
+                    for measurement in async_instrument.callback(callback_options):
+                        should_sample_exemplar = self._sdk_config.exemplar_filter.should_sample(
+                            measurement.value,
+                            measurement.time_unix_nano,
+                            measurement.attributes,
+                            measurement.context,
+                        )
+                        metric_reader_storage.consume_measurement(measurement, should_sample_exemplar)
 
-                if time_ns() >= deadline_ns:
-                    raise MetricsTimeoutError(
-                        f"Timed out while executing callback for instrument {async_instrument.name}"
-                    )
-
-            for measurement, should_sample_exemplar in async_measurements:
-                metric_reader_storage.consume_measurement(measurement, should_sample_exemplar)
+                    if time_ns() >= deadline_ns:
+                        raise MetricsTimeoutError(
+                            f"Timed out while executing callback for instrument {async_instrument.name}"
+                        )
+            except BaseException:
+                if invoked_count:
+                    metric_reader_storage.discard_async_measurements(self._async_instruments[:invoked_count])
+                raise
 
             result = metric_reader_storage.collect()
 

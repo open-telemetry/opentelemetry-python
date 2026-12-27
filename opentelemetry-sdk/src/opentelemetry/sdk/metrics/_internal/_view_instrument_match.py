@@ -102,6 +102,7 @@ class _ViewInstrumentMatch:
         self._previous_collection_start_nanos = start_time_unix_nano
         self._instrument = instrument
         self._attributes_aggregation: dict[_HashedAttributes, _Aggregation] = {}
+        self._committed_aggregation_count = 0
         self._lock = Lock()
         self._instrument_class_aggregation = instrument_class_aggregation
         self._name = self._view._name or self._instrument.name
@@ -215,6 +216,16 @@ class _ViewInstrumentMatch:
         self._attributes_aggregation[aggr_key] = aggregation
         return aggregation
 
+    def discard_pending(self) -> None:
+        if isinstance(self._aggregation, _DropAggregation):
+            return
+
+        with self._lock:
+            while len(self._attributes_aggregation) > self._committed_aggregation_count:
+                self._attributes_aggregation.popitem()
+            for aggregation in self._attributes_aggregation.values():
+                aggregation.discard()
+
     def collect(
         self,
         collection_aggregation_temporality: AggregationTemporality,
@@ -228,6 +239,7 @@ class _ViewInstrumentMatch:
             aggregations = self._attributes_aggregation
             if self._reset_on_collect and collection_aggregation_temporality is AggregationTemporality.DELTA:
                 self._attributes_aggregation = {}
+            self._committed_aggregation_count = len(self._attributes_aggregation)
 
             self._previous_collection_start_nanos = collection_start_nanos
 

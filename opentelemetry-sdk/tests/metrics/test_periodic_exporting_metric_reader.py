@@ -12,6 +12,7 @@ from logging import WARNING
 from threading import Event
 from time import sleep, time_ns
 from typing import cast
+from unittest import TestCase
 from unittest.mock import Mock, patch
 
 import pytest
@@ -520,6 +521,8 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
 
         mp.shutdown()
 
+
+class TestPeriodicExportingMetricReaderTimeout(TestCase):
     def test_observable_counter_does_not_double_count_after_ticker_timeout(self):
         exported_values: list[float] = []
         second_export_done = Event()
@@ -548,23 +551,29 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
                 return True
 
         exporter = _SignalExporter()
-        pmr = PeriodicExportingMetricReader(
-            exporter,
-            export_interval_millis=40,
-            export_timeout_millis=15,
-        )
-        mp = MeterProvider(metric_readers=[pmr], shutdown_on_exit=False)
-
+        now_ns = 0
         calls = 0
 
         def callback(_options):
-            nonlocal calls
+            nonlocal calls, now_ns
             calls += 1
             if calls == 1:
-                sleep(0.05)
+                now_ns += int(20 * 1e6)
             return [Observation(100)]
 
-        with self.assertLogs(level=WARNING) as logs:
+        with (
+            patch(
+                "opentelemetry.sdk.metrics._internal.measurement_consumer.time_ns",
+                side_effect=lambda: now_ns,
+            ),
+            self.assertLogs(level=WARNING) as logs,
+        ):
+            pmr = PeriodicExportingMetricReader(
+                exporter,
+                export_interval_millis=10,
+                export_timeout_millis=15,
+            )
+            mp = MeterProvider(metric_readers=[pmr], shutdown_on_exit=False)
             try:
                 mp.get_meter("test.periodic.timeout").create_observable_counter(
                     "periodic_total",
