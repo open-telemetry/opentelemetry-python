@@ -1,2 +1,2 @@
-pytest-benchmark==4.0.0
+pylint==4.0.9
 -r test-requirements.txt

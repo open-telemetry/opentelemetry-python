@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: replace `ctypes` buffer allocations with `math.frexp` in exponential histogram mapping

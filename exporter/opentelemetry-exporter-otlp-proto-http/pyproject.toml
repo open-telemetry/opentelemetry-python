@@ -60,6 +60,14 @@ requests = [
   "opentelemetry-exporter-http-transport[requests] == 0.68b0.dev",
 ]
 
+[dependency-groups]
+lint = [
+  "pylint",
+  "pytest",
+  "mocket",
+  "opentelemetry-test-utils",
+]
+
 [tool.hatch.version]
 path = "src/opentelemetry/exporter/otlp/proto/http/version/__init__.py"
 

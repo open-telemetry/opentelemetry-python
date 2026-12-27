@@ -5,7 +5,7 @@
 #
 # To use, update PROTO_REPO_BRANCH_OR_COMMIT variable below to a commit hash or
 # tag in opentelemtry-proto repo that you want to build off of. Then, just run
-# this script to update the proto files. Commit the changes as well as any
+# `tox -e generate-proto-json` to update the proto files. Commit the changes as well as any
 # fixes needed in the OTLP exporter.
 #
 # Optional envars:
@@ -21,11 +21,7 @@ PROTO_REPO_DIR=${PROTO_REPO_DIR:-"/tmp/opentelemetry-proto"}
 repo_root="$(git rev-parse --show-toplevel)"
 
 protoc() {
-    uvx -c $repo_root/gen-requirements.txt \
-        --python 3.12 \
-        --from grpcio-tools \
-        --with "$repo_root/codegen/opentelemetry-codegen-json" \
-        python -m grpc_tools.protoc "$@"
+    python -m grpc_tools.protoc "$@"
 }
 
 protoc --version

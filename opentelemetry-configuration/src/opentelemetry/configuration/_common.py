@@ -7,6 +7,8 @@ import dataclasses
 import inspect
 import logging
 import math
+import os
+import re
 from collections.abc import Callable
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
@@ -447,6 +449,10 @@ def _parse_otlp_file_output_stream(output_stream: str | None) -> str | None:
                 "otlp_file_development exporter. Path must be a file, "
                 "not a directory."
             )
+        if os.name == "nt" and re.match(r"/[A-Za-z]:/", path):
+            # Windows drive-letter file URIs have a leading slash that is
+            # not part of the filesystem path.
+            path = path[1:]
         return path
     raise ConfigurationError(
         f"Unsupported output_stream '{output_stream}' for otlp_file_development "
