@@ -101,6 +101,7 @@ from opentelemetry.sdk.metrics.export import MetricExportResult, MetricsData
 from opentelemetry.sdk.resources import Resource as SDKResource
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExportResult
+from opentelemetry.sdk.util import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
 )
@@ -448,10 +449,10 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         if not self._insecure:
             self._credentials = _get_credentials(self._credentials)
 
-        self._component_type = component_type or type(self)
+        self._component_id = ComponentId.create(component_type or type(self))
         self._signal: Literal["traces", "metrics", "logs"] = signal
         self._metrics = create_exporter_metrics(
-            self._component_type,
+            self._component_id,
             signal,
             self._endpoint,
             meter_provider,
@@ -606,7 +607,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
 
     def _set_meter_provider(self, meter_provider: MeterProvider) -> None:
         self._metrics = create_exporter_metrics(
-            self._component_type,
+            self._component_id,
             self._signal,
             self._endpoint,
             meter_provider,

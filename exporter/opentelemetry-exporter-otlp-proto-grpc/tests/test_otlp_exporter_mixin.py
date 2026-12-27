@@ -951,6 +951,16 @@ class TestOTLPExporterMixin(TestCase):
         self.assertEqual(attributes["otel.component.type"], "OTLPSpanExporterForTesting")
         self.assertTrue(attributes["otel.component.name"].startswith("OTLPSpanExporterForTesting/"))
 
+    @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    def test_component_name_kept_after_set_meter_provider(self):
+        exporter = OTLPSpanExporterForTesting(insecure=True)
+        self.addCleanup(exporter.shutdown)
+
+        # pylint: disable=protected-access
+        component_name = exporter._metrics._standard_attrs["otel.component.name"]
+        exporter._set_meter_provider(MeterProvider())
+        self.assertEqual(exporter._metrics._standard_attrs["otel.component.name"], component_name)
+
     def assert_standard_metric_attrs(self, attributes):
         self.assertEqual(attributes["otel.component.type"], "otlp_grpc_span_exporter")
         self.assertTrue(attributes["otel.component.name"].startswith("otlp_grpc_span_exporter/"))

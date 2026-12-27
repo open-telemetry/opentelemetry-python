@@ -44,6 +44,7 @@ from opentelemetry.sdk.logs.export import (
     LogRecordExporter,
     LogRecordExportResult,
 )
+from opentelemetry.sdk.util import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
 )
@@ -167,7 +168,7 @@ class OTLPLogExporter(LogRecordExporter):
         self._shutdown = False
 
         self._metrics = create_exporter_metrics(
-            OtelComponentTypeValues.OTLP_HTTP_LOG_EXPORTER,
+            ComponentId.create(OtelComponentTypeValues.OTLP_HTTP_LOG_EXPORTER),
             "logs",
             self._endpoint,
             meter_provider,

@@ -16,6 +16,9 @@ from typing import Any, TypeVar, overload
 
 from typing_extensions import Self, deprecated
 
+# pylint: disable-next=useless-import-alias
+from opentelemetry.sdk.util._component_id import ComponentId as ComponentId
+
 _T = TypeVar("_T")
 _KT = TypeVar("_KT")
 _VT = TypeVar("_VT")

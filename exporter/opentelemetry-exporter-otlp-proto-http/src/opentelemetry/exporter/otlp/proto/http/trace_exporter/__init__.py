@@ -42,6 +42,7 @@ from opentelemetry.sdk.environment_variables import (
 )
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
+from opentelemetry.sdk.util import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
 )
@@ -162,7 +163,7 @@ class OTLPSpanExporter(SpanExporter):
         self._shutdown = False
 
         self._metrics = create_exporter_metrics(
-            OtelComponentTypeValues.OTLP_HTTP_SPAN_EXPORTER,
+            ComponentId.create(OtelComponentTypeValues.OTLP_HTTP_SPAN_EXPORTER),
             "traces",
             self._endpoint,
             meter_provider,
