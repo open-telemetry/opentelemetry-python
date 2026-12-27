@@ -21,6 +21,15 @@ _DICT_FULL_MESSAGE = "Attributes dict is full. Dropping new key-value pairs."
 _MAX_NESTING_DEPTH = 20
 
 
+class _AttributeCleaningState:
+    __slots__ = ("max_value_length", "ancestors", "depth")
+
+    def __init__(self, max_value_length: int | None):
+        self.max_value_length = max_value_length
+        self.ancestors: set[int] = set()
+        self.depth = 0
+
+
 class _AttributeValueTooDeepError(Exception):
     """Raised when an attribute value exceeds the supported nesting depth."""
 
@@ -36,24 +45,10 @@ def _is_non_custom_str(key: Any) -> bool:
     return type(key).__str__ is not object.__str__ or type(key).__repr__ is not object.__repr__
 
 
-def _clean_attribute_scalar(
-    value: str | bytes | bytearray,
-    max_value_length: int | None,
-) -> str | bytes:
-    if max_value_length is not None and len(value) > max_value_length:
-        _logger.warning(
-            "%s attribute value exceeds max length of %d, truncating.",
-            "Byte array" if isinstance(value, (bytes, bytearray)) else "String",
-            max_value_length,
-        )
-        value = value[:max_value_length]
-    return bytes(value) if isinstance(value, bytearray) else value
-
-
-# pylint: disable-next=too-many-branches,too-many-return-statements
+# pylint: disable-next=too-many-branches,too-many-return-statements,too-many-statements
 def _clean_attribute_value(
     value: types.AnyValue,
-    max_value_length: int | None,
+    max_value_length: int | None | _AttributeCleaningState,
 ) -> types.AnyValue:
     """Recursively checks if an attribute value is valid and cleans it if required.
 
@@ -65,78 +60,74 @@ def _clean_attribute_value(
     Returns:
         The recursively cleaned AnyValue.
     """
-    # Fast path for exact types. Subclasses and values that need truncating are handled below.
+    # Keep main's scalar ordering; only inspect internal state when it exists.
     # pylint: disable=unidiomatic-typecheck
-    if type(value) is str:
-        if max_value_length is None or len(value) <= max_value_length:
+    if type(value) in (str, bytes):
+        if max_value_length is None or (
+            isinstance(max_value_length, _AttributeCleaningState) and max_value_length.max_value_length is None
+        ):
             return value
     elif type(value) in _PASSTHROUGH_TYPES:
         return value
-    elif type(value) is bytes:
-        if max_value_length is None or len(value) <= max_value_length:
-            return value
-
-    if isinstance(value, (NoneType, bool, int, float)):
+    if value is None or isinstance(value, (NoneType, bool, int, float)):
         return value
+
+    max_length = (
+        max_value_length.max_value_length if isinstance(max_value_length, _AttributeCleaningState) else max_value_length
+    )
+
     if isinstance(value, (str, bytes, bytearray)):
-        return _clean_attribute_scalar(value, max_value_length)
-    try:
-        return _clean_attribute_value_impl(value, max_value_length, 0, None)
-    except _CyclicAttributeValueError:
-        _logger.warning("Cyclic attribute value detected. Replacing value with None.")
-        return None
-    except _AttributeValueTooDeepError:
-        _logger.warning(
-            "Attribute value exceeds the maximum nesting depth of %d. Replacing value with None.",
-            _MAX_NESTING_DEPTH,
-        )
-        return None
-
-
-# pylint: disable-next=too-many-branches,too-many-return-statements
-def _clean_attribute_value_impl(
-    value: types.AnyValue,
-    max_value_length: int | None,
-    depth: int,
-    ancestors: set[int] | None,
-) -> types.AnyValue:
-    # Keep the recursive hot path consistent with _clean_attribute_value.
-    # pylint: disable=unidiomatic-typecheck
-    if type(value) is str:
-        if max_value_length is None or len(value) <= max_value_length:
-            return value
-    elif type(value) in _PASSTHROUGH_TYPES:
-        return value
-    elif type(value) is bytes:
-        if max_value_length is None or len(value) <= max_value_length:
-            return value
-
-    if isinstance(value, (NoneType, bool, int, float)):
-        return value
-    if isinstance(value, (str, bytes, bytearray)):
-        return _clean_attribute_scalar(value, max_value_length)
+        if max_length is not None and len(value) > max_length:
+            _logger.warning(
+                "%s attribute value exceeds max length of %d, truncating.",
+                "Byte array" if isinstance(value, (bytes, bytearray)) else "String",
+                max_length,
+            )
+            value = value[:max_length]
+        return bytes(value) if isinstance(value, bytearray) else value
     if isinstance(value, (Sequence, Mapping)):
-        if depth >= _MAX_NESTING_DEPTH:
-            raise _AttributeValueTooDeepError
-        if ancestors is None:
-            ancestors = set()
+        root = not isinstance(max_value_length, _AttributeCleaningState)
+        state = (
+            max_value_length
+            if isinstance(max_value_length, _AttributeCleaningState)
+            else _AttributeCleaningState(max_length)
+        )
+        depth = state.depth
         value_id = id(value)
-        if value_id in ancestors:
-            raise _CyclicAttributeValueError
-        ancestors.add(value_id)
+        added = False
         try:
+            if depth >= _MAX_NESTING_DEPTH:
+                raise _AttributeValueTooDeepError
+            if value_id in state.ancestors:
+                raise _CyclicAttributeValueError
+            state.ancestors.add(value_id)
+            state.depth = depth + 1
+            added = True
             if isinstance(value, Sequence):
-                return tuple(_clean_attribute_value_impl(v, max_value_length, depth + 1, ancestors) for v in value)
+                return tuple(_clean_attribute_value(v, state) for v in value)
             cleaned_mapping: dict[str, types.AnyValue] = {}
             for key, val in value.items():
                 cleaned_key = _clean_attribute_key(key)
                 if cleaned_key is not None:
-                    cleaned_mapping[cleaned_key] = _clean_attribute_value_impl(
-                        val, max_value_length, depth + 1, ancestors
-                    )
+                    cleaned_mapping[cleaned_key] = _clean_attribute_value(val, state)
             return cleaned_mapping
+        except _CyclicAttributeValueError:
+            if not root:
+                raise
+            _logger.warning("Cyclic attribute value detected. Replacing value with None.")
+            return None
+        except _AttributeValueTooDeepError:
+            if not root:
+                raise
+            _logger.warning(
+                "Attribute value exceeds the maximum nesting depth of %d. Replacing value with None.",
+                _MAX_NESTING_DEPTH,
+            )
+            return None
         finally:
-            ancestors.remove(value_id)
+            if added:
+                state.depth = depth
+                state.ancestors.remove(value_id)
     if TYPE_CHECKING:
         assert_never(value)
     _logger.warning(
@@ -166,19 +157,6 @@ def _clean_attribute_key(key: object) -> str | None:
             return str(key)
         return None
     return key
-
-
-def _clean_attributes(
-    attributes: Mapping[str, types.AnyValue],
-    max_value_length: int | None,
-) -> dict[str, types.AnyValue]:
-    """Clean each top-level value independently so one bad value is isolated."""
-    cleaned_attributes: dict[str, types.AnyValue] = {}
-    for key, value in attributes.items():
-        cleaned_key = _clean_attribute_key(key)
-        if cleaned_key is not None:
-            cleaned_attributes[cleaned_key] = _clean_attribute_value(value, max_value_length)
-    return cleaned_attributes
 
 
 class BoundedAttributes(MutableMapping[str, types.AnyValue]):
@@ -280,7 +258,25 @@ class BoundedAttributes(MutableMapping[str, types.AnyValue]):
                 self.dropped += len(attributes)
             return
         # Iterate, clean and log outside the lock
-        cleaned_attributes = _clean_attributes(attributes, self.max_value_len)
+        cleaned_attributes: dict[str, types.AnyValue] = {}
+        for key, value in attributes.items():
+            if not key:
+                _logger.warning(
+                    "invalid attribute key `%s`. must be non-empty string. Dropping key from attributes.",
+                    key,
+                )
+                continue
+            # Spec says to convert unknown types to strings if possible.
+            if not isinstance(key, str):
+                _logger.warning(
+                    "Invalid type `%s` for attribute key `%s`, must be a str. Key's `__str__/__repr__` method will be called if it exists, otherwise the key/value pair will be dropped.",
+                    type(key),
+                    key,
+                )
+                if not _is_non_custom_str(key):
+                    continue
+                key = str(key)
+            cleaned_attributes[key] = _clean_attribute_value(value, self.max_value_len)
         log_full = False
         with self._lock:
             self.dropped += len(attributes) - len(cleaned_attributes)
