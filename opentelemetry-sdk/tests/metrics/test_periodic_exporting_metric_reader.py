@@ -318,6 +318,34 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
 
     @pytest.mark.skipif(
         not hasattr(os, "fork") or not hasattr(os, "register_at_fork"),
+        reason="requires fork and register_at_fork",
+    )
+    def test_child_restarts_readers_after_collection_locks_are_reset(self):
+        readers = [PeriodicExportingMetricReader(FakeMetricsExporter()) for _ in range(2)]
+        provider = MeterProvider(metric_readers=readers, shutdown_on_exit=False)
+        self.addCleanup(provider.shutdown)
+        provider.get_meter("test").create_counter("requests").add(1)
+        consumer = provider._measurement_consumer
+        inherited = consumer._lock
+        started = []
+        start = Thread.start
+
+        def check_start(thread):
+            # Observe startup synchronously, without relying on the ticker interval.
+            if any(thread is reader._daemon_thread for reader in readers):
+                started.append(consumer._lock is not inherited)
+            start(thread)
+
+        with inherited, patch.object(Thread, "start", check_start):
+            pid = os.fork()
+            if pid == 0:
+                os._exit(0 if started == [True, True] else 1)
+
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 0, "reader started before child lock reset")
+
+    @pytest.mark.skipif(
+        not hasattr(os, "fork") or not hasattr(os, "register_at_fork"),
         reason="needs fork and register_at_fork",
     )
     def test_garbage_collected_processor_does_not_crash_on_fork(self):
