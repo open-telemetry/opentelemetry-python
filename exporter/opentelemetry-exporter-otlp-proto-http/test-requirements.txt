@@ -1,7 +1,7 @@
 asgiref==3.12.1
 certifi==2026.10.19
 charset-normalizer==3.5.3
-googleapis-common-protos==1.75.0
+googleapis-common-protos==1.76.0
 idna==3.20
 iniconfig==2.3.1
 mocket==3.14.1
