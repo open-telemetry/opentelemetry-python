@@ -942,14 +942,15 @@ class TestOTLPExporterMixin(TestCase):
         self.assertEqual(mock_trace_service.num_requests, 1)
 
     @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
-    def test_component_type_defaults_to_class_name(self):
+    def test_component_type_defaults_to_qualified_class_name(self):
         exporter = OTLPSpanExporterForTesting(insecure=True, component_type=None)
         self.addCleanup(exporter.shutdown)
 
         # pylint: disable-next=protected-access
         attributes = exporter._metrics._standard_attrs
-        self.assertEqual(attributes["otel.component.type"], "OTLPSpanExporterForTesting")
-        self.assertTrue(attributes["otel.component.name"].startswith("OTLPSpanExporterForTesting/"))
+        type_name = f"{__name__}.OTLPSpanExporterForTesting"
+        self.assertEqual(attributes["otel.component.type"], type_name)
+        self.assertTrue(attributes["otel.component.name"].startswith(f"{type_name}/"))
 
     @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
     def test_component_name_kept_after_set_meter_provider(self):

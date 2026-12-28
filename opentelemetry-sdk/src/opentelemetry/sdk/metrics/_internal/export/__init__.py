@@ -26,6 +26,7 @@ from opentelemetry.context import (
     set_value,
 )
 from opentelemetry.metrics import MeterProvider, NoOpMeterProvider
+from opentelemetry.sdk._component import ComponentId
 from opentelemetry.sdk.environment_variables import (
     OTEL_METRIC_EXPORT_INTERVAL,
     OTEL_METRIC_EXPORT_TIMEOUT,
@@ -62,7 +63,6 @@ from opentelemetry.sdk.metrics._internal.point import (
     MetricsData,
     ScopeMetrics,
 )
-from opentelemetry.sdk.util import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
 )
@@ -378,7 +378,9 @@ class MetricReader(ABC):
             for typ, limit in cardinality_limits.items():
                 self._instrument_class_cardinality_limit[_validate_cardinality_limit(typ, limit)] = limit
 
-        self._otel_component_id = ComponentId.create(otel_component_type or type(self))
+        self._otel_component_id = ComponentId.create(
+            otel_component_type.value if otel_component_type is not None else type(self)
+        )
         self._metrics = create_metric_reader_metrics(
             self._otel_component_id,
             NoOpMeterProvider(),

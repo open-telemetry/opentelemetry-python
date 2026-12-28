@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Literal, Protocol
 
 from opentelemetry.metrics import CallbackOptions, MeterProvider, Observation
-from opentelemetry.sdk.util import ComponentId
+from opentelemetry.sdk._component import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OTEL_COMPONENT_NAME,
     OTEL_COMPONENT_TYPE,
@@ -56,7 +56,7 @@ class ProcessorMetrics:
         meter = meter_provider.get_meter("opentelemetry-sdk")
         self._meter = meter
 
-        component_id = ComponentId.create(component_type)
+        component_id = ComponentId.create(component_type.value)
         self._standard_attrs = {
             OTEL_COMPONENT_TYPE: component_id.type,
             OTEL_COMPONENT_NAME: component_id.name,

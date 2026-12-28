@@ -4,7 +4,7 @@
 from typing import Protocol
 
 from opentelemetry.metrics import MeterProvider
-from opentelemetry.sdk.util import ComponentId
+from opentelemetry.sdk._component import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OTEL_COMPONENT_NAME,
     OTEL_COMPONENT_TYPE,

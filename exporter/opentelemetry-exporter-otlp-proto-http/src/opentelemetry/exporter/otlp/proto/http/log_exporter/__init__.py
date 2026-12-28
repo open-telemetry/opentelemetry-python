@@ -26,6 +26,7 @@ from opentelemetry.exporter.otlp.proto.http._common import (
     _resolve_timeout,
 )
 from opentelemetry.metrics import MeterProvider
+from opentelemetry.sdk._component import ComponentId
 from opentelemetry.sdk._shared_internal import DuplicateFilter
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_HTTP_LOGS_CREDENTIAL_PROVIDER,
@@ -44,7 +45,6 @@ from opentelemetry.sdk.logs.export import (
     LogRecordExporter,
     LogRecordExportResult,
 )
-from opentelemetry.sdk.util import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
 )
@@ -168,7 +168,7 @@ class OTLPLogExporter(LogRecordExporter):
         self._shutdown = False
 
         self._metrics = create_exporter_metrics(
-            ComponentId.create(OtelComponentTypeValues.OTLP_HTTP_LOG_EXPORTER),
+            ComponentId.create(OtelComponentTypeValues.OTLP_HTTP_LOG_EXPORTER.value),
             "logs",
             self._endpoint,
             meter_provider,

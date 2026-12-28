@@ -143,7 +143,7 @@ class TestInMemoryMetricReader(TestCase):
         )
 
     @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
-    @patch("opentelemetry.sdk.util._component_id._component_counter", new_callable=collections.Counter)
+    @patch("opentelemetry.sdk._component._component_counter", new_callable=collections.Counter)
     def test_component_id(self, _):
         class CustomMetricReader(InMemoryMetricReader):
             pass
@@ -167,7 +167,7 @@ class TestInMemoryMetricReader(TestCase):
                 (metric,) = scope_metrics.metrics
                 self.assertEqual(metric.name, "otel.sdk.metric_reader.collection.duration")
                 attributes = metric.data.data_points[0].attributes
-                type_name = reader_class.__qualname__
+                type_name = f"{reader_class.__module__}.{reader_class.__qualname__}"
                 self.assertEqual(attributes["otel.component.type"], type_name)
                 self.assertEqual(attributes["otel.component.name"], f"{type_name}/{expected_count}")
 

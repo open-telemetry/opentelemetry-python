@@ -56,6 +56,7 @@ from opentelemetry.proto.resource.v1.resource_pb2 import Resource  # noqa: F401
 from opentelemetry.proto.resource.v1.resource_pb2 import (
     Resource as PB2Resource,
 )
+from opentelemetry.sdk._component import ComponentId
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER,
     OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE,
@@ -81,7 +82,6 @@ from opentelemetry.sdk.metrics.export import (  # noqa: F401
     Histogram as HistogramType,
 )
 from opentelemetry.sdk.resources import Resource as SDKResource
-from opentelemetry.sdk.util import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
 )
@@ -223,7 +223,7 @@ class OTLPMetricExporter(MetricExporter):
         self._max_request_size = _DEFAULT_MAX_REQUEST_SIZE if max_request_size is None else max_request_size
         self._shutdown = False
 
-        self._component_id = ComponentId.create(OtelComponentTypeValues.OTLP_HTTP_METRIC_EXPORTER)
+        self._component_id = ComponentId.create(OtelComponentTypeValues.OTLP_HTTP_METRIC_EXPORTER.value)
         self._metrics = create_exporter_metrics(
             self._component_id,
             "metrics",
