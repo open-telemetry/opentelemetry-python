@@ -21,15 +21,6 @@ _DICT_FULL_MESSAGE = "Attributes dict is full. Dropping new key-value pairs."
 _MAX_NESTING_DEPTH = 20
 
 
-class _AttributeCleaningState:
-    __slots__ = ("max_value_length", "ancestors", "depth")
-
-    def __init__(self, max_value_length: int | None):
-        self.max_value_length = max_value_length
-        self.ancestors: set[int] = set()
-        self.depth = 0
-
-
 class _AttributeValueTooDeepError(Exception):
     """Raised when an attribute value exceeds the supported nesting depth."""
 
@@ -45,10 +36,24 @@ def _is_non_custom_str(key: Any) -> bool:
     return type(key).__str__ is not object.__str__ or type(key).__repr__ is not object.__repr__
 
 
-# pylint: disable-next=too-many-branches,too-many-return-statements,too-many-statements
+@overload
+def _clean_attribute_value(
+    value: Mapping[str, types.AnyValue],
+    max_value_length: int | None,
+) -> Mapping[str, types.AnyValue]: ...
+
+
+@overload
 def _clean_attribute_value(
     value: types.AnyValue,
-    max_value_length: int | None | _AttributeCleaningState,
+    max_value_length: int | None,
+) -> types.AnyValue: ...
+
+
+# pylint: disable-next=too-many-branches,too-many-return-statements
+def _clean_attribute_value(
+    value: types.AnyValue,
+    max_value_length: int | None,
 ) -> types.AnyValue:
     """Recursively checks if an attribute value is valid and cleans it if required.
 
@@ -60,74 +65,33 @@ def _clean_attribute_value(
     Returns:
         The recursively cleaned AnyValue.
     """
-    # Keep main's scalar ordering; only inspect internal state when it exists.
+    # Fast path for exact types. Subclasses and values that need truncating are handled below.
     # pylint: disable=unidiomatic-typecheck
-    if type(value) in (str, bytes):
-        if max_value_length is None or (
-            isinstance(max_value_length, _AttributeCleaningState) and max_value_length.max_value_length is None
-        ):
+    if type(value) is str:
+        if max_value_length is None or len(value) <= max_value_length:
             return value
     elif type(value) in _PASSTHROUGH_TYPES:
         return value
-    if value is None or isinstance(value, (NoneType, bool, int, float)):
+    elif type(value) is bytes:
+        if max_value_length is None or len(value) <= max_value_length:
+            return value
+
+    if isinstance(value, (NoneType, bool, int, float)):
         return value
-
-    max_length = (
-        max_value_length.max_value_length if isinstance(max_value_length, _AttributeCleaningState) else max_value_length
-    )
-
     if isinstance(value, (str, bytes, bytearray)):
-        if max_length is not None and len(value) > max_length:
+        if max_value_length is not None and len(value) > max_value_length:
             _logger.warning(
                 "%s attribute value exceeds max length of %d, truncating.",
                 "Byte array" if isinstance(value, (bytes, bytearray)) else "String",
-                max_length,
+                max_value_length,
             )
-            value = value[:max_length]
+            value = value[:max_value_length]
         return bytes(value) if isinstance(value, bytearray) else value
     if isinstance(value, (Sequence, Mapping)):
-        root = not isinstance(max_value_length, _AttributeCleaningState)
-        state = (
-            max_value_length
-            if isinstance(max_value_length, _AttributeCleaningState)
-            else _AttributeCleaningState(max_length)
-        )
-        depth = state.depth
-        value_id = id(value)
-        added = False
         try:
-            if depth >= _MAX_NESTING_DEPTH:
-                raise _AttributeValueTooDeepError
-            if value_id in state.ancestors:
-                raise _CyclicAttributeValueError
-            state.ancestors.add(value_id)
-            state.depth = depth + 1
-            added = True
-            if isinstance(value, Sequence):
-                return tuple(_clean_attribute_value(v, state) for v in value)
-            cleaned_mapping: dict[str, types.AnyValue] = {}
-            for key, val in value.items():
-                cleaned_key = _clean_attribute_key(key)
-                if cleaned_key is not None:
-                    cleaned_mapping[cleaned_key] = _clean_attribute_value(val, state)
-            return cleaned_mapping
-        except _CyclicAttributeValueError:
-            if not root:
-                raise
-            _logger.warning("Cyclic attribute value detected. Replacing value with None.")
-            return None
-        except _AttributeValueTooDeepError:
-            if not root:
-                raise
-            _logger.warning(
-                "Attribute value exceeds the maximum nesting depth of %d. Replacing value with None.",
-                _MAX_NESTING_DEPTH,
-            )
-            return None
-        finally:
-            if added:
-                state.depth = depth
-                state.ancestors.remove(value_id)
+            return _clean_attribute_containers(value, max_value_length, 0, None)
+        except (_CyclicAttributeValueError, _AttributeValueTooDeepError) as error:
+            return _warn_and_replace_value(error)
     if TYPE_CHECKING:
         assert_never(value)
     _logger.warning(
@@ -140,6 +104,65 @@ def _clean_attribute_value(
     return None
 
 
+def _clean_attribute_containers(
+    value: types.AnyValue,
+    max_value_length: int | None,
+    depth: int,
+    ancestors: set[int] | None,
+) -> types.AnyValue:
+    """Bound nesting and reject cycles while traversing container attributes.
+
+    Only containers are traversed here. Nested non-container values are handed
+    to ``_clean_attribute_value``, so the existing scalar, byte array, key and
+    invalid-type behaviour is unchanged and stays in one place.
+    """
+    if not isinstance(value, (Sequence, Mapping)) or isinstance(value, (str, bytes, bytearray)):
+        return _clean_attribute_value(value, max_value_length)
+
+    if depth >= _MAX_NESTING_DEPTH:
+        raise _AttributeValueTooDeepError
+
+    if ancestors is None:
+        ancestors = set()
+
+    value_id = id(value)
+    if value_id in ancestors:
+        raise _CyclicAttributeValueError
+
+    ancestors.add(value_id)
+    try:
+        if isinstance(value, Sequence):
+            return tuple(
+                _clean_attribute_value(item, max_value_length)
+                if not isinstance(item, (Sequence, Mapping)) or isinstance(item, (str, bytes, bytearray))
+                else _clean_attribute_containers(item, max_value_length, depth + 1, ancestors)
+                for item in value
+            )
+        cleaned_mapping: dict[str, types.AnyValue] = {}
+        for key, item in value.items():
+            cleaned_key = _clean_attribute_key(key)
+            if cleaned_key is None:
+                continue
+            if isinstance(item, (Sequence, Mapping)) and not isinstance(item, (str, bytes, bytearray)):
+                cleaned_mapping[cleaned_key] = _clean_attribute_containers(item, max_value_length, depth + 1, ancestors)
+            else:
+                cleaned_mapping[cleaned_key] = _clean_attribute_value(item, max_value_length)
+        return cleaned_mapping
+    finally:
+        ancestors.remove(value_id)
+
+
+def _warn_and_replace_value(error: Exception) -> types.AnyValue:
+    if isinstance(error, _CyclicAttributeValueError):
+        _logger.warning("Cyclic attribute value detected. Replacing value with None.")
+        return None
+    _logger.warning(
+        "Attribute value exceeds the maximum nesting depth of %d. Replacing value with None.",
+        _MAX_NESTING_DEPTH,
+    )
+    return None
+
+
 def _clean_attribute_key(key: object) -> str | None:
     if not key:
         _logger.warning(
@@ -147,6 +170,7 @@ def _clean_attribute_key(key: object) -> str | None:
             key,
         )
         return None
+    # Spec says to convert unknown types to strings if possible (here and below too).
     if not isinstance(key, str):
         _logger.warning(
             "Invalid type `%s` for attribute key `%s`, must be a str. Key's `__str__/__repr__` method will be called if it exists, otherwise the key/value pair will be dropped.",
