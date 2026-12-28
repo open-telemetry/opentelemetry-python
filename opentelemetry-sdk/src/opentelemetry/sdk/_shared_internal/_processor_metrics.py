@@ -11,7 +11,6 @@ from opentelemetry.sdk._component import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OTEL_COMPONENT_NAME,
     OTEL_COMPONENT_TYPE,
-    OtelComponentTypeValues,
 )
 from opentelemetry.semconv._incubating.metrics.otel_metrics import (
     OTEL_SDK_PROCESSOR_LOG_QUEUE_CAPACITY,
@@ -46,8 +45,8 @@ class NoOpProcessorMetrics:
 class ProcessorMetrics:
     def __init__(
         self,
+        component_id: ComponentId,
         signal: Literal["traces", "logs"],
-        component_type: OtelComponentTypeValues,
         meter_provider: MeterProvider,
         *,
         capacity: int | None = None,
@@ -56,7 +55,6 @@ class ProcessorMetrics:
         meter = meter_provider.get_meter("opentelemetry-sdk")
         self._meter = meter
 
-        component_id = ComponentId.create(component_type.value)
         self._standard_attrs = {
             OTEL_COMPONENT_TYPE: component_id.type,
             OTEL_COMPONENT_NAME: component_id.name,
@@ -149,8 +147,8 @@ class ProcessorMetrics:
 
 
 def create_processor_metrics(
+    component_id: ComponentId,
     signal: Literal["traces", "logs"],
-    component_type: OtelComponentTypeValues,
     meter_provider: MeterProvider,
     *,
     capacity: int | None = None,
@@ -160,8 +158,8 @@ def create_processor_metrics(
         return NoOpProcessorMetrics()
 
     return ProcessorMetrics(
+        component_id,
         signal,
-        component_type,
         meter_provider,
         capacity=capacity,
     )

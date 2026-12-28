@@ -23,6 +23,7 @@ from opentelemetry.context import (
     set_value,
 )
 from opentelemetry.metrics import MeterProvider, get_meter_provider
+from opentelemetry.sdk._component import ComponentId
 from opentelemetry.sdk._shared_internal import (
     BatchProcessor,
     DuplicateFilter,
@@ -177,8 +178,8 @@ class SimpleLogRecordProcessor(LogRecordProcessor):
         self._exporter = exporter
         self._shutdown = False
         self._metrics = create_processor_metrics(
+            ComponentId.create(OtelComponentTypeValues.SIMPLE_LOG_PROCESSOR.value),
             "logs",
-            OtelComponentTypeValues.SIMPLE_LOG_PROCESSOR,
             meter_provider or get_meter_provider(),
             enabled=parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
         )
@@ -298,8 +299,8 @@ class BatchLogRecordProcessor(LogRecordProcessor):
             max_queue_size,
             "Log",
             create_processor_metrics(
+                ComponentId.create(OtelComponentTypeValues.BATCHING_LOG_PROCESSOR.value),
                 "logs",
-                OtelComponentTypeValues.BATCHING_LOG_PROCESSOR,
                 meter_provider or get_meter_provider(),
                 capacity=max_queue_size,
                 enabled=parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
