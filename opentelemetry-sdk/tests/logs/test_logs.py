@@ -52,6 +52,7 @@ from opentelemetry.trace import (
     Span,
     SpanContext,
     TraceFlags,
+    get_current_span,
     set_span_in_context,
 )
 
@@ -362,16 +363,23 @@ class TestEventToSpanEventBridgeLogRecordProcessor(unittest.TestCase):
     def test_missing_or_non_recording_span(self):
         self.logger.emit(event_name="no.span")
         with self.tracer.start_as_current_span("test") as span:
-            record = LogRecord(event_name="ended")
             non_recording = NonRecordingSpan(span.get_span_context())
             with patch.object(non_recording, "add_event") as add_event:
                 self.logger.emit(event_name="non.recording", context=set_span_in_context(non_recording))
                 add_event.assert_not_called()
+        self.assertFalse(span.events)
+        self.assertEqual(len(self.exporter.get_finished_logs()), 2)
+
+    def test_span_ends_before_log_is_emitted(self):
+        with self.tracer.start_as_current_span("test") as span:
+            record = LogRecord(event_name="ended")
+
+        self.assertIs(get_current_span(record.context), span)
         with patch.object(span, "add_event") as add_event:
             self.logger.emit(record)
             add_event.assert_not_called()
         self.assertFalse(span.events)
-        self.assertEqual(len(self.exporter.get_finished_logs()), 3)
+        self.assertEqual(len(self.exporter.get_finished_logs()), 1)
 
     def test_mismatched_ids(self):
         with self.tracer.start_as_current_span("test") as span:
