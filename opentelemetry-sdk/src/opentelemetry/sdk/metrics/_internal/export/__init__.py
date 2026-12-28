@@ -428,6 +428,8 @@ class MetricReader(ABC):
     ) -> None:
         """This function is internal to the SDK. It should not be called or overridden by users"""
         self._collect = func
+        if func is not None and isinstance(self, PeriodicExportingMetricReader):
+            self._register_child_restart()
 
     @abstractmethod
     def _receive_metrics(
@@ -571,23 +573,32 @@ class PeriodicExportingMetricReader(MetricReader):
             )
 
         if self._export_interval_millis < math.inf:
-            self._daemon_thread = Thread(
-                name="OtelPeriodicExportingMetricReader",
-                target=self._ticker,
-                daemon=True,
-            )
-            self._daemon_thread.start()
+            self._start_daemon_thread()
             if hasattr(os, "register_at_fork"):
-                weak_at_fork = weakref.WeakMethod(self._at_fork_reinit)
+                weak_reader = weakref.ref(self)
 
                 def _after_in_child() -> None:
-                    if at_fork := weak_at_fork():
-                        at_fork()
+                    if reader := weak_reader():
+                        reader._export_lock = Lock()
+                        if reader._collect is None and not reader._shutdown:
+                            reader._start_daemon_thread()
 
                 os.register_at_fork(after_in_child=_after_in_child)
 
-    def _at_fork_reinit(self):
-        self._export_lock = Lock()
+    def _register_child_restart(self) -> None:
+        # Readers are constructed before the consumer. Register startup only
+        # after its child hook has been registered, including for added readers.
+        if self._daemon_thread is None or not hasattr(os, "register_at_fork"):
+            return
+        weak_reader = weakref.ref(self)
+
+        def _after_in_child() -> None:
+            if (reader := weak_reader()) and not reader._shutdown:
+                reader._start_daemon_thread()
+
+        os.register_at_fork(after_in_child=_after_in_child)
+
+    def _start_daemon_thread(self) -> None:
         self._daemon_thread = Thread(
             name="OtelPeriodicExportingMetricReader",
             target=self._ticker,
