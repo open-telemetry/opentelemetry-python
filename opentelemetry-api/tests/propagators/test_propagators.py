@@ -111,6 +111,57 @@ class TestPropagators(TestCase):
             "Propagator unknown not found. It is either misspelled or not installed.",
         )
 
+    def test_override_otel_propagators_after_import(self):
+        # pylint: disable=import-outside-toplevel
+        import opentelemetry.propagate  # noqa: PLC0415
+
+        with patch.dict(environ, {}, clear=False):
+            environ.pop(OTEL_PROPAGATORS, None)
+            reload(opentelemetry.propagate)
+
+            default_propagator = opentelemetry.propagate.get_global_textmap()
+            self.assertEqual(
+                {type(p) for p in default_propagator._propagators},
+                {TraceContextTextMapPropagator, W3CBaggagePropagator},
+            )
+
+            # Simulate a distro setting OTEL_PROPAGATORS after opentelemetry.propagate was imported.
+            environ[OTEL_PROPAGATORS] = "baggage"
+            updated_propagator = opentelemetry.propagate.get_global_textmap()
+            self.assertEqual(
+                [type(p) for p in updated_propagator._propagators],
+                [W3CBaggagePropagator],
+            )
+
+            carrier: dict[str, str] = {}
+            trace_carrier: dict[str, str] = {}
+            opentelemetry.propagate.inject(trace_carrier)
+            self.assertEqual(trace_carrier, {})
+            self.assertEqual(opentelemetry.propagate.extract(carrier), Context())
+
+        # Restoring unset OTEL_PROPAGATORS should restore defaults unless set_global_textmap was called.
+        restored_propagator = opentelemetry.propagate.get_global_textmap()
+        self.assertEqual(
+            {type(p) for p in restored_propagator._propagators},
+            {TraceContextTextMapPropagator, W3CBaggagePropagator},
+        )
+
+    def test_set_global_textmap_not_overridden_by_env_var(self):
+        # pylint: disable=import-outside-toplevel
+        import opentelemetry.propagate  # noqa: PLC0415
+
+        custom = Mock()
+        with patch.dict(environ, {}, clear=False):
+            environ.pop(OTEL_PROPAGATORS, None)
+            reload(opentelemetry.propagate)
+            try:
+                opentelemetry.propagate.set_global_textmap(custom)
+                environ[OTEL_PROPAGATORS] = "baggage"
+                self.assertIs(opentelemetry.propagate.get_global_textmap(), custom)
+            finally:
+                environ.pop(OTEL_PROPAGATORS, None)
+                reload(opentelemetry.propagate)
+
 
 class TestTraceContextTextMapPropagator(TestCase):
     def setUp(self):
