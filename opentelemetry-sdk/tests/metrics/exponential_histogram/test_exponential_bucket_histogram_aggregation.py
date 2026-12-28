@@ -888,7 +888,7 @@ class TestExponentialBucketHistogramAggregation(TestCase):
 
         collection_0 = exponential_histogram_aggregation.collect(AggregationTemporality.CUMULATIVE, Mock())
 
-        self.assertEqual(len(collection_0.positive.bucket_counts), 160)
+        self.assertEqual(len(collection_0.positive.bucket_counts), 129)
 
         self.assertEqual(collection_0.count, 3)
         self.assertEqual(collection_0.sum, 7)
@@ -896,7 +896,7 @@ class TestExponentialBucketHistogramAggregation(TestCase):
         self.assertEqual(collection_0.zero_count, 0)
         self.assertEqual(
             collection_0.positive.bucket_counts,
-            [1, *[0] * 63, 1, *[0] * 63, 1, *[0] * 31],
+            [1, *[0] * 63, 1, *[0] * 63, 1],
         )
         self.assertEqual(collection_0.flags, 0)
         self.assertEqual(collection_0.min, 1)
@@ -942,12 +942,55 @@ class TestExponentialBucketHistogramAggregation(TestCase):
                 1,
                 *[0] * 15,
                 1,
-                *[0] * 40,
             ],
         )
         self.assertEqual(collection_1.flags, 0)
         self.assertEqual(collection_1.min, 0.045)
         self.assertEqual(collection_1.max, 8)
+
+    def test_collect_omits_unused_buckets(self) -> None:
+        now = time_ns()
+        ctx = Context()
+        populated = [1, *[0] * 63, 1, *[0] * 63, 1]
+        # values, positive (offset, counts), negative (offset, counts), zero_count
+        cases = (
+            ([1, 2, 4], (-1, populated), (0, []), 0),
+            # Descending order leaves the backing array wrapped.
+            ([4, 2, 1], (-1, populated), (0, []), 0),
+            ([-1, -2, -4], (0, []), (-1, populated), 0),
+            ([0], (0, []), (0, []), 1),
+        )
+
+        for temporality in (
+            AggregationTemporality.DELTA,
+            AggregationTemporality.CUMULATIVE,
+        ):
+            for values, positive, negative, zero_count in cases:
+                with self.subTest(temporality=temporality, values=values):
+                    aggregation = _ExponentialBucketHistogramAggregation(
+                        Mock(),
+                        _default_reservoir_factory(_ExponentialBucketHistogramAggregation),
+                        AggregationTemporality.DELTA,
+                        0,
+                    )
+                    for value in values:
+                        aggregation.aggregate(Measurement(value, now, Mock(), ctx))
+
+                    point = aggregation.collect(temporality, now)
+
+                    self.assertEqual(
+                        (point.positive.offset, point.positive.bucket_counts),
+                        positive,
+                    )
+                    self.assertEqual(
+                        (point.negative.offset, point.negative.bucket_counts),
+                        negative,
+                    )
+                    self.assertEqual(point.zero_count, zero_count)
+                    self.assertEqual(
+                        sum(point.positive.bucket_counts) + sum(point.negative.bucket_counts) + point.zero_count,
+                        point.count,
+                    )
 
     def test_cumulative_aggregation_with_random_data(self) -> None:
         now = time_ns()

@@ -76,7 +76,7 @@ class TestExponentialBucketHistogramAggregation(TestCase):
         previous_time_unix_nano = metric_data.time_unix_nano
 
         self.assertEqual(metric_data.positive.bucket_counts, [1])
-        self.assertEqual(metric_data.negative.bucket_counts, [0])
+        self.assertEqual(metric_data.negative.bucket_counts, [])
 
         self.assertLess(
             metric_data.start_time_unix_nano,
@@ -92,7 +92,7 @@ class TestExponentialBucketHistogramAggregation(TestCase):
             self.assertEqual(previous_time_unix_nano, metric_data.start_time_unix_nano)
             previous_time_unix_nano = metric_data.time_unix_nano
             self.assertEqual(metric_data.positive.bucket_counts, [1])
-            self.assertEqual(metric_data.negative.bucket_counts, [0])
+            self.assertEqual(metric_data.negative.bucket_counts, [])
             self.assertLess(metric_data.start_time_unix_nano, metric_data.time_unix_nano)
             self.assertEqual(metric_data.min, self.test_values[index + 1])
             self.assertEqual(metric_data.max, self.test_values[index + 1])
@@ -218,10 +218,9 @@ class TestExponentialBucketHistogramAggregation(TestCase):
                 1,
                 *[0] * 15,
                 1,
-                *[0] * 40,
             ],
         )
-        self.assertEqual(metric_data.negative.bucket_counts, [0])
+        self.assertEqual(metric_data.negative.bucket_counts, [])
 
         results = []
 
@@ -271,10 +270,9 @@ class TestExponentialBucketHistogramAggregation(TestCase):
                     1,
                     *[0] * 15,
                     1,
-                    *[0] * 40,
                 ],
             )
-            self.assertEqual(metric_data.negative.bucket_counts, [0])
+            self.assertEqual(metric_data.negative.bucket_counts, [])
 
             self.assertLess(
                 previous_metric_data.time_unix_nano,
