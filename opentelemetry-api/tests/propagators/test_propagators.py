@@ -114,37 +114,43 @@ class TestPropagators(TestCase):
     def test_override_otel_propagators_after_import(self):
         # pylint: disable=import-outside-toplevel
         import opentelemetry.propagate  # noqa: PLC0415
+        from opentelemetry.baggage import set_baggage  # noqa: PLC0415
+        from opentelemetry.trace import (  # noqa: PLC0415
+            NonRecordingSpan,
+            SpanContext,
+            TraceFlags,
+            set_span_in_context,
+        )
+
+        span_ctx = SpanContext(
+            trace_id=0x0102030405060708090A0B0C0D0E0F10,
+            span_id=0x0102030405060708,
+            is_remote=False,
+            trace_flags=TraceFlags(TraceFlags.SAMPLED),
+        )
+        ctx = set_baggage("k", "v", context=set_span_in_context(NonRecordingSpan(span_ctx)))
 
         with patch.dict(environ, {}, clear=False):
             environ.pop(OTEL_PROPAGATORS, None)
             reload(opentelemetry.propagate)
 
-            default_propagator = opentelemetry.propagate.get_global_textmap()
-            self.assertEqual(
-                {type(p) for p in default_propagator._propagators},
-                {TraceContextTextMapPropagator, W3CBaggagePropagator},
-            )
+            default_carrier: dict[str, str] = {}
+            opentelemetry.propagate.inject(default_carrier, context=ctx)
+            self.assertIn("traceparent", default_carrier)
+            self.assertIn("baggage", default_carrier)
 
             # Simulate a distro setting OTEL_PROPAGATORS after opentelemetry.propagate was imported.
             environ[OTEL_PROPAGATORS] = "baggage"
-            updated_propagator = opentelemetry.propagate.get_global_textmap()
-            self.assertEqual(
-                [type(p) for p in updated_propagator._propagators],
-                [W3CBaggagePropagator],
-            )
-
-            carrier: dict[str, str] = {}
-            trace_carrier: dict[str, str] = {}
-            opentelemetry.propagate.inject(trace_carrier)
-            self.assertEqual(trace_carrier, {})
-            self.assertEqual(opentelemetry.propagate.extract(carrier), Context())
+            distro_carrier: dict[str, str] = {}
+            opentelemetry.propagate.inject(distro_carrier, context=ctx)
+            self.assertNotIn("traceparent", distro_carrier)
+            self.assertEqual(distro_carrier.get("baggage"), "k=v")
 
         # Restoring unset OTEL_PROPAGATORS should restore defaults unless set_global_textmap was called.
-        restored_propagator = opentelemetry.propagate.get_global_textmap()
-        self.assertEqual(
-            {type(p) for p in restored_propagator._propagators},
-            {TraceContextTextMapPropagator, W3CBaggagePropagator},
-        )
+        restored_carrier: dict[str, str] = {}
+        opentelemetry.propagate.inject(restored_carrier, context=ctx)
+        self.assertIn("traceparent", restored_carrier)
+        self.assertIn("baggage", restored_carrier)
 
     def test_set_global_textmap_not_overridden_by_env_var(self):
         # pylint: disable=import-outside-toplevel
