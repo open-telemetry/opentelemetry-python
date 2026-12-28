@@ -346,6 +346,75 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
 
     @pytest.mark.skipif(
         not hasattr(os, "fork") or not hasattr(os, "register_at_fork"),
+        reason="requires fork and register_at_fork",
+    )
+    def test_fork_between_callback_removal_and_shutdown_does_not_restart_reader(self):
+        reader = PeriodicExportingMetricReader(FakeMetricsExporter(), export_interval_millis=60_000)
+        provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+        self.addCleanup(provider.shutdown)
+        # Simulate the window inside remove_metric_reader() before reader.shutdown().
+        # pylint: disable=protected-access
+        reader._set_collect_callback(None)
+        started = 0
+        start = Thread.start
+
+        def count_start(thread):
+            nonlocal started
+            if thread is reader._daemon_thread:
+                started += 1
+            start(thread)
+
+        with patch.object(Thread, "start", count_start):
+            pid = os.fork()
+            if pid == 0:
+                os._exit(started)
+
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(
+            os.waitstatus_to_exitcode(status),
+            0,
+            "detached reader must not restart or spawn duplicate threads on fork",
+        )
+
+    @pytest.mark.skipif(
+        not hasattr(os, "fork") or not hasattr(os, "register_at_fork"),
+        reason="requires fork and register_at_fork",
+    )
+    def test_repeated_set_collect_callback_registers_single_child_restart_hook(self):
+        reader = PeriodicExportingMetricReader(FakeMetricsExporter(), export_interval_millis=60_000)
+        provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+        self.addCleanup(provider.shutdown)
+        # pylint: disable=protected-access
+        callback = provider._measurement_consumer.collect
+        with patch("os.register_at_fork") as register_at_fork:
+            reader._set_collect_callback(callback)
+            reader._set_collect_callback(None)
+            reader._set_collect_callback(callback)
+        register_at_fork.assert_not_called()
+
+        started = 0
+        start = Thread.start
+
+        def count_start(thread):
+            nonlocal started
+            if thread is reader._daemon_thread:
+                started += 1
+            start(thread)
+
+        with patch.object(Thread, "start", count_start):
+            pid = os.fork()
+            if pid == 0:
+                os._exit(started)
+
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(
+            os.waitstatus_to_exitcode(status),
+            1,
+            "expected exactly one reader thread restart after repeated callback registration",
+        )
+
+    @pytest.mark.skipif(
+        not hasattr(os, "fork") or not hasattr(os, "register_at_fork"),
         reason="needs fork and register_at_fork",
     )
     def test_garbage_collected_processor_does_not_crash_on_fork(self):

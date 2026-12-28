@@ -429,6 +429,7 @@ class MetricReader(ABC):
         """This function is internal to the SDK. It should not be called or overridden by users"""
         self._collect = func
         if func is not None and isinstance(self, PeriodicExportingMetricReader):
+            # pylint: disable=no-member
             self._register_child_restart()
 
     @abstractmethod
@@ -563,6 +564,8 @@ class PeriodicExportingMetricReader(MetricReader):
         self._shutdown_event = Event()
         self._shutdown_once = Once()
         self._daemon_thread = None
+        self._child_restart_once = Once()
+        self._child_restart_registered = False
         if self._export_interval_millis <= 0:
             raise ValueError(
                 f"interval value {self._export_interval_millis} is invalid and needs to be larger than zero."
@@ -579,8 +582,9 @@ class PeriodicExportingMetricReader(MetricReader):
 
                 def _after_in_child() -> None:
                     if reader := weak_reader():
+                        # pylint: disable=protected-access
                         reader._export_lock = Lock()
-                        if reader._collect is None and not reader._shutdown:
+                        if not reader._child_restart_registered and reader._collect is None and not reader._shutdown:
                             reader._start_daemon_thread()
 
                 os.register_at_fork(after_in_child=_after_in_child)
@@ -590,13 +594,19 @@ class PeriodicExportingMetricReader(MetricReader):
         # after its child hook has been registered, including for added readers.
         if self._daemon_thread is None or not hasattr(os, "register_at_fork"):
             return
-        weak_reader = weakref.ref(self)
 
-        def _after_in_child() -> None:
-            if (reader := weak_reader()) and not reader._shutdown:
-                reader._start_daemon_thread()
+        def _register() -> None:
+            weak_reader = weakref.ref(self)
 
-        os.register_at_fork(after_in_child=_after_in_child)
+            def _after_in_child() -> None:
+                # pylint: disable=protected-access
+                if (reader := weak_reader()) and reader._collect is not None and not reader._shutdown:
+                    reader._start_daemon_thread()
+
+            os.register_at_fork(after_in_child=_after_in_child)
+            self._child_restart_registered = True
+
+        self._child_restart_once.do_once(_register)
 
     def _start_daemon_thread(self) -> None:
         self._daemon_thread = Thread(
