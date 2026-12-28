@@ -1,5 +1,5 @@
 asgiref==3.12.1
-certifi==2026.10.19
+certifi==2026.11.20
 charset-normalizer==3.5.3
 idna==3.20
 iniconfig==2.3.1
