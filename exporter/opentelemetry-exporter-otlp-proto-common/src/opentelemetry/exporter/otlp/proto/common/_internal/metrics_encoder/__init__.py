@@ -171,22 +171,19 @@ def encode_metrics(data: MetricsData) -> ExportMetricsServiceRequest:
 
 def _encode_resource_metrics(resource_metrics, resource_metrics_dict):
     resource = resource_metrics.resource
-    # It is safe to assume that each entry in data.resource_metrics is
-    # associated with an unique resource.
-    scope_metrics_dict = {}
-    resource_metrics_dict[resource] = scope_metrics_dict
+    # Metric producers and duplicate ResourceMetrics can repeat a resource or
+    # scope. Merge into the existing entry instead of overwriting earlier metrics.
+    scope_metrics_dict = resource_metrics_dict.setdefault(resource, {})
     for scope_metrics in resource_metrics.scope_metrics:
         instrumentation_scope = scope_metrics.scope
 
-        # The SDK groups metrics in instrumentation scopes already so
-        # there is no need to check for existing instrumentation scopes
-        # here.
-        pb2_scope_metrics = pb2.ScopeMetrics(
-            scope=_encode_instrumentation_scope(instrumentation_scope),
-            schema_url=instrumentation_scope.schema_url,
-        )
-
-        scope_metrics_dict[instrumentation_scope] = pb2_scope_metrics
+        pb2_scope_metrics = scope_metrics_dict.get(instrumentation_scope)
+        if pb2_scope_metrics is None:
+            pb2_scope_metrics = pb2.ScopeMetrics(
+                scope=_encode_instrumentation_scope(instrumentation_scope),
+                schema_url=instrumentation_scope.schema_url,
+            )
+            scope_metrics_dict[instrumentation_scope] = pb2_scope_metrics
 
         for metric in scope_metrics.metrics:
             pb2_metric = pb2.Metric(
