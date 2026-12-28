@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import unittest
+from logging import WARNING
 from unittest.mock import patch
 
 from opentelemetry.sdk.environment_variables import (
@@ -105,28 +106,45 @@ class TestLogLimits(unittest.TestCase):
         self.assertEqual(60, limits.max_attribute_length)
         self.assertEqual(60, limits.max_log_record_attribute_length)
 
-    def test_invalid_env_vars_raise(self):
+    def test_invalid_env_vars_warn_and_use_defaults(self):
         env_vars = [
             OTEL_ATTRIBUTE_COUNT_LIMIT,
             OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT,
             OTEL_LOGRECORD_ATTRIBUTE_COUNT_LIMIT,
             OTEL_LOGRECORD_ATTRIBUTE_VALUE_LENGTH_LIMIT,
         ]
+        with patch.dict("os.environ", {}, clear=True):
+            default_limits = repr(LogRecordLimits())
 
-        bad_values = ["bad", "-1"]
-        test_cases = {env_var: bad_value for env_var in env_vars for bad_value in bad_values}
+        for env_var in env_vars:
+            for bad_value in ("bad", "-1", "1.5"):
+                with self.subTest(env_var=env_var, bad_value=bad_value):
+                    with patch.dict("os.environ", {env_var: bad_value}, clear=True):
+                        with self.assertLogs(
+                            "opentelemetry.sdk.environment_variables._internal", level=WARNING
+                        ) as logs:
+                            limits = LogRecordLimits()
+                    self.assertIn(env_var, logs.output[0])
+                    self.assertEqual(repr(limits), default_limits)
 
-        for env_var, bad_value in test_cases.items():
-            with self.subTest(f"Testing {env_var}={bad_value}"):
-                with (
-                    self.assertRaises(ValueError) as error,
-                    patch.dict("os.environ", {env_var: bad_value}, clear=True),
-                ):
-                    LogRecordLimits()
+    @patch.dict(
+        "os.environ",
+        {OTEL_ATTRIBUTE_COUNT_LIMIT: "", OTEL_LOGRECORD_ATTRIBUTE_VALUE_LENGTH_LIMIT: " "},
+        clear=True,
+    )
+    def test_empty_env_vars_use_defaults(self):
+        with patch.dict("os.environ", {}, clear=True):
+            default_limits = repr(LogRecordLimits())
+        self.assertEqual(repr(LogRecordLimits()), default_limits)
 
-                expected_msg = f"{env_var} must be a non-negative integer but got {bad_value}"
-                self.assertEqual(
-                    expected_msg,
-                    str(error.exception),
-                    f"Unexpected error message for {env_var}={bad_value}",
-                )
+    def test_negative_code_limits_raise(self):
+        for arg in (
+            "max_attributes",
+            "max_attribute_length",
+            "max_log_record_attributes",
+            "max_log_record_attribute_length",
+        ):
+            with self.subTest(arg=arg):
+                with self.assertRaises(ValueError) as error:
+                    LogRecordLimits(**{arg: -5})
+                self.assertEqual(f"{arg} must be a non-negative integer but got -5", str(error.exception))

@@ -37,7 +37,7 @@ class IdGenerator(abc.ABC):
     def is_trace_id_random(self) -> bool:
         """Indicates whether generated trace IDs are random.
 
-        When True, the `trace-id` field will have the `random-trace-id` flag set
+        When True, the ``trace-id`` field will have the ``random-trace-id`` flag set
         in the W3C traceparent header. Per the W3C Trace Context specification,
         this indicates that at least the 7 rightmost bytes (56 bits) of the
         trace ID were generated randomly with uniform distribution.
