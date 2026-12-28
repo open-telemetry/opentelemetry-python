@@ -1073,7 +1073,7 @@ class _ExponentialBucketHistogramAggregation(_Aggregation[ExponentialHistogramDa
             # had measurements, for example when they only recorded zeros or
             # only values of the other sign. Start them at the incoming index,
             # the same way aggregate does for empty buckets.
-            if len(previous_buckets) == 0:
+            if not previous_buckets:
                 previous_buckets.index_start = index
                 previous_buckets.index_end = index
                 previous_buckets.index_base = index
