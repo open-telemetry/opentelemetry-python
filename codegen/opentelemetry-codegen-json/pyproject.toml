@@ -38,6 +38,13 @@ protoc-gen-otlp_json = "opentelemetry.codegen.json.plugin:main"
 Homepage = "https://github.com/open-telemetry/opentelemetry-python/tree/main/codegen/opentelemetry-codegen-json"
 Repository = "https://github.com/open-telemetry/opentelemetry-python"
 
+[dependency-groups]
+lint = [
+  "pylint",
+  "pytest",
+  "typing-extensions",
+]
+
 [tool.hatch.version]
 path = "src/opentelemetry/codegen/json/version/__init__.py"
 

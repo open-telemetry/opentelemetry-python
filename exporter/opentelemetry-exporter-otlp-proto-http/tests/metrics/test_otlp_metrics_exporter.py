@@ -735,11 +735,7 @@ class TestOTLPMetricExporter(TestCase):
                 "invalid_falls_back_to_explicit_bucket",
                 "abc",
                 ExplicitBucketHistogramAggregation,
-                (
-                    "Invalid value for OTEL_EXPORTER_OTLP_METRICS_DEFAULT_"
-                    "HISTOGRAM_AGGREGATION: ABC, using explicit bucket "
-                    "histogram aggregation"
-                ),
+                "Invalid value 'abc' for environment variable OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION",
             ),
             (
                 "explicit_bucket_histogram",
@@ -819,7 +815,7 @@ class TestOTLPMetricExporter(TestCase):
                 self.assertEqual(len(Mocket.request_list()), 2)
 
     def test_export_non_retryable_status_codes(self):
-        for status_code in (400, 401, 403, 404, 408, 500, 501):
+        for status_code in (302, 308, 400, 401, 403, 404, 408, 500, 501):
             with self.subTest(status_code=status_code), Mocketizer():
                 Entry.single_register(Entry.POST, _TEST_ENDPOINT, status=status_code)
                 exporter = OTLPMetricExporter(endpoint=_TEST_ENDPOINT)

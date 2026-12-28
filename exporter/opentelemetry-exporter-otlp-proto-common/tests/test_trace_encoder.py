@@ -41,6 +41,7 @@ from opentelemetry.sdk.util.instrumentation import (
 from opentelemetry.trace import Link as SDKLink
 from opentelemetry.trace import SpanKind as SDKSpanKind
 from opentelemetry.trace import TraceFlags as SDKTraceFlags
+from opentelemetry.trace.span import TraceState as SDKTraceState
 from opentelemetry.trace.status import Status as SDKStatus
 from opentelemetry.trace.status import StatusCode as SDKStatusCode
 
@@ -49,6 +50,32 @@ class TestOTLPTraceEncoder(unittest.TestCase):
     def test_encode_spans(self):
         otel_spans, expected_encoding = self.get_exhaustive_test_spans()
         self.assertEqual(encode_spans(otel_spans), expected_encoding)
+
+    def test_encode_span_type(self):
+        span = SDKSpan(
+            "test-span",
+            context=SDKSpanContext(0x1, 0x2, is_remote=False),
+            _type="http.client",
+        )
+        encoded = encode_spans([span]).resource_spans[0].scope_spans[0].spans[0]
+        self.assertEqual(encoded.type, "http.client")
+
+    def test_encode_span_no_type(self):
+        span = SDKSpan("test-span", context=SDKSpanContext(0x1, 0x2, is_remote=False))
+        encoded = encode_spans([span]).resource_spans[0].scope_spans[0].spans[0]
+        self.assertEqual(encoded.type, "")
+
+    def test_encode_span_missing_type_attr(self):
+        span = SDKSpan("test-span", context=SDKSpanContext(0x1, 0x2, is_remote=False))
+
+        class _LegacySpan:
+            def __getattr__(self, name):
+                if name == "_type":
+                    raise AttributeError(name)
+                return getattr(span, name)
+
+        encoded = encode_spans([_LegacySpan()]).resource_spans[0].scope_spans[0].spans[0]
+        self.assertEqual(encoded.type, "")
 
     @staticmethod
     def get_exhaustive_otel_span_list() -> list[SDKSpan]:
@@ -423,3 +450,35 @@ class TestOTLPTraceEncoder(unittest.TestCase):
                 code=SDKStatusCode.ERROR.value,
             ),
         )
+
+    def test_encode_span_link_trace_state(self):
+        trace_id = 0x3E0C63257DE34C926F9EFCD03927272E
+        linked_with_state = SDKSpanContext(
+            trace_id,
+            0x2222222222222222,
+            is_remote=True,
+            trace_flags=SDKTraceFlags(SDKTraceFlags.SAMPLED),
+            trace_state=SDKTraceState([("vendor", "v1"), ("congo", "t61rcWkgMzE")]),
+        )
+        linked_empty_state = SDKSpanContext(trace_id, 0x3333333333333333, is_remote=False)
+        span = SDKSpan(
+            name="span-with-linked-tracestate",
+            context=SDKSpanContext(
+                trace_id,
+                0x34BF92DEEFC58C92,
+                is_remote=False,
+                trace_flags=SDKTraceFlags(SDKTraceFlags.SAMPLED),
+            ),
+            links=(
+                SDKLink(context=linked_with_state),
+                SDKLink(context=linked_empty_state),
+            ),
+            resource=SDKResource({}),
+        )
+        span.start(start_time=100)
+        span.end(end_time=200)
+
+        encoded_links = encode_spans([span]).resource_spans[0].scope_spans[0].spans[0].links
+        self.assertEqual(len(encoded_links), 2)
+        self.assertEqual(encoded_links[0].trace_state, "vendor=v1,congo=t61rcWkgMzE")
+        self.assertEqual(encoded_links[1].trace_state, "")

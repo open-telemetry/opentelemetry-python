@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import ExitStack
 
 from opentelemetry.configuration._common import (
     _grpc_credentials_from_tls,
@@ -14,6 +15,7 @@ from opentelemetry.configuration._common import (
     _resolve_export_timeout,
     _resolve_otlp_grpc_endpoint,
     _resolve_otlp_http_endpoint,
+    _run_cleanup_callback,
     _scope_name_matches_glob,
     _validate_http_tls,
     _warn_unsupported_attribute_value_depth_limit,
@@ -62,7 +64,11 @@ from opentelemetry.configuration.models import (
     SimpleLogRecordProcessor as SimpleLogRecordProcessorConfig,
 )
 from opentelemetry.logs import set_logger_provider
-from opentelemetry.sdk.logs import LoggerProvider, LogRecordLimits
+from opentelemetry.sdk.logs import (
+    LoggerProvider,
+    LogRecordLimits,
+    LogRecordProcessor,
+)
 from opentelemetry.sdk.logs._internal import (
     _LoggerConfig,
     _RuleBasedLoggerConfigurator,
@@ -284,12 +290,23 @@ def _create_simple_log_record_processor(
 
 def _create_log_record_processor(
     config: LogRecordProcessorConfig,
-) -> BatchLogRecordProcessor | SimpleLogRecordProcessor:
+) -> LogRecordProcessor:
     """Create a log record processor from config."""
     if config.batch is not None:
         return _create_batch_log_record_processor(config.batch)
     if config.simple is not None:
         return _create_simple_log_record_processor(config.simple)
+    if config.event_to_span_event_bridge_development is not None:
+        raise ConfigurationError("The event-to-span event bridge processor is currently not supported.")
+    if config.additional_properties:
+        name, plugin_config = next(iter(config.additional_properties.items()))
+        processor = load_entry_point("opentelemetry_logs_processor", name, require_unique=True)(**(plugin_config or {}))
+        if not isinstance(processor, LogRecordProcessor):
+            raise ConfigurationError(
+                f"Log record processor plugin '{name}' returned {type(processor).__name__}, "
+                "which is not a LogRecordProcessor."
+            )
+        return processor
     raise ConfigurationError(
         "No processor type specified in log record processor config. Supported types: batch, simple."
     )
@@ -420,8 +437,17 @@ def create_logger_provider(
     if config is None:
         return provider
 
-    for processor_config in config.processors:
-        provider.add_log_record_processor(_create_log_record_processor(processor_config))
+    processors = []
+    with ExitStack() as cleanup:
+        cleanup.callback(_run_cleanup_callback, provider.shutdown)
+        for processor_config in config.processors:
+            processor = _create_log_record_processor(processor_config)
+            cleanup.callback(_run_cleanup_callback, processor.shutdown)
+            processors.append(processor)
+        cleanup.pop_all()
+
+    for processor in processors:
+        provider.add_log_record_processor(processor)
 
     return provider
 
