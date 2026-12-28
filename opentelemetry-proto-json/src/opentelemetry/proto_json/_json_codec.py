@@ -11,7 +11,8 @@ import json
 import math
 import typing
 
-from typing_extensions import Self
+if typing.TYPE_CHECKING:
+    from typing_extensions import Self
 
 T = typing.TypeVar("T")
 M = typing.TypeVar("M", bound="JsonMessage")
