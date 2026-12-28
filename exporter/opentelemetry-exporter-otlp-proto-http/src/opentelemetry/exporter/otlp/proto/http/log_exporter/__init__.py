@@ -26,8 +26,8 @@ from opentelemetry.exporter.otlp.proto.http._common import (
     _resolve_timeout,
 )
 from opentelemetry.metrics import MeterProvider
-from opentelemetry.sdk._component import ComponentId
 from opentelemetry.sdk._shared_internal import DuplicateFilter
+from opentelemetry.sdk.component import ComponentId
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_HTTP_LOGS_CREDENTIAL_PROVIDER,
     OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE,

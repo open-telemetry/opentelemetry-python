@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Protocol
 from urllib.parse import urlparse
 
 from opentelemetry.metrics import MeterProvider, get_meter_provider
-from opentelemetry.sdk._component import ComponentId
+from opentelemetry.sdk.component import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OTEL_COMPONENT_NAME,
     OTEL_COMPONENT_TYPE,

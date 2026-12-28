@@ -23,7 +23,6 @@ from opentelemetry.context import (
     set_value,
 )
 from opentelemetry.metrics import MeterProvider, get_meter_provider
-from opentelemetry.sdk._component import ComponentId
 from opentelemetry.sdk._shared_internal import (
     BatchProcessor,
     DuplicateFilter,
@@ -31,6 +30,7 @@ from opentelemetry.sdk._shared_internal import (
 from opentelemetry.sdk._shared_internal._processor_metrics import (
     create_processor_metrics,
 )
+from opentelemetry.sdk.component import ComponentId
 from opentelemetry.sdk.environment_variables import (
     OTEL_BLRP_EXPORT_TIMEOUT,
     OTEL_BLRP_MAX_EXPORT_BATCH_SIZE,

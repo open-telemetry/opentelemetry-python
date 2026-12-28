@@ -5,10 +5,10 @@ from collections import Counter
 from unittest import TestCase
 from unittest.mock import patch
 
-from opentelemetry.sdk._component import ComponentId
+from opentelemetry.sdk.component import ComponentId
 
 
-@patch("opentelemetry.sdk._component._component_counter", new_callable=Counter)
+@patch("opentelemetry.sdk.component._component_counter", new_callable=Counter)
 class TestComponentId(TestCase):
     def test_each_type_counts_from_zero(self, _):
         class CustomReader:

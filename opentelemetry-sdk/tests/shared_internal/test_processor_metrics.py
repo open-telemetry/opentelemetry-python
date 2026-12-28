@@ -4,10 +4,10 @@
 from unittest import TestCase
 from unittest.mock import Mock
 
-from opentelemetry.sdk._component import ComponentId
 from opentelemetry.sdk._shared_internal._processor_metrics import (
     create_processor_metrics,
 )
+from opentelemetry.sdk.component import ComponentId
 
 
 class TestProcessorMetrics(TestCase):
