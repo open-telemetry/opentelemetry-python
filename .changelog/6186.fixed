@@ -1,0 +1,1 @@
+`opentelemetry-api`: allow `OTEL_PROPAGATORS` override after import
