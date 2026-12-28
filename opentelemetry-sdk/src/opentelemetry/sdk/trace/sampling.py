@@ -367,7 +367,7 @@ class ParentBased(Sampler):
 
 class AlwaysRecordSampler(Sampler):
     """
-    This sampler will return the sampling result of the provided `root`, unless the
+    This sampler will return the sampling result of the provided ``root``, unless the
     sampling result contains the sampling decision `Decision.DROP`, in which case, a
     new sampling result will be returned that is functionally equivalent to the original, except that
     it contains the sampling decision `Decision.RECORD_ONLY`. This ensures that all
