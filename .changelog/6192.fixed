@@ -1,0 +1,1 @@
+`opentelemetry-exporter-prometheus`: prevent overlapping scrapes from dropping a newer snapshot
