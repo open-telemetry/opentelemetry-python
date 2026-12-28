@@ -6,10 +6,11 @@
 import gc
 import math
 import os
+import signal
 import sys
 import weakref
 from logging import WARNING
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from time import sleep, time_ns
 from typing import cast
 from unittest.mock import Mock, patch
@@ -501,8 +502,11 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
         self.assertTrue(lock_held.wait(timeout))
 
         # The child process has no holder thread, so nothing will release the lock.
-        for hook in register_at_fork.call_args_list:
-            hook.kwargs["after_in_child"]()
+        # The simulated child shares the parent process. Preserve the event
+        # that wakes the parent ticker and avoid starting a second one.
+        with patch.object(reader, "_start_daemon_thread"), patch.object(reader, "_shutdown_event", Event()):
+            for hook in register_at_fork.call_args_list:
+                hook.kwargs["after_in_child"]()
 
         # pylint: disable=protected-access
         exporting = Thread(target=reader._receive_metrics, args=(metrics_list,))
@@ -547,3 +551,259 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
         self.assertTrue(name.startswith("periodic_metric_reader/"))
 
         mp.shutdown()
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "fork") or not hasattr(os, "register_at_fork"),
+    reason="requires fork and register_at_fork",
+)
+@pytest.mark.parametrize("interval", [math.inf, 60_000], ids=["manual", "periodic"])
+def test_child_reader_with_inherited_locks(interval):
+    exporter = FakeMetricsExporter()
+    reader = PeriodicExportingMetricReader(exporter, export_interval_millis=interval)
+    provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+    try:
+        counter = provider.get_meter("test").create_counter("requests")
+        parent_thread = reader._daemon_thread
+        # Hold the primitive that export() or Event.wait() would acquire.
+        inherited_lock = reader._export_lock if interval == math.inf else reader._shutdown_event._cond
+        with inherited_lock:
+            pid = os.fork()
+            if pid == 0:
+                signal.signal(signal.SIGALRM, signal.SIG_DFL)
+                signal.alarm(5)
+                try:
+                    counter.add(1)
+                    reader.collect()
+                    flushed = reader.force_flush()
+                    ticker = reader._daemon_thread
+                    provider.shutdown()
+                    stopped = ticker is None if interval == math.inf else ticker is not None and not ticker.is_alive()
+                    os._exit(0 if flushed and stopped and exporter._shutdown and len(exporter.metrics) >= 2 else 1)
+                except BaseException:
+                    os._exit(2)
+
+        _, status = os.waitpid(pid, 0)
+        assert os.waitstatus_to_exitcode(status) == 0
+        assert reader._daemon_thread is parent_thread
+        counter.add(1)
+        reader.collect()
+        assert len(exporter.metrics) == 1
+    finally:
+        provider.shutdown()
+
+
+@pytest.mark.skipif(not hasattr(os, "register_at_fork"), reason="requires register_at_fork")
+def test_shutdown_reader_stays_stopped_after_fork():
+    with patch("os.register_at_fork") as register:
+        reader = PeriodicExportingMetricReader(FakeMetricsExporter())
+        provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+    provider.shutdown()
+    with patch.object(reader, "_start_daemon_thread") as start:
+        for hook in register.call_args_list:
+            hook.kwargs["after_in_child"]()
+    start.assert_not_called()
+    assert reader._shutdown_event.is_set()
+
+
+class _CountingMetricsExporter(FakeMetricsExporter):
+    def __init__(self):
+        super().__init__()
+        self._lock = Lock()
+        self.exported = Event()
+        self.totals: list[int] = []
+
+    def export(self, metrics_data, timeout_millis=10_000, **kwargs):
+        total = 0
+        for rm in metrics_data.resource_metrics:
+            for sm in rm.scope_metrics:
+                for metric in sm.metrics:
+                    for dp in metric.data.data_points:
+                        total += getattr(dp, "value", 0)
+        with self._lock:
+            self.totals.append(total)
+            if total > 0:
+                self.exported.set()
+        return MetricExportResult.SUCCESS
+
+
+def _record_and_wait_export(reader, counter, delta):
+    exporter = _CountingMetricsExporter()
+    reader._exporter = exporter
+    counter.add(delta)
+    exported = exporter.exported.wait(2.0) and sum(exporter.totals) >= delta
+    alive = reader._daemon_thread is not None and reader._daemon_thread.is_alive()
+    return alive, exported
+
+
+def _check_nested_grandchild(reader, counter, get_starts):
+    starts_before = get_starts()
+    gr_fd, gw_fd = os.pipe()
+    gpid = os.fork()
+    if gpid == 0:
+        signal.signal(signal.SIGALRM, signal.SIG_DFL)
+        signal.alarm(5)
+        os.close(gr_fd)
+        try:
+            alive, exported = _record_and_wait_export(reader, counter, 7)
+            ok = (
+                reader._child_restart_registered
+                and reader._child_restart_pid == os.getpid()
+                and (get_starts() - starts_before) == 1
+                and alive
+                and exported
+            )
+            os.write(gw_fd, b"1" if ok else b"0")
+            os.close(gw_fd)
+            reader.shutdown()
+            os._exit(0 if ok else 1)
+        except BaseException:
+            os._exit(2)
+
+    os.close(gw_fd)
+    gc_byte = os.read(gr_fd, 1)
+    os.close(gr_fd)
+    _, gc_status = os.waitpid(gpid, 0)
+    return os.waitstatus_to_exitcode(gc_status) == 0 and gc_byte == b"1"
+
+
+def _run_child_registration_check(fork_timing, reader, provider, counter, get_starts, real_register):
+    starts_after_first_fork = get_starts()
+    hook_ran_in_child = reader._child_restart_pid == os.getpid()
+    # Even without explicit rebinding, MeterProvider._handle_fork restarts the
+    # unregistered reader after consumer and provider locks have been reset.
+    reg_ok = reader._child_restart_registered == (fork_timing == "after_register")
+    child_alive, child_exported = _record_and_wait_export(reader, counter, 5)
+    child_reg_calls = 0
+
+    def _counting_register(*args, **kwargs):
+        nonlocal child_reg_calls
+        child_reg_calls += 1
+        return real_register(*args, **kwargs)
+
+    with patch("os.register_at_fork", side_effect=_counting_register):
+        reader._set_collect_callback(provider._measurement_consumer.collect)
+        # Repeated registration must be a no-op.
+        reader._set_collect_callback(provider._measurement_consumer.collect)
+
+    return (
+        reg_ok
+        and hook_ran_in_child
+        and starts_after_first_fork == 1
+        and child_reg_calls == (1 if fork_timing == "before_register" else 0)
+        and reader._child_restart_registered
+        and child_alive
+        and child_exported
+        and _check_nested_grandchild(reader, counter, get_starts)
+    )
+
+
+def _fork_with_registration_hook(fork_timing, reader, provider, counter):
+    real_register = os.register_at_fork
+    start_calls = 0
+    real_start = reader._start_daemon_thread
+    r_fd, w_fd = os.pipe()
+    state = {"forked": False, "pid": -1}
+
+    def _tracked_start():
+        nonlocal start_calls
+        start_calls += 1
+        return real_start()
+
+    def _fork_child():
+        state["forked"] = True
+        state["pid"] = os.fork()
+        if state["pid"] == 0:
+            signal.signal(signal.SIGALRM, signal.SIG_DFL)
+            signal.alarm(5)
+            os.close(r_fd)
+            try:
+                ok = _run_child_registration_check(
+                    fork_timing, reader, provider, counter, lambda: start_calls, real_register
+                )
+                os.write(w_fd, b"1" if ok else b"0")
+                os.close(w_fd)
+                reader.shutdown()
+                os._exit(0 if ok else 1)
+            except BaseException:
+                os._exit(2)
+
+    def _register_wrapper(*args, **kwargs):
+        if fork_timing == "before_register" and not state["forked"]:
+            _fork_child()
+            return real_register(*args, **kwargs)
+        result = real_register(*args, **kwargs)
+        if fork_timing == "after_register" and not state["forked"]:
+            _fork_child()
+        return result
+
+    with (
+        patch.object(reader, "_start_daemon_thread", side_effect=_tracked_start),
+        patch("os.register_at_fork", side_effect=_register_wrapper),
+    ):
+        reader._set_collect_callback(provider._measurement_consumer.collect)
+        assert reader._child_restart_registered
+
+    os.close(w_fd)
+    child_byte = os.read(r_fd, 1)
+    os.close(r_fd)
+    _, status = os.waitpid(state["pid"], 0)
+    assert os.waitstatus_to_exitcode(status) == 0
+    assert child_byte == b"1"
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "fork") or not hasattr(os, "register_at_fork"),
+    reason="requires fork and register_at_fork",
+)
+@pytest.mark.parametrize("fork_timing", ["before_register", "after_register"])
+def test_fork_during_first_callback_registration_state_and_nested_fork(fork_timing):
+    """Verify truthful registration state and restart across forks inside _register_child_restart."""
+    reader = PeriodicExportingMetricReader(_CountingMetricsExporter(), export_interval_millis=40)
+    provider = MeterProvider(metric_readers=[], shutdown_on_exit=False)
+    provider._measurement_consumer.add_metric_reader(reader)
+    counter = provider.get_meter("test").create_counter("hits")
+    try:
+        _fork_with_registration_hook(fork_timing, reader, provider, counter)
+    finally:
+        reader.shutdown()
+        provider.shutdown()
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "fork") or not hasattr(os, "register_at_fork"),
+    reason="requires fork and register_at_fork",
+)
+def test_fork_during_first_callback_registration_does_not_deadlock():
+    reader = PeriodicExportingMetricReader(FakeMetricsExporter(), export_interval_millis=60_000)
+    provider = MeterProvider(metric_readers=[], shutdown_on_exit=False)
+    try:
+        # Hold the registration lock to simulate a parent thread paused mid-registration.
+        # pylint: disable=protected-access
+        with reader._child_restart_lock:
+            real_register = os.register_at_fork
+            child_reg_calls = 0
+
+            def _counting_register(*args, **kwargs):
+                nonlocal child_reg_calls
+                child_reg_calls += 1
+                return real_register(*args, **kwargs)
+
+            pid = os.fork()
+            if pid == 0:
+                signal.signal(signal.SIGALRM, signal.SIG_DFL)
+                signal.alarm(5)
+                try:
+                    with patch("os.register_at_fork", side_effect=_counting_register):
+                        # Child must reset the inherited lock, register exactly once, and ignore repeats.
+                        reader._set_collect_callback(provider._measurement_consumer.collect)
+                        reader._set_collect_callback(provider._measurement_consumer.collect)
+                    os._exit(0 if child_reg_calls == 1 and reader._child_restart_registered else 1)
+                except BaseException:
+                    os._exit(2)
+
+        _, status = os.waitpid(pid, 0)
+        assert os.waitstatus_to_exitcode(status) == 0
+    finally:
+        reader.shutdown()
+        provider.shutdown()

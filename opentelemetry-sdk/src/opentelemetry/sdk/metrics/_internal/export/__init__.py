@@ -65,7 +65,6 @@ from opentelemetry.sdk.metrics._internal.point import (
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
 )
-from opentelemetry.util._once import Once
 
 from ._metric_reader_metrics import create_metric_reader_metrics
 
@@ -562,10 +561,14 @@ class PeriodicExportingMetricReader(MetricReader):
         self._export_timeout_millis = export_timeout_millis
         self._shutdown = False
         self._shutdown_event = Event()
-        self._shutdown_once = Once()
+        self._shutdown_lock = Lock()
+        self._shutdown_in_progress = False
+        self._shutdown_complete = False
+        self._exporter_shutdown_started = False
         self._daemon_thread = None
-        self._child_restart_once = Once()
+        self._child_restart_lock = Lock()
         self._child_restart_registered = False
+        self._child_restart_pid: int | None = None
         if self._export_interval_millis <= 0:
             raise ValueError(
                 f"interval value {self._export_interval_millis} is invalid and needs to be larger than zero."
@@ -577,17 +580,41 @@ class PeriodicExportingMetricReader(MetricReader):
 
         if self._export_interval_millis < math.inf:
             self._start_daemon_thread()
-            if hasattr(os, "register_at_fork"):
-                weak_reader = weakref.ref(self)
 
-                def _after_in_child() -> None:
-                    if reader := weak_reader():
-                        # pylint: disable=protected-access
-                        reader._export_lock = Lock()
-                        if not reader._child_restart_registered and reader._collect is None and not reader._shutdown:
-                            reader._start_daemon_thread()
+        if hasattr(os, "register_at_fork"):
+            weak_at_fork = weakref.WeakMethod(self._handle_fork)
 
-                os.register_at_fork(after_in_child=_after_in_child)
+            def _after_in_child() -> None:
+                if at_fork := weak_at_fork():
+                    at_fork()
+
+            os.register_at_fork(after_in_child=_after_in_child)
+
+    def _handle_fork(self) -> None:
+        self._export_lock = Lock()
+        if self._child_restart_lock.acquire(blocking=False):
+            self._child_restart_lock.release()
+        else:
+            # A vanished parent thread may have died mid-registration;
+            # replace the lock so child callback binding cannot deadlock.
+            self._child_restart_lock = Lock()
+        if self._shutdown_lock.acquire(blocking=False):
+            self._shutdown_lock.release()
+        else:
+            # A vanished parent thread may have died mid-shutdown; keep
+            # the reader stopped without losing pending exporter cleanup.
+            self._shutdown_lock = Lock()
+            self._shutdown = True
+        self._shutdown_in_progress = False
+        # The event's condition can be locked by a vanished parent thread.
+        shutdown_event = Event()
+        if self._shutdown:
+            shutdown_event.set()
+            self._shutdown_event = shutdown_event
+            return
+        self._shutdown_event = shutdown_event
+        if self._export_interval_millis < math.inf and not self._child_restart_registered and self._collect is None:
+            self._start_daemon_thread()
 
     def _register_child_restart(self) -> None:
         # Readers are constructed before the consumer. Register startup only
@@ -595,18 +622,41 @@ class PeriodicExportingMetricReader(MetricReader):
         if self._daemon_thread is None or not hasattr(os, "register_at_fork"):
             return
 
-        def _register() -> None:
+        with self._child_restart_lock:
+            if self._child_restart_registered:
+                return
             weak_reader = weakref.ref(self)
 
             def _after_in_child() -> None:
                 # pylint: disable=protected-access
-                if (reader := weak_reader()) and reader._collect is not None and not reader._shutdown:
-                    reader._start_daemon_thread()
+                if reader := weak_reader():
+                    # Record that this hook is actually registered in the child's
+                    # atfork list, even if the parent forked before setting the
+                    # flag after os.register_at_fork returned.
+                    reader._child_restart_registered = True
+                    if (
+                        reader._collect is not None
+                        and not reader._shutdown
+                        and reader._child_restart_pid != os.getpid()
+                    ):
+                        reader._child_restart_pid = os.getpid()
+                        reader._start_daemon_thread()
 
             os.register_at_fork(after_in_child=_after_in_child)
             self._child_restart_registered = True
 
-        self._child_restart_once.do_once(_register)
+    def _restart_after_provider_fork(self, pid: int) -> None:
+        # Restart an attached reader if a fork occurred after _collect was bound
+        # but before its late fork hook was registered.
+        if (
+            not self._child_restart_registered
+            and self._collect is not None
+            and not self._shutdown
+            and self._export_interval_millis < math.inf
+            and self._child_restart_pid != pid
+        ):
+            self._child_restart_pid = pid
+            self._start_daemon_thread()
 
     def _start_daemon_thread(self) -> None:
         self._daemon_thread = Thread(
@@ -654,18 +704,28 @@ class PeriodicExportingMetricReader(MetricReader):
     def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
         deadline_ns = time_ns() + timeout_millis * 10**6
 
-        def _shutdown():
+        with self._shutdown_lock:
+            if self._shutdown_complete or self._shutdown_in_progress:
+                _logger.warning("Can't shutdown multiple times")
+                return
             self._shutdown = True
+            self._shutdown_in_progress = True
 
-        did_set = self._shutdown_once.do_once(_shutdown)
-        if not did_set:
-            _logger.warning("Can't shutdown multiple times")
-            return
+        try:
+            self._shutdown_event.set()
+            if self._daemon_thread:
+                self._daemon_thread.join(timeout=(deadline_ns - time_ns()) / 10**9)
 
-        self._shutdown_event.set()
-        if self._daemon_thread:
-            self._daemon_thread.join(timeout=(deadline_ns - time_ns()) / 10**9)
-        self._exporter.shutdown(timeout=(deadline_ns - time_ns()) / 10**6)
+            with self._shutdown_lock:
+                run_exporter_shutdown = not self._exporter_shutdown_started
+                if run_exporter_shutdown:
+                    self._exporter_shutdown_started = True
+            if run_exporter_shutdown:
+                self._exporter.shutdown(timeout=(deadline_ns - time_ns()) / 10**6)
+        finally:
+            with self._shutdown_lock:
+                self._shutdown_in_progress = False
+                self._shutdown_complete = True
 
     def force_flush(self, timeout_millis: float = 10_000) -> bool:
         super().force_flush(timeout_millis=timeout_millis)
