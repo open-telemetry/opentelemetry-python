@@ -56,6 +56,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain
 from json import dumps
 from logging import getLogger
+from threading import RLock
 from typing import (
     Any,
     TypeVar,
@@ -333,6 +334,7 @@ class _CustomCollector:
     ):
         self._callback = None
         self._metrics_datas: deque[MetricsData] = deque()
+        self._collect_lock = RLock()
         self._disable_target_info = disable_target_info
         self._target_info = None
         self._prefix = prefix
@@ -341,7 +343,8 @@ class _CustomCollector:
 
     def add_metrics_data(self, metrics_data: MetricsData) -> None:
         """Add metrics to Prometheus data"""
-        self._metrics_datas.append(metrics_data)
+        with self._collect_lock:
+            self._metrics_datas.append(metrics_data)
 
     def collect(self) -> Iterable[PrometheusMetric]:
         """Collect fetches the metrics from OpenTelemetry
@@ -349,30 +352,38 @@ class _CustomCollector:
         Collect is invoked every time a ``prometheus.Gatherer`` is run
         for example when the HTTP endpoint is invoked by Prometheus.
         """
-        if self._callback is not None:
-            self._callback()
+        # Serialize the callback and snapshot handoff so an overlapping scrape
+        # cannot drain or clear a snapshot that another scrape has not read.
+        # Yield outside the lock: collect() is a generator, and holding the lock
+        # across yields would block other scrapes until the consumer finishes.
+        with self._collect_lock:
+            if self._callback is not None:
+                self._callback()
 
-        metric_family_id_metric_family = {}
+            metric_family_id_metric_family = {}
+            collected: list[PrometheusMetric] = []
 
-        if len(self._metrics_datas):
-            if not self._disable_target_info:
-                if self._target_info is None:
-                    attributes: Attributes = {}
-                    for res in self._metrics_datas[0].resource_metrics:
-                        attributes = {**attributes, **res.resource.attributes}
+            if len(self._metrics_datas):
+                if not self._disable_target_info:
+                    if self._target_info is None:
+                        attributes: Attributes = {}
+                        for res in self._metrics_datas[0].resource_metrics:
+                            attributes = {**attributes, **res.resource.attributes}
 
-                    if attributes:
-                        self._target_info = self._create_info_metric(
-                            _TARGET_INFO_NAME, _TARGET_INFO_DESCRIPTION, attributes
-                        )
-                if self._target_info is not None:
-                    metric_family_id_metric_family[_TARGET_INFO_NAME] = self._target_info
+                        if attributes:
+                            self._target_info = self._create_info_metric(
+                                _TARGET_INFO_NAME, _TARGET_INFO_DESCRIPTION, attributes
+                            )
+                    if self._target_info is not None:
+                        metric_family_id_metric_family[_TARGET_INFO_NAME] = self._target_info
 
-        while self._metrics_datas:
-            self._translate_to_prometheus(self._metrics_datas.popleft(), metric_family_id_metric_family)
+            while self._metrics_datas:
+                self._translate_to_prometheus(self._metrics_datas.popleft(), metric_family_id_metric_family)
 
-            if metric_family_id_metric_family:
-                yield from metric_family_id_metric_family.values()
+                if metric_family_id_metric_family:
+                    collected.extend(metric_family_id_metric_family.values())
+
+        yield from collected
 
     def _translate_to_prometheus(
         self,

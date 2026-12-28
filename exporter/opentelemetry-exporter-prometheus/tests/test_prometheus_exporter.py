@@ -1,6 +1,10 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 # pylint: disable=too-many-lines
+import inspect
+import sys
+import threading
+import time
 from collections.abc import Callable
 from textwrap import dedent
 from unittest import TestCase
@@ -1159,3 +1163,79 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
         self.assertIn("5.0", bucket_bounds)
         self.assertIn("10.0", bucket_bounds)
         reader.shutdown()
+
+    def test_overlapping_scrapes_do_not_drop_snapshot(self):  # pylint: disable=too-many-locals
+        """Overlapping scrapes must not return an empty scrape or duplicate samples."""
+        registry = CollectorRegistry()
+        reader = PrometheusMetricReader(registry=registry)
+        provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+        counter = provider.get_meter("issue-6172").create_counter("requests")
+        counter.add(1)
+
+        collect_code = reader._collector.collect.__code__
+        source_lines, start_line = inspect.getsourcelines(reader._collector.collect)
+        pause_line = start_line + next(
+            i for i, line in enumerate(source_lines) if line.strip() == "metric_family_id_metric_family = {}"
+        )
+        lock_line = next(
+            (start_line + i for i, line in enumerate(source_lines) if line.strip() == "with self._collect_lock:"),
+            None,
+        )
+        a_paused = threading.Event()
+        release_a = threading.Event()
+        results: dict[str, str] = {}
+
+        def tracer(frame, event, arg):
+            if (
+                frame.f_code is collect_code
+                and event == "line"
+                and frame.f_lineno == pause_line
+                and threading.current_thread().name == "scrape-a"
+                and not a_paused.is_set()
+            ):
+                a_paused.set()
+                release_a.wait(5)
+            return tracer
+
+        def scrape(label: str) -> None:
+            sys.settrace(tracer)
+            try:
+                results[label] = generate_latest(registry).decode("utf-8")
+            finally:
+                sys.settrace(None)
+
+        thread_a = threading.Thread(target=scrape, args=("a",), name="scrape-a")
+        thread_b = threading.Thread(target=scrape, args=("b",), name="scrape-b")
+        thread_a.start()
+        self.assertTrue(a_paused.wait(5))
+        counter.add(1)
+        thread_b.start()
+
+        deadline = time.monotonic() + 5
+        while thread_b.is_alive() and time.monotonic() < deadline:
+            frame = sys._current_frames().get(thread_b.ident)
+            if (
+                lock_line is not None
+                and frame is not None
+                and frame.f_code is collect_code
+                and frame.f_lineno == lock_line
+            ):
+                break
+            time.sleep(0.01)
+        else:
+            if thread_b.is_alive():
+                release_a.set()
+                thread_a.join(5)
+                thread_b.join(5)
+                self.fail("scrape B neither finished nor blocked")
+
+        release_a.set()
+        thread_a.join(5)
+        thread_b.join(5)
+        provider.shutdown()
+
+        samples_a = [line for line in results["a"].splitlines() if line.startswith("requests_total{")]
+        samples_b = [line for line in results["b"].splitlines() if line.startswith("requests_total{")]
+        self.assertEqual(len(samples_a), 1, samples_a)
+        self.assertEqual(len(samples_b), 1, samples_b)
+        self.assertTrue(any(line.endswith(" 2.0") for line in samples_a + samples_b), samples_a + samples_b)
