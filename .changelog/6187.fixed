@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: reset metric locks and restart periodic readers in order after `fork()`

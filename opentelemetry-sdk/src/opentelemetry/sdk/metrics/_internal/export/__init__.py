@@ -65,6 +65,7 @@ from opentelemetry.sdk.metrics._internal.point import (
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
 )
+from opentelemetry.util._once import Once
 
 from ._metric_reader_metrics import create_metric_reader_metrics
 
@@ -561,10 +562,7 @@ class PeriodicExportingMetricReader(MetricReader):
         self._export_timeout_millis = export_timeout_millis
         self._shutdown = False
         self._shutdown_event = Event()
-        self._shutdown_lock = Lock()
-        self._shutdown_in_progress = False
-        self._shutdown_complete = False
-        self._exporter_shutdown_started = False
+        self._shutdown_once = Once()
         self._daemon_thread = None
         self._child_restart_lock = Lock()
         self._child_restart_registered = False
@@ -598,14 +596,6 @@ class PeriodicExportingMetricReader(MetricReader):
             # A vanished parent thread may have died mid-registration;
             # replace the lock so child callback binding cannot deadlock.
             self._child_restart_lock = Lock()
-        if self._shutdown_lock.acquire(blocking=False):
-            self._shutdown_lock.release()
-        else:
-            # A vanished parent thread may have died mid-shutdown; keep
-            # the reader stopped without losing pending exporter cleanup.
-            self._shutdown_lock = Lock()
-            self._shutdown = True
-        self._shutdown_in_progress = False
         # The event's condition can be locked by a vanished parent thread.
         shutdown_event = Event()
         if self._shutdown:
@@ -704,28 +694,18 @@ class PeriodicExportingMetricReader(MetricReader):
     def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
         deadline_ns = time_ns() + timeout_millis * 10**6
 
-        with self._shutdown_lock:
-            if self._shutdown_complete or self._shutdown_in_progress:
-                _logger.warning("Can't shutdown multiple times")
-                return
+        def _shutdown():
             self._shutdown = True
-            self._shutdown_in_progress = True
 
-        try:
-            self._shutdown_event.set()
-            if self._daemon_thread:
-                self._daemon_thread.join(timeout=(deadline_ns - time_ns()) / 10**9)
+        did_set = self._shutdown_once.do_once(_shutdown)
+        if not did_set:
+            _logger.warning("Can't shutdown multiple times")
+            return
 
-            with self._shutdown_lock:
-                run_exporter_shutdown = not self._exporter_shutdown_started
-                if run_exporter_shutdown:
-                    self._exporter_shutdown_started = True
-            if run_exporter_shutdown:
-                self._exporter.shutdown(timeout=(deadline_ns - time_ns()) / 10**6)
-        finally:
-            with self._shutdown_lock:
-                self._shutdown_in_progress = False
-                self._shutdown_complete = True
+        self._shutdown_event.set()
+        if self._daemon_thread:
+            self._daemon_thread.join(timeout=(deadline_ns - time_ns()) / 10**9)
+        self._exporter.shutdown(timeout=(deadline_ns - time_ns()) / 10**6)
 
     def force_flush(self, timeout_millis: float = 10_000) -> bool:
         super().force_flush(timeout_millis=timeout_millis)
