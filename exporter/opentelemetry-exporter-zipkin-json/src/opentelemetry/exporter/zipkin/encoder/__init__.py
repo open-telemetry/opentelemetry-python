@@ -202,6 +202,14 @@ class Encoder(abc.ABC):
 
         return tags
 
+    @staticmethod
+    def _encode_json_default(value: Any) -> Any:
+        """Serialise a value json.dumps cannot handle, so one attribute cannot
+        fail the export of the whole batch."""
+        if isinstance(value, (bytes, bytearray)):
+            return base64.b64encode(value).decode("ascii")
+        raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
     def _extract_annotations_from_events(self, events: list[Event] | None) -> list[dict] | None:
         if not events:
             return None
@@ -221,7 +229,7 @@ class Encoder(abc.ABC):
             annotations.append(
                 {
                     "timestamp": self._nsec_to_usec_round(event.timestamp),
-                    "value": json.dumps({event.name: attrs}, sort_keys=True),
+                    "value": json.dumps({event.name: attrs}, sort_keys=True, default=self._encode_json_default),
                 }
             )
         return annotations
