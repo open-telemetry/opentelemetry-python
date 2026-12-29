@@ -32,6 +32,7 @@ class B3MultiFormat(TextMapPropagator):
     SAMPLED_KEY = "x-b3-sampled"
     FLAGS_KEY = "x-b3-flags"
     _SAMPLE_PROPAGATE_VALUES = {"1", "True", "true", "d"}
+    _SAMPLE_DENY_VALUES = {"0", "False", "false"}
     _trace_id_regex = re_compile(r"[\da-fA-F]{16}|[\da-fA-F]{32}")
     _span_id_regex = re_compile(r"[\da-fA-F]{16}")
 
@@ -45,8 +46,9 @@ class B3MultiFormat(TextMapPropagator):
             context = Context()
         trace_id = ""
         span_id = ""
-        sampled = "0"
+        sampled = None
         flags = None
+        decision_only = False
 
         single_header = _extract_first_element(getter.get(carrier, self.SINGLE_HEADER_KEY))
         if single_header:
@@ -58,6 +60,7 @@ class B3MultiFormat(TextMapPropagator):
 
             if len(fields) == 1:
                 sampled = fields[0]
+                decision_only = True
             elif len(fields) == 2:
                 trace_id, span_id = fields
             elif len(fields) == 3:
@@ -67,8 +70,33 @@ class B3MultiFormat(TextMapPropagator):
         else:
             trace_id = _extract_first_element(getter.get(carrier, self.TRACE_ID_KEY)) or trace_id
             span_id = _extract_first_element(getter.get(carrier, self.SPAN_ID_KEY)) or span_id
-            sampled = _extract_first_element(getter.get(carrier, self.SAMPLED_KEY)) or sampled
+            sampled = _extract_first_element(getter.get(carrier, self.SAMPLED_KEY))
             flags = _extract_first_element(getter.get(carrier, self.FLAGS_KEY)) or flags
+            decision_only = not trace_id and not span_id
+
+        if decision_only:
+            # B3 allows propagating a sampling decision without trace/span
+            # IDs (e.g. "x-b3-sampled: 0" or "b3: 0"). Carry it as a remote
+            # span context with invalid IDs so ParentBased sampling can
+            # honour the decision for the new root span.
+            if sampled in self._SAMPLE_PROPAGATE_VALUES or flags == "1":
+                options = trace.TraceFlags.SAMPLED
+            elif sampled in self._SAMPLE_DENY_VALUES:
+                options = trace.TraceFlags.DEFAULT
+            else:
+                return context
+            return trace.set_span_in_context(
+                trace.NonRecordingSpan(
+                    trace.SpanContext(
+                        trace_id=trace.INVALID_TRACE_ID,
+                        span_id=trace.INVALID_SPAN_ID,
+                        is_remote=True,
+                        trace_flags=trace.TraceFlags(options),
+                        trace_state=trace.TraceState(),
+                    )
+                ),
+                context,
+            )
 
         if self._trace_id_regex.fullmatch(trace_id) is None or self._span_id_regex.fullmatch(span_id) is None:
             return context

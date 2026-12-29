@@ -202,6 +202,37 @@ class AbstractB3FormatTestCase:
 
         self.assertSampled(new_carrier)
 
+    def test_extract_sampling_decision_only(self):
+        """A sampling decision without IDs is carried as a remote context."""
+        propagator = self.get_propagator()
+        cases = [
+            ({propagator.SAMPLED_KEY: "0"}, False),
+            ({propagator.SAMPLED_KEY: "1"}, True),
+            ({propagator.SAMPLED_KEY: "d"}, True),
+            ({propagator.FLAGS_KEY: "1"}, True),
+            ({propagator.SINGLE_HEADER_KEY: "0"}, False),
+            ({propagator.SINGLE_HEADER_KEY: "1"}, True),
+            ({propagator.SINGLE_HEADER_KEY: "d"}, True),
+        ]
+        for carrier, sampled in cases:
+            with self.subTest(carrier=carrier):
+                ctx = propagator.extract(carrier)
+                span_context = trace_api.get_current_span(ctx).get_span_context()
+                self.assertFalse(span_context.is_valid)
+                self.assertTrue(span_context.is_remote)
+                self.assertEqual(span_context.trace_flags.sampled, sampled)
+
+    def test_extract_invalid_sampling_decision_only(self):
+        """An unrecognised sampling value on its own does not modify context."""
+        propagator = self.get_propagator()
+        for carrier in (
+            {propagator.SAMPLED_KEY: "maybe"},
+            {propagator.SINGLE_HEADER_KEY: "maybe"},
+            {propagator.FLAGS_KEY: "0"},
+        ):
+            with self.subTest(carrier=carrier):
+                self.assertDictEqual(propagator.extract(carrier), Context())
+
     def test_derived_ctx_is_returned_for_success(self):
         """Ensure returned context is derived from the given context."""
         old_ctx = Context({"k1": "v1"})

@@ -339,8 +339,10 @@ class ParentBased(Sampler):
         parent_span_context = get_current_span(parent_context).get_span_context()
         # default to the root sampler
         sampler = self._root
-        # respect the sampling and remote flag of the parent if present
-        if parent_span_context is not None and parent_span_context.is_valid:
+        # Respect the sampling and remote flag of the parent if present. A
+        # remote context with invalid IDs can carry a sampling decision
+        # without a parent span (e.g. B3 "x-b3-sampled: 0" on its own).
+        if parent_span_context is not None and (parent_span_context.is_valid or parent_span_context.is_remote):
             if parent_span_context.is_remote:
                 if parent_span_context.trace_flags.sampled:
                     sampler = self._remote_parent_sampled

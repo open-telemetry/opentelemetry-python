@@ -493,6 +493,52 @@ class TestSampler(unittest.TestCase):
 
         self.exec_parent_based(implicit_parent_context)
 
+    def test_parent_based_remote_sampling_decision_without_ids(self):
+        # A remote context with invalid IDs can carry only a sampling
+        # decision (e.g. B3 "x-b3-sampled: 0"); it must not fall through
+        # to the root sampler.
+        for trace_flags, root, sampled in (
+            (TO_DEFAULT, sampling.ALWAYS_ON, False),
+            (TO_SAMPLED, sampling.ALWAYS_OFF, True),
+        ):
+            with self.subTest(trace_flags=trace_flags):
+                context = trace.set_span_in_context(
+                    trace.NonRecordingSpan(
+                        trace.SpanContext(
+                            trace.INVALID_TRACE_ID,
+                            trace.INVALID_SPAN_ID,
+                            is_remote=True,
+                            trace_flags=trace_flags,
+                        )
+                    )
+                )
+                result = sampling.ParentBased(root).should_sample(
+                    context,
+                    0xDEADBEF1,
+                    "decision only",
+                    trace.SpanKind.SERVER,
+                )
+                self.assertEqual(result.decision.is_sampled(), sampled)
+
+    def test_parent_based_invalid_local_context_uses_root(self):
+        context = trace.set_span_in_context(
+            trace.NonRecordingSpan(
+                trace.SpanContext(
+                    trace.INVALID_TRACE_ID,
+                    trace.INVALID_SPAN_ID,
+                    is_remote=False,
+                    trace_flags=TO_DEFAULT,
+                )
+            )
+        )
+        result = sampling.ParentBased(sampling.ALWAYS_ON).should_sample(
+            context,
+            0xDEADBEF1,
+            "invalid local",
+            trace.SpanKind.INTERNAL,
+        )
+        self.assertTrue(result.decision.is_sampled())
+
 
 class TestAlwaysRecordSampler(unittest.TestCase):
     def setUp(self):
