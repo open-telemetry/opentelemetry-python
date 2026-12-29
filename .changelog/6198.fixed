@@ -1,0 +1,1 @@
+`opentelemetry-propagator-b3`: honour B3 sampling decision sent without trace/span IDs
