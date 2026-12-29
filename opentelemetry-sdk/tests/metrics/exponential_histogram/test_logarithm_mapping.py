@@ -64,6 +64,39 @@ class TestLogarithmMapping(TestCase):
         with self.assertRaises(Exception):
             LogarithmMapping(-1)
 
+    @patch(
+        "opentelemetry.sdk.metrics._internal.exponential_histogram.mapping."
+        "logarithm_mapping.LogarithmMapping._mappings",
+        new={},
+    )
+    def test_invalid_scale_not_cached(self):
+        with self.assertRaisesRegex(Exception, "scale is larger than 20"):
+            LogarithmMapping(21)
+
+        self.assertNotIn(21, LogarithmMapping._mappings)
+
+        with self.assertRaisesRegex(Exception, "scale is larger than 20"):
+            LogarithmMapping(21)
+
+    @patch(
+        "opentelemetry.sdk.metrics._internal.exponential_histogram.mapping."
+        "logarithm_mapping.LogarithmMapping._mappings",
+        new={},
+    )
+    @patch(
+        "opentelemetry.sdk.metrics._internal.exponential_histogram.mapping.logarithm_mapping.LogarithmMapping._init",
+        side_effect=[RuntimeError("init failed"), None],
+    )
+    def test_failed_init_not_cached(self, mock_init):
+        with self.assertRaisesRegex(RuntimeError, "init failed"):
+            LogarithmMapping(3)
+
+        self.assertNotIn(3, LogarithmMapping._mappings)
+
+        mapping = LogarithmMapping(3)
+        self.assertIs(mapping, LogarithmMapping(3))
+        self.assertEqual(mock_init.call_count, 2)
+
     def test_logarithm_mapping_scale_one(self):
         # The exponentiation factor for this logarithm exponent histogram
         # mapping is square_root(2).
