@@ -49,7 +49,7 @@ class TestAttributeNestingDepth(unittest.TestCase):
         with self.assertLogs("opentelemetry.attributes", level="WARNING"):
             self.assertIsNone(_clean_attribute_value(value, None))
 
-    def test_branching_cycle_is_rejected_without_exponential_traversal(self):
+    def test_branching_cycle_is_replaced_with_none(self):
         value: dict[str, Any] = {}
         value["left"] = value
         value["right"] = value
