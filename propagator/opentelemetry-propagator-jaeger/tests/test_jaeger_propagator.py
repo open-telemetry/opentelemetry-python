@@ -108,6 +108,18 @@ class TestJaegerPropagator(TestCase):
         debug_flag_value = int(new_carrier[FORMAT.TRACE_ID_KEY].split(":")[3]) & FORMAT.DEBUG_FLAG
         self.assertEqual(FORMAT.DEBUG_FLAG, debug_flag_value)
 
+    def test_random_trace_id_does_not_enable_debug(self):
+        span_context = trace_api.SpanContext(
+            trace_id=self.trace_id,
+            span_id=self.span_id,
+            is_remote=False,
+            trace_flags=trace_api.TraceFlags(trace_api.TraceFlags.RANDOM_TRACE_ID),
+        )
+        ctx = trace_api.set_span_in_context(trace_api.NonRecordingSpan(span_context))
+        carrier = {}
+        FORMAT.inject(carrier, context=ctx)
+        self.assertEqual(carrier[FORMAT.TRACE_ID_KEY].split(":")[3], "00")
+
     def test_sample_debug_flags_unset(self):
         uber_trace_id = jaeger._format_uber_trace_id(  # pylint: disable=protected-access
             self.trace_id, self.span_id, self.parent_span_id, 0
