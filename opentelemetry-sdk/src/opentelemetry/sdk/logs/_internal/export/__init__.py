@@ -8,7 +8,7 @@ import enum
 import logging
 import sys
 from collections.abc import Callable, Sequence
-from os import environ, linesep
+from os import linesep
 from typing import IO
 
 from typing_extensions import Never
@@ -36,9 +36,8 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_BLRP_MAX_QUEUE_SIZE,
     OTEL_BLRP_SCHEDULE_DELAY,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
-)
-from opentelemetry.sdk.environment_variables._internal import (
-    parse_boolean_environment_variable,
+    parse_boolean_env_var,
+    parse_integer_env_var,
 )
 from opentelemetry.sdk.logs import (
     LogRecordProcessor,
@@ -54,7 +53,6 @@ _DEFAULT_SCHEDULE_DELAY_MILLIS = 1000
 _DEFAULT_MAX_EXPORT_BATCH_SIZE = 512
 _DEFAULT_EXPORT_TIMEOUT_MILLIS = 30000
 _DEFAULT_MAX_QUEUE_SIZE = 2048
-_ENV_VAR_INT_VALUE_ERROR_MESSAGE = "Unable to parse value for %s as integer. Defaulting to %s."
 _logger = logging.getLogger(__name__)
 _logger.addFilter(DuplicateFilter())
 
@@ -182,7 +180,7 @@ class SimpleLogRecordProcessor(LogRecordProcessor):
             "logs",
             OtelComponentTypeValues.SIMPLE_LOG_PROCESSOR,
             meter_provider or get_meter_provider(),
-            enabled=parse_boolean_environment_variable(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
+            enabled=parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
         )
 
     def on_emit(self, log_record: ReadWriteLogRecord):
@@ -247,6 +245,8 @@ class BatchLogRecordProcessor(LogRecordProcessor):
     - :envvar:`OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`
     - :envvar:`OTEL_BLRP_EXPORT_TIMEOUT`
 
+    An ``export_timeout_millis`` value of zero means no time limit.
+
     All the logic for emitting logs, shutting down etc. resides in the BatchProcessor class.
     """
 
@@ -261,16 +261,27 @@ class BatchLogRecordProcessor(LogRecordProcessor):
         meter_provider: MeterProvider | None = None,
     ):
         if max_queue_size is None:
-            max_queue_size = BatchLogRecordProcessor._default_max_queue_size()
+            max_queue_size = parse_integer_env_var(
+                OTEL_BLRP_MAX_QUEUE_SIZE, default=_DEFAULT_MAX_QUEUE_SIZE, min_value=1
+            )
 
         if schedule_delay_millis is None:
-            schedule_delay_millis = BatchLogRecordProcessor._default_schedule_delay_millis()
+            schedule_delay_millis = parse_integer_env_var(
+                OTEL_BLRP_SCHEDULE_DELAY, default=_DEFAULT_SCHEDULE_DELAY_MILLIS
+            )
 
         if max_export_batch_size is None:
-            max_export_batch_size = BatchLogRecordProcessor._default_max_export_batch_size()
+            max_export_batch_size = parse_integer_env_var(
+                OTEL_BLRP_MAX_EXPORT_BATCH_SIZE,
+                default=min(_DEFAULT_MAX_EXPORT_BATCH_SIZE, max_queue_size),
+                min_value=1,
+                max_value=max_queue_size,
+            )
         # Not used. No way currently to pass timeout to export.
         if export_timeout_millis is None:
-            export_timeout_millis = BatchLogRecordProcessor._default_export_timeout_millis()
+            export_timeout_millis = parse_integer_env_var(
+                OTEL_BLRP_EXPORT_TIMEOUT, default=_DEFAULT_EXPORT_TIMEOUT_MILLIS
+            )
 
         BatchLogRecordProcessor._validate_arguments(
             max_queue_size,
@@ -291,7 +302,7 @@ class BatchLogRecordProcessor(LogRecordProcessor):
                 OtelComponentTypeValues.BATCHING_LOG_PROCESSOR,
                 meter_provider or get_meter_provider(),
                 capacity=max_queue_size,
-                enabled=parse_boolean_environment_variable(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
+                enabled=parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
             ),
         )
 
@@ -320,59 +331,6 @@ class BatchLogRecordProcessor(LogRecordProcessor):
         return self._batch_processor.force_flush(timeout_millis)
 
     @staticmethod
-    def _default_max_queue_size():
-        try:
-            return int(environ.get(OTEL_BLRP_MAX_QUEUE_SIZE, _DEFAULT_MAX_QUEUE_SIZE))
-        except ValueError:
-            _logger.exception(
-                _ENV_VAR_INT_VALUE_ERROR_MESSAGE,
-                OTEL_BLRP_MAX_QUEUE_SIZE,
-                _DEFAULT_MAX_QUEUE_SIZE,
-            )
-            return _DEFAULT_MAX_QUEUE_SIZE
-
-    @staticmethod
-    def _default_schedule_delay_millis():
-        try:
-            return int(environ.get(OTEL_BLRP_SCHEDULE_DELAY, _DEFAULT_SCHEDULE_DELAY_MILLIS))
-        except ValueError:
-            _logger.exception(
-                _ENV_VAR_INT_VALUE_ERROR_MESSAGE,
-                OTEL_BLRP_SCHEDULE_DELAY,
-                _DEFAULT_SCHEDULE_DELAY_MILLIS,
-            )
-            return _DEFAULT_SCHEDULE_DELAY_MILLIS
-
-    @staticmethod
-    def _default_max_export_batch_size():
-        try:
-            return int(
-                environ.get(
-                    OTEL_BLRP_MAX_EXPORT_BATCH_SIZE,
-                    _DEFAULT_MAX_EXPORT_BATCH_SIZE,
-                )
-            )
-        except ValueError:
-            _logger.exception(
-                _ENV_VAR_INT_VALUE_ERROR_MESSAGE,
-                OTEL_BLRP_MAX_EXPORT_BATCH_SIZE,
-                _DEFAULT_MAX_EXPORT_BATCH_SIZE,
-            )
-            return _DEFAULT_MAX_EXPORT_BATCH_SIZE
-
-    @staticmethod
-    def _default_export_timeout_millis():
-        try:
-            return int(environ.get(OTEL_BLRP_EXPORT_TIMEOUT, _DEFAULT_EXPORT_TIMEOUT_MILLIS))
-        except ValueError:
-            _logger.exception(
-                _ENV_VAR_INT_VALUE_ERROR_MESSAGE,
-                OTEL_BLRP_EXPORT_TIMEOUT,
-                _DEFAULT_EXPORT_TIMEOUT_MILLIS,
-            )
-            return _DEFAULT_EXPORT_TIMEOUT_MILLIS
-
-    @staticmethod
     def _validate_arguments(
         max_queue_size,
         schedule_delay_millis,
@@ -391,5 +349,5 @@ class BatchLogRecordProcessor(LogRecordProcessor):
         if max_export_batch_size > max_queue_size:
             raise ValueError("max_export_batch_size must be less than or equal to max_queue_size.")
 
-        if export_timeout_millis is not None and export_timeout_millis <= 0:
-            raise ValueError("export_timeout_millis must be positive.")
+        if export_timeout_millis is not None and export_timeout_millis < 0:
+            raise ValueError("export_timeout_millis must be non-negative.")

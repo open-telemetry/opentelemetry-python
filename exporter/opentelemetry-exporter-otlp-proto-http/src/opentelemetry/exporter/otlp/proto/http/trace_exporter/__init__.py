@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, overload
 
@@ -39,6 +38,7 @@ from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_TRACES_HEADERS,
     OTEL_EXPORTER_OTLP_TRACES_TIMEOUT,
     OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
+    parse_boolean_env_var,
 )
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
@@ -122,7 +122,7 @@ class OTLPSpanExporter(SpanExporter):
             client_key_file: Path to the client key file for mTLS.
             client_certificate_file: Path to the client certificate file for mTLS.
             headers: Headers to send with each export request.
-            timeout: Timeout in seconds for each export request.
+            timeout: Timeout in seconds for each export request. Zero disables the deadline.
             compression: Compression to use; one of none, gzip, deflate.
             session: Requests session to use at export.
             max_request_size: Maximum size in bytes of a serialized request,
@@ -166,7 +166,7 @@ class OTLPSpanExporter(SpanExporter):
             "traces",
             self._endpoint,
             meter_provider,
-            os.environ.get(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED, "").strip().lower() == "true",
+            parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
         )
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from dataclasses import dataclass, field, fields
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, get_type_hints
 from unittest.mock import MagicMock, patch
@@ -366,6 +367,58 @@ class TestParseOtlpFileOutputStream(unittest.TestCase):
             _parse_otlp_file_output_stream("file://localhost/tmp/traces.jsonl"),
             "/tmp/traces.jsonl",
         )
+
+    def test_file_uri_windows_drive_returns_path(self):
+        cases = {
+            "file:///C:/temp/traces.jsonl": "C:/temp/traces.jsonl",
+            "file://localhost/d:/audit%20file.jsonl": "d:/audit file.jsonl",
+            "file:///C:/temp/100%2520.jsonl": "C:/temp/100%20.jsonl",
+        }
+        for output_stream, expected in cases.items():
+            with self.subTest(output_stream=output_stream):
+                with patch("os.name", "nt"):
+                    path = _parse_otlp_file_output_stream(output_stream)
+                self.assertEqual(path, expected)
+
+    def test_file_uri_drive_like_path_on_posix(self):
+        with patch("os.name", "posix"):
+            path = _parse_otlp_file_output_stream("file:///C:/temp/traces.jsonl")
+        self.assertEqual(path, "/C:/temp/traces.jsonl")
+
+    def test_file_uri_native_path_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "audit %20 file.jsonl"
+            self.assertEqual(_parse_otlp_file_output_stream(path.as_uri()), path.as_posix())
+
+    def test_file_uri_percent_encoded_path_is_decoded(self):
+        cases = {
+            "file:///tmp/audit%20file.jsonl": "/tmp/audit file.jsonl",
+            "file://localhost/tmp/audit%20file.jsonl": "/tmp/audit file.jsonl",
+            "file:///tmp/r%C3%A9sum%C3%A9/%E6%97%A5%E5%BF%97.jsonl": "/tmp/résumé/日志.jsonl",
+            "file:///tmp/100%25.jsonl": "/tmp/100%.jsonl",
+            "file:///tmp/100%2520.jsonl": "/tmp/100%20.jsonl",
+            "file:///tmp/a%2Fb.jsonl": "/tmp/a/b.jsonl",
+        }
+        for output_stream, expected in cases.items():
+            with self.subTest(output_stream=output_stream):
+                self.assertEqual(_parse_otlp_file_output_stream(output_stream), expected)
+
+    def test_file_uri_invalid_percent_encoded_path_raises(self):
+        cases = {
+            "file:///tmp/a%00b.jsonl": "Path must not contain NUL characters.",
+            "file:///tmp/a%FFb.jsonl": "Percent-encoded path must be valid UTF-8.",
+            "file:///tmp/output%2f": "Path must be a file, not a directory.",
+            "file:%2Ftmp/logs.jsonl": "Path must be absolute.",
+        }
+        for output_stream, reason in cases.items():
+            with self.subTest(output_stream=output_stream):
+                with self.assertRaises(ConfigurationError) as ctx:
+                    _parse_otlp_file_output_stream(output_stream)
+
+                self.assertEqual(
+                    str(ctx.exception),
+                    f"Unsupported output_stream '{output_stream}' for otlp_file_development exporter. {reason}",
+                )
 
     def test_file_uri_with_other_host_raises(self):
         with self.assertRaises(ConfigurationError) as ctx:
