@@ -266,3 +266,6 @@ towncrier = [
 twine = [
     "twine",
 ]
+cla = [
+    "pygithub>=2.11,<3",
+]

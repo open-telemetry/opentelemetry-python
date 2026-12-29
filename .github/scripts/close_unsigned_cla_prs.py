@@ -1,12 +1,12 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
-import json
 import os
 import re
-import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from github import Auth, Github
 
 EASYCLA_APP_ID = 17893
 EASYCLA_BOT_ID = 43480880
@@ -45,32 +45,14 @@ query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
 """
 
 
-def api(endpoint, *args):
-    return json.loads(subprocess.check_output(["gh", "api", endpoint, *args], text=True))
-
-
-def pages(endpoint):
-    return [item for page in api(endpoint, "--paginate", "--slurp") for item in page]
-
-
 def open_commit_authors(repo, number):
-    owner, name = repo.split("/")
-    fields = [
-        "-f",
-        f"query={COMMIT_QUERY}",
-        "-f",
-        f"owner={owner}",
-        "-f",
-        f"repo={name}",
-        "-F",
-        f"number={number}",
-    ]
-    cursor_args = []
+    owner, name = repo.full_name.split("/")
+    variables = {"owner": owner, "repo": name, "number": number, "cursor": None}
     snapshot = None
     author_pairs = set()
     seen = set()
     while True:
-        result = api("graphql", *fields, *cursor_args)
+        _, result = repo.requester.graphql_query(COMMIT_QUERY, variables)
         pr = result["data"]["repository"]["pullRequest"]
         if pr["state"] != "OPEN":
             return None
@@ -100,7 +82,7 @@ def open_commit_authors(repo, number):
         page = connection["pageInfo"]
         if not page["hasNextPage"]:
             break
-        cursor_args = ["-f", f"cursor={page['endCursor']}"]
+        variables["cursor"] = page["endCursor"]
 
     head, base, count = snapshot
     if len(seen) != count or head not in seen:
@@ -128,11 +110,15 @@ def cla_entries(body):
     return unsigned, signed
 
 
-def candidate(repo, number):
-    comments = pages(f"repos/{repo}/issues/{number}/comments?per_page=100")
+def candidate(repo, pr):
+    bot_comments = (
+        comment.raw_data
+        for comment in pr.get_issue_comments()
+        if comment.user is not None and comment.user.id == EASYCLA_BOT_ID
+    )
     reports = [
         comment
-        for comment in comments
+        for comment in bot_comments
         if (comment.get("user") or {}).get("id") == EASYCLA_BOT_ID
         and (comment.get("performed_via_github_app") or {}).get("id") == EASYCLA_APP_ID
     ]
@@ -143,7 +129,7 @@ def candidate(repo, number):
     if not unsigned:
         return None
 
-    snapshot = open_commit_authors(repo, number)
+    snapshot = open_commit_authors(repo, pr.number)
     if snapshot is None or not snapshot[2].issubset(unsigned):
         return None
     if any(login in signed for login, _ in snapshot[2]):
@@ -151,21 +137,19 @@ def candidate(repo, number):
     return (snapshot, report["id"], report["updated_at"], report["html_url"])
 
 
-def main():
-    repo = os.environ["GITHUB_REPOSITORY"]
+def main(github):
+    repo = github.get_repo(os.environ["GITHUB_REPOSITORY"])
     apply = os.environ["APPLY"] == "true"
     summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
     cutoff = datetime.now(timezone.utc) - timedelta(weeks=1)
-    pulls = pages(f"repos/{repo}/pulls?state=open&per_page=100")
+    pulls = list(repo.get_pulls(state="open"))
     candidates = {}
     for pr in pulls:
-        opened_at = datetime.fromisoformat(pr["created_at"].replace("Z", "+00:00"))
-        if opened_at >= cutoff:
+        if pr.created_at >= cutoff:
             continue
-        number = pr["number"]
-        result = candidate(repo, number)
+        result = candidate(repo, pr)
         if result is not None:
-            candidates[number] = result
+            candidates[pr.number] = (pr, result)
 
     with summary.open("a", encoding="utf-8") as output:
         mode = "Apply" if apply else "Preview"
@@ -175,18 +159,19 @@ def main():
             file=output,
             flush=True,
         )
-        for number, result in candidates.items():
+        for number, (pr, result) in candidates.items():
             if not apply:
                 outcome = "Would close"
-            elif candidate(repo, number) != result:
+            elif candidate(repo, pr) != result:
                 outcome = "Skipped after the commit list or EasyCLA evidence changed"
             else:
-                closed = api(f"repos/{repo}/pulls/{number}", "--method", "PATCH", "-f", "state=closed")
-                if closed["state"] != "closed" or closed["merged"]:
+                pr.edit(state="closed")
+                if pr.state != "closed" or pr.merged:
                     raise RuntimeError(f"PR #{number} did not close as expected")
                 outcome = "Closed"
             print(f"- {outcome} #{number} ([EasyCLA report]({result[3]}))", file=output, flush=True)
 
 
 if __name__ == "__main__":
-    main()
+    with Github(auth=Auth.Token(os.environ["GH_TOKEN"]), per_page=100) as github:
+        main(github)
