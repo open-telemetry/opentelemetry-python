@@ -110,7 +110,7 @@ def _clean_attribute_value(
         type(value),
     )
     if _is_non_custom_str(value):
-        return str(value)
+        return _clean_attribute_value(str(value), max_value_length)
     return None
 
 

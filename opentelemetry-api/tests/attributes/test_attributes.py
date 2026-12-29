@@ -9,6 +9,7 @@ import logging
 import threading
 import unittest
 import unittest.mock
+from pathlib import Path
 from types import MappingProxyType
 
 from opentelemetry.attributes import (
@@ -396,3 +397,32 @@ class TestBoundedAttributes(unittest.TestCase):
             cleaned_map = _clean_attribute_value({"payload": b"abcdef", "ok": b"12"}, 3)
             self.assertEqual(cleaned_map, {"payload": b"abc", "ok": b"12"})
         self.assertEqual(len(cm.output), 1)
+
+    def test_str_fallback_respects_max_value_length(self):
+        value = Path("abcdefghij")
+
+        with self.assertLogs("opentelemetry", level="WARNING") as cm:
+            self.assertEqual(_clean_attribute_value(value, 5), "abcde")
+        self.assertEqual(len(cm.output), 2)
+        self.assertIn("Invalid type", cm.output[0])
+        self.assertIn("String attribute value exceeds max length of 5, truncating.", cm.output[1])
+
+        with self.assertLogs("opentelemetry", level="WARNING") as cm:
+            bdict = BoundedAttributes(max_value_len=5, attributes={"path": value})
+        self.assertEqual(bdict["path"], "abcde")
+        self.assertEqual(len(cm.output), 2)
+
+        with self.assertLogs("opentelemetry", level="WARNING") as cm:
+            self.assertEqual(_clean_attribute_value(value, 0), "")
+        self.assertEqual(len(cm.output), 2)
+        self.assertIn("String attribute value exceeds max length of 0, truncating.", cm.output[1])
+
+        with self.assertLogs("opentelemetry", level="WARNING") as cm:
+            self.assertEqual(_clean_attribute_value(value, len(str(value))), "abcdefghij")
+        self.assertEqual(len(cm.output), 1)
+        self.assertIn("Invalid type", cm.output[0])
+
+        with self.assertLogs("opentelemetry", level="WARNING") as cm:
+            self.assertEqual(_clean_attribute_value(value, None), "abcdefghij")
+        self.assertEqual(len(cm.output), 1)
+        self.assertIn("Invalid type", cm.output[0])
