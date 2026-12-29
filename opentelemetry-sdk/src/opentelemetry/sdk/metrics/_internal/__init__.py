@@ -69,7 +69,6 @@ from opentelemetry.sdk.util._configurator import RuleBasedConfigurator
 from opentelemetry.sdk.util.instrumentation import (
     InstrumentationScope,
 )
-from opentelemetry.util._once import Once
 from opentelemetry.util.types import (
     Attributes,
 )
@@ -529,7 +528,10 @@ class MeterProvider(APIMeterProvider):
             self._atexit_handler = register(self.shutdown)
 
         self._meters: dict[InstrumentationScope, Meter] = {}
-        self._shutdown_once = Once()
+        self._shutdown_lock = Lock()
+        self._shutdown_in_progress = False
+        self._shutdown_complete = False
+        self._shutdown_reader_indices: set[int] = set()
         self._shutdown = False
         self._meter_configurator = _meter_configurator or _default_meter_configurator
 
@@ -559,6 +561,14 @@ class MeterProvider(APIMeterProvider):
         self._lock = Lock()
         self._meter_lock = Lock()
         type(self)._all_metric_readers_lock = Lock()
+        if self._shutdown_lock.acquire(blocking=False):  # pylint: disable=consider-using-with
+            self._shutdown_lock.release()
+        else:
+            # A vanished parent thread may have died mid-shutdown; keep the
+            # provider stopped without skipping un-shutdown readers in the child.
+            self._shutdown_lock = Lock()
+            self._shutdown = True
+        self._shutdown_in_progress = False
         self._update_resource(_get_process_dependent_resource())
 
     def _set_meter_configurator(self, *, meter_configurator: _MeterConfiguratorT):
@@ -624,32 +634,41 @@ class MeterProvider(APIMeterProvider):
     def shutdown(self, timeout_millis: float = 30_000):
         deadline_ns = time_ns() + timeout_millis * 10**6
 
-        def _shutdown():
+        with self._shutdown_lock:
+            if self._shutdown_complete or self._shutdown_in_progress:
+                _logger.warning("shutdown can only be called once")
+                return
             self._shutdown = True
-
-        did_shutdown = self._shutdown_once.do_once(_shutdown)
-
-        if not did_shutdown:
-            _logger.warning("shutdown can only be called once")
-            return
+            self._shutdown_in_progress = True
 
         metric_reader_error = {}
+        try:
+            for idx, metric_reader in enumerate(self._metric_readers):
+                if idx in self._shutdown_reader_indices:
+                    continue
+                current_ts = time_ns()
+                attempted = False
+                try:
+                    if current_ts >= deadline_ns:
+                        # pylint: disable=broad-exception-raised
+                        raise Exception("Didn't get to execute, deadline already exceeded")
+                    attempted = True
+                    metric_reader.shutdown(timeout_millis=(deadline_ns - current_ts) / 10**6)
 
-        for metric_reader in self._metric_readers:
-            current_ts = time_ns()
-            try:
-                if current_ts >= deadline_ns:
-                    # pylint: disable=broad-exception-raised
-                    raise Exception("Didn't get to execute, deadline already exceeded")
-                metric_reader.shutdown(timeout_millis=(deadline_ns - current_ts) / 10**6)
+                # pylint: disable=broad-exception-caught
+                except Exception as error:
+                    metric_reader_error[metric_reader] = error
+                finally:
+                    if attempted:
+                        self._shutdown_reader_indices.add(idx)
 
-            # pylint: disable=broad-exception-caught
-            except Exception as error:
-                metric_reader_error[metric_reader] = error
-
-        if self._atexit_handler is not None:
-            unregister(self._atexit_handler)
-            self._atexit_handler = None
+            if self._atexit_handler is not None:
+                unregister(self._atexit_handler)
+                self._atexit_handler = None
+        finally:
+            with self._shutdown_lock:
+                self._shutdown_in_progress = False
+                self._shutdown_complete = True
 
         if metric_reader_error:
             metric_reader_error_string = "\n".join(
