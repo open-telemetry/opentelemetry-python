@@ -3,8 +3,10 @@
 
 # pylint: disable=too-many-lines
 import abc
+import ast
 import atexit
 import concurrent.futures
+import datetime
 import json
 import logging
 import os
@@ -75,6 +77,7 @@ from opentelemetry.util import types
 from opentelemetry.util._decorator import _agnosticcontextmanager
 
 logger = logging.getLogger(__name__)
+_UNIX_EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 
 _SPAN_TYPE_ERROR_MESSAGE = (
     "Dropping span type: expected ASCII string of maximum length 255 characters "
@@ -652,6 +655,248 @@ class ReadableSpan:
             }
             for link in links
         ]
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "ReadableSpan":
+        """Reconstruct a `ReadableSpan` from a dictionary produced by `to_json()`."""
+        if not isinstance(data, Mapping):
+            raise ValueError("Expected a mapping representing a ReadableSpan")
+        name = data.get("name")
+        if not isinstance(name, str):
+            raise ValueError("Span dictionary missing string 'name'")
+
+        raw_context = data.get("context")
+        context = cls._parse_context(raw_context) if raw_context is not None else None
+        raw_attrs = data.get("attributes")
+        span_type = data.get("type")
+        if span_type is not None and not isinstance(span_type, str):
+            raise ValueError("Expected string for 'type'")
+
+        return cls(
+            name=name,
+            context=context,
+            parent=cls._parse_parent(data, context),
+            resource=cls._parse_resource(data.get("resource")),
+            attributes=dict(raw_attrs) if isinstance(raw_attrs, Mapping) else None,
+            events=cls._parse_events(data.get("events")),
+            links=cls._parse_links(data.get("links")),
+            kind=cls._parse_kind(data.get("kind")),
+            status=cls._parse_status(data.get("status")),
+            start_time=cls._parse_timestamp(data.get("start_time")),
+            end_time=cls._parse_timestamp(data.get("end_time")),
+            _type=span_type,
+        )
+
+    @classmethod
+    def _parse_parent(
+        cls,
+        data: Mapping[str, Any],
+        context: SpanContext | None,
+    ) -> SpanContext | None:
+        if data.get("parent_id") is not None:
+            parent_span_id = cls._parse_hex_int(data["parent_id"], "parent_id")
+            parent_trace_id = context.trace_id if context is not None else trace_api.INVALID_TRACE_ID
+            return SpanContext(
+                trace_id=parent_trace_id,
+                span_id=parent_span_id,
+                is_remote=False,
+            )
+        if isinstance(data.get("parent"), Mapping):
+            return cls._parse_context(data["parent"])
+        return None
+
+    @classmethod
+    def from_json(cls, data: str | bytes) -> "ReadableSpan":
+        """Reconstruct a `ReadableSpan` from a JSON string produced by `to_json()`."""
+        parsed = json.loads(data)
+        if not isinstance(parsed, Mapping):
+            raise ValueError("Expected a JSON object representing a ReadableSpan")
+        return cls.from_dict(parsed)
+
+    @staticmethod
+    def _parse_hex_int(value: object, field_name: str) -> int:
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            try:
+                return int(value, 16)
+            except ValueError as exc:
+                raise ValueError(f"Invalid hex value for {field_name}: {value!r}") from exc
+        raise ValueError(f"Invalid {field_name}: {value!r}")
+
+    @classmethod
+    def _parse_trace_state(cls, value: object) -> trace_api.TraceState:
+        if value is None or value == "" or value == "[]":
+            return trace_api.TraceState()
+        if isinstance(value, trace_api.TraceState):
+            return value
+        if isinstance(value, Mapping):
+            return trace_api.TraceState(list(value.items()))
+        if isinstance(value, str):
+            if value.startswith("[") and value.endswith("]"):
+                try:
+                    items = ast.literal_eval(value)
+                except (ValueError, SyntaxError) as exc:
+                    raise ValueError(f"Invalid trace_state format: {value!r}") from exc
+                if not isinstance(items, list):
+                    raise ValueError(f"Invalid trace_state format: {value!r}")
+                entries: list[tuple[str, str]] = []
+                for item in items:
+                    if (
+                        not isinstance(item, str)
+                        or not item.startswith("{key=")
+                        or not item.endswith("}")
+                        or ", value=" not in item
+                    ):
+                        raise ValueError(f"Invalid trace_state entry: {item!r}")
+                    key, entry_val = item[5:-1].split(", value=", 1)
+                    entries.append((key, entry_val))
+                return trace_api.TraceState(entries)
+            return trace_api.TraceState.from_header([value])
+        raise ValueError(f"Invalid trace_state: {value!r}")
+
+    @classmethod
+    def _parse_context(cls, raw: object) -> SpanContext:
+        if isinstance(raw, SpanContext):
+            return raw
+        if not isinstance(raw, Mapping):
+            raise ValueError("Expected a mapping for span context")
+        trace_id = cls._parse_hex_int(raw.get("trace_id"), "trace_id")
+        span_id = cls._parse_hex_int(raw.get("span_id"), "span_id")
+        is_remote = bool(raw.get("is_remote", False))
+        raw_flags = raw.get("trace_flags")
+        if raw_flags is None:
+            trace_flags = trace_api.DEFAULT_TRACE_OPTIONS
+        elif isinstance(raw_flags, str):
+            trace_flags = trace_api.TraceFlags(int(raw_flags, 0))
+        else:
+            trace_flags = trace_api.TraceFlags(int(raw_flags))
+        trace_state = cls._parse_trace_state(raw.get("trace_state"))
+        return SpanContext(
+            trace_id=trace_id,
+            span_id=span_id,
+            is_remote=is_remote,
+            trace_flags=trace_flags,
+            trace_state=trace_state,
+        )
+
+    @staticmethod
+    def _parse_kind(raw: object) -> trace_api.SpanKind:
+        if raw is None:
+            return trace_api.SpanKind.INTERNAL
+        if isinstance(raw, trace_api.SpanKind):
+            return raw
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            return trace_api.SpanKind(raw)
+        if isinstance(raw, str):
+            key = raw.removeprefix("SpanKind.")
+            try:
+                return trace_api.SpanKind[key]
+            except KeyError as exc:
+                raise ValueError(f"Invalid SpanKind: {raw!r}") from exc
+        raise ValueError(f"Invalid SpanKind: {raw!r}")
+
+    @staticmethod
+    def _parse_timestamp(raw: object) -> int | None:
+        if raw is None:
+            return None
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            return raw
+        if isinstance(raw, str):
+            normalized = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+            try:
+                dt = datetime.datetime.fromisoformat(normalized)
+            except ValueError as exc:
+                raise ValueError(f"Invalid ISO timestamp: {raw!r}") from exc
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=datetime.timezone.utc)
+            else:
+                dt = dt.astimezone(datetime.timezone.utc)
+            delta = dt - _UNIX_EPOCH
+            return (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1_000
+        raise ValueError(f"Invalid timestamp: {raw!r}")
+
+    @staticmethod
+    def _parse_status(raw: object) -> Status:
+        if raw is None:
+            return Status(StatusCode.UNSET)
+        if isinstance(raw, Status):
+            return raw
+        if not isinstance(raw, Mapping):
+            raise ValueError("Expected a mapping for status")
+        raw_code = raw.get("status_code", "UNSET")
+        if not isinstance(raw_code, str):
+            raise ValueError(f"Invalid status_code: {raw_code!r}")
+        key = raw_code.removeprefix("StatusCode.")
+        try:
+            status_code = StatusCode[key]
+        except KeyError as exc:
+            raise ValueError(f"Invalid status_code: {raw_code!r}") from exc
+        description = raw.get("description")
+        if description is not None and not isinstance(description, str):
+            raise ValueError("Expected string for status description")
+        return Status(status_code=status_code, description=description)
+
+    @classmethod
+    def _parse_events(cls, raw: object) -> list[Event]:
+        if raw is None:
+            return []
+        if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+            raise ValueError("Expected a sequence for events")
+        events: list[Event] = []
+        for item in raw:
+            if isinstance(item, Event):
+                events.append(item)
+                continue
+            if not isinstance(item, Mapping):
+                raise ValueError("Expected a mapping for event")
+            ev_name = item.get("name")
+            if not isinstance(ev_name, str):
+                raise ValueError("Event missing string 'name'")
+            raw_attrs = item.get("attributes")
+            attrs = dict(raw_attrs) if isinstance(raw_attrs, Mapping) else None
+            events.append(
+                Event(
+                    name=ev_name,
+                    attributes=attrs,
+                    timestamp=cls._parse_timestamp(item.get("timestamp")),
+                )
+            )
+        return events
+
+    @classmethod
+    def _parse_links(cls, raw: object) -> list[trace_api.Link]:
+        if raw is None:
+            return []
+        if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+            raise ValueError("Expected a sequence for links")
+        links: list[trace_api.Link] = []
+        for item in raw:
+            if isinstance(item, trace_api.Link):
+                links.append(item)
+                continue
+            if not isinstance(item, Mapping):
+                raise ValueError("Expected a mapping for link")
+            ctx = cls._parse_context(item.get("context"))
+            raw_attrs = item.get("attributes")
+            attrs = dict(raw_attrs) if isinstance(raw_attrs, Mapping) else None
+            links.append(trace_api.Link(context=ctx, attributes=attrs))
+        return links
+
+    @staticmethod
+    def _parse_resource(raw: object) -> Resource:
+        if raw is None:
+            return Resource({})
+        if isinstance(raw, Resource):
+            return raw
+        if not isinstance(raw, Mapping):
+            raise ValueError("Expected a mapping for resource")
+        raw_attrs = raw.get("attributes")
+        attrs = dict(raw_attrs) if isinstance(raw_attrs, Mapping) else {}
+        schema_url = raw.get("schema_url")
+        if schema_url is not None and not isinstance(schema_url, str):
+            raise ValueError("Expected string for resource schema_url")
+        return Resource(attributes=attrs, schema_url=schema_url)
 
 
 class SpanLimits:

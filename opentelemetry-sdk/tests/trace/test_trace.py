@@ -2044,6 +2044,101 @@ class TestSpanProcessor(unittest.TestCase):
         span = trace._Span("span-name", context, resource=Resource({}), _type="http.client")
         self.assertEqual(json.loads(span.to_json())["type"], "http.client")
 
+    def test_from_json_and_from_dict_round_trip(self):
+        trace_state = trace_api.TraceState([("vendor1", "val1"), ("vendor2", "val2")])
+        context = trace_api.SpanContext(
+            trace_id=0x000000000000000000000000DEADBEEF,
+            span_id=0x00000000DEADBEF0,
+            is_remote=False,
+            trace_flags=trace_api.TraceFlags(trace_api.TraceFlags.SAMPLED),
+            trace_state=trace_state,
+        )
+        parent_context = trace_api.SpanContext(
+            trace_id=0x000000000000000000000000DEADBEEF,
+            span_id=0x00000000CAFEBABE,
+            is_remote=False,
+        )
+        link_context = trace_api.SpanContext(
+            trace_id=0x00000000000000000000000012345678,
+            span_id=0x0000000087654321,
+            is_remote=False,
+            trace_state=trace_api.TraceState([("lk", "lv")]),
+        )
+        original = trace.ReadableSpan(
+            name="span-name",
+            context=context,
+            parent=parent_context,
+            resource=Resource({"service.name": "my-service"}, schema_url="https://example.com/schema"),
+            attributes={"key": "value", "count": 3, "tags": ["a", "b"]},
+            events=[trace.Event("event-1", {"ek": "ev"}, timestamp=1_700_000_000_123_456_000)],
+            links=[trace_api.Link(link_context, {"lk_attr": True})],
+            kind=trace_api.SpanKind.SERVER,
+            status=trace_api.Status(trace_api.StatusCode.ERROR, "boom"),
+            start_time=1_700_000_000_000_000_000,
+            end_time=1_700_000_001_500_000_000,
+            _type="http.server",
+        )
+        serialized = original.to_json()
+        restored_json = trace.ReadableSpan.from_json(serialized)
+        restored_dict = trace.ReadableSpan.from_dict(json.loads(serialized))
+
+        for restored in (restored_json, restored_dict):
+            self.assertEqual(restored.name, original.name)
+            self.assertIsNotNone(restored.context)
+            self.assertEqual(restored.context.trace_id, original.context.trace_id)
+            self.assertEqual(restored.context.span_id, original.context.span_id)
+            self.assertEqual(restored.context.trace_state, original.context.trace_state)
+            self.assertEqual(restored.context.trace_flags, trace_api.DEFAULT_TRACE_OPTIONS)
+            self.assertEqual(restored.parent, original.parent)
+            self.assertEqual(restored.kind, original.kind)
+            self.assertEqual(restored.start_time, original.start_time)
+            self.assertEqual(restored.end_time, original.end_time)
+            self.assertEqual(restored.status.status_code, original.status.status_code)
+            self.assertEqual(restored.status.description, original.status.description)
+            self.assertEqual(dict(restored.attributes), dict(original.attributes))
+            self.assertEqual(len(restored.events), 1)
+            self.assertEqual(restored.events[0].name, "event-1")
+            self.assertEqual(restored.events[0].timestamp, 1_700_000_000_123_456_000)
+            self.assertEqual(dict(restored.events[0].attributes or {}), {"ek": "ev"})
+            self.assertEqual(len(restored.links), 1)
+            self.assertEqual(restored.links[0].context, link_context)
+            self.assertEqual(dict(restored.links[0].attributes or {}), {"lk_attr": True})
+            self.assertEqual(restored.resource, original.resource)
+            self.assertEqual(json.loads(restored.to_json())["type"], "http.server")
+            self.assertEqual(restored.to_json(), serialized)
+
+    def test_from_json_minimal_and_null_fields(self):
+        minimal_json = json.dumps(
+            {
+                "name": "minimal",
+                "context": None,
+                "kind": "SpanKind.INTERNAL",
+                "parent_id": None,
+                "start_time": None,
+                "end_time": None,
+                "status": {"status_code": "UNSET"},
+                "attributes": {},
+                "events": [],
+                "links": [],
+                "resource": {"attributes": {}, "schema_url": ""},
+            }
+        )
+        restored = trace.ReadableSpan.from_json(minimal_json.encode("utf-8"))
+        self.assertEqual(restored.name, "minimal")
+        self.assertIsNone(restored.context)
+        self.assertIsNone(restored.parent)
+        self.assertEqual(restored.kind, trace_api.SpanKind.INTERNAL)
+        self.assertIsNone(restored.start_time)
+        self.assertIsNone(restored.end_time)
+        self.assertEqual(restored.status.status_code, trace_api.StatusCode.UNSET)
+        self.assertEqual(restored.resource, Resource({}))
+
+    def test_from_json_invalid_payload(self):
+        with self.assertRaises(ValueError):
+            trace.ReadableSpan.from_json("[]")
+        with self.assertRaises(ValueError):
+            trace.ReadableSpan.from_dict({"kind": "SpanKind.INTERNAL"})
+
 
 class TestSpanLimits(unittest.TestCase):
     # pylint: disable=protected-access
