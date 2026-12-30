@@ -522,6 +522,8 @@ class TestPeriodicExportingMetricReader(ConcurrencyTestBase):
         assert isinstance(name, str)
         self.assertTrue(name.startswith("periodic_metric_reader/"))
 
+
+class TestPeriodicExportingMetricReaderComponentId(ConcurrencyTestBase):
     @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
     def test_metric_reader_component_id_allocation(self):
         initial_count = _component_counter["periodic_metric_reader"]
