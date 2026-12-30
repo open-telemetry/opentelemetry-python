@@ -100,7 +100,7 @@ class SynchronousMeasurementConsumer(MeasurementConsumer):
             deadline_ns = time_ns() + (timeout_millis * 1e6)
 
             default_timeout_ns = 10000 * 1e6
-            invoked_count = 0
+            touched_instruments: list[opentelemetry.sdk.metrics._internal.instrument._Asynchronous] = []
 
             try:
                 for async_instrument in self._async_instruments:
@@ -116,7 +116,7 @@ class SynchronousMeasurementConsumer(MeasurementConsumer):
                         # for now, just use the defaults
                         callback_options = CallbackOptions()
 
-                    invoked_count += 1
+                    consumed = False
                     # callback() is a generator function: the user callback
                     # only runs while the loop below iterates it, so the
                     # deadline can only be observed after iteration completes.
@@ -127,6 +127,9 @@ class SynchronousMeasurementConsumer(MeasurementConsumer):
                             measurement.attributes,
                             measurement.context,
                         )
+                        if not consumed:
+                            touched_instruments.append(async_instrument)
+                            consumed = True
                         metric_reader_storage.consume_measurement(measurement, should_sample_exemplar)
 
                     if time_ns() >= deadline_ns:
@@ -134,8 +137,8 @@ class SynchronousMeasurementConsumer(MeasurementConsumer):
                             f"Timed out while executing callback for instrument {async_instrument.name}"
                         )
             except BaseException:
-                if invoked_count:
-                    metric_reader_storage.discard_async_measurements(self._async_instruments[:invoked_count])
+                if touched_instruments:
+                    metric_reader_storage.discard_async_measurements(touched_instruments)
                 raise
 
             result = metric_reader_storage.collect()

@@ -117,6 +117,13 @@ class _Aggregation(ABC, Generic[_DataPointVarT]):
         """
         return self._reservoir.collect(self._attributes)
 
+    def _discard_exemplars(self) -> None:
+        """Reset pending exemplars during rollback without masking the triggering failure."""
+        try:
+            self._collect_exemplars()
+        except Exception:  # pylint: disable=broad-exception-caught
+            _logger.exception("Exception while discarding exemplars")
+
     def _sample_exemplar(self, measurement: Measurement, should_sample_exemplar: bool) -> None:
         """Offer the measurement to the exemplar reservoir for sampling.
 
@@ -184,7 +191,7 @@ class _SumAggregation(_Aggregation[NumberDataPoint]):
             if self._value is None:
                 return
             self._value = None
-            self._collect_exemplars()
+            self._discard_exemplars()
 
     def collect(
         self,
@@ -405,7 +412,7 @@ class _LastValueAggregation(_Aggregation[NumberDataPoint]):
             if self._value is None:
                 return
             self._value = None
-        self._collect_exemplars()
+        self._discard_exemplars()
 
     def collect(
         self,
@@ -536,7 +543,7 @@ class _ExplicitBucketHistogramAggregation(_Aggregation[HistogramDataPoint]):
             self._sum = 0
             self._min = math.inf
             self._max = -math.inf
-            self._collect_exemplars()
+            self._discard_exemplars()
 
     def collect(
         self,
@@ -817,7 +824,7 @@ class _ExponentialBucketHistogramAggregation(_Aggregation[ExponentialHistogramDa
             self._count = 0
             self._zero_count = 0
             self._scale = None
-            self._collect_exemplars()
+            self._discard_exemplars()
 
     def collect(
         self,

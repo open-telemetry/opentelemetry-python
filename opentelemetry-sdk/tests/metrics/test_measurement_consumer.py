@@ -3,6 +3,7 @@
 
 # pylint: disable=invalid-name,no-self-use
 
+from logging import ERROR
 from threading import Event, Thread
 from time import sleep
 from unittest import TestCase
@@ -14,7 +15,11 @@ from opentelemetry.sdk.metrics import (
     MetricsTimeoutError,
     ObservableCounter,
 )
-from opentelemetry.sdk.metrics._internal.exemplar import ExemplarFilter
+from opentelemetry.sdk.metrics._internal.exemplar import (
+    AlwaysOnExemplarFilter,
+    ExemplarFilter,
+    ExemplarReservoir,
+)
 from opentelemetry.sdk.metrics._internal.measurement_consumer import (
     MeasurementConsumer,
     SynchronousMeasurementConsumer,
@@ -26,6 +31,7 @@ from opentelemetry.sdk.metrics.export import (
     AggregationTemporality,
     InMemoryMetricReader,
 )
+from opentelemetry.sdk.metrics.view import View
 
 
 @patch("opentelemetry.sdk.metrics._internal.measurement_consumer.MetricReaderStorage")
@@ -270,6 +276,92 @@ class TestSynchronousMeasurementConsumer(TestCase):
         reader_storage_mock.consume_measurement.assert_called_once_with(first_measurement, False)
         reader_storage_mock.discard_async_measurements.assert_called_once_with([first_instrument])
         reader_storage_mock.collect.assert_not_called()
+
+    def test_collect_timeout_skips_discard_for_instruments_without_measurements(self, MockMetricReaderStorage):
+        with self.subTest(case="single_slow_empty_instrument"):
+            reader_mock = Mock(_metric_producers=[])
+            reader_storage_mock = Mock()
+            MockMetricReaderStorage.return_value = reader_storage_mock
+            consumer = SynchronousMeasurementConsumer(
+                SdkConfiguration(
+                    exemplar_filter=Mock(should_sample=Mock(return_value=False)),
+                    resource=Mock(),
+                    views=Mock(),
+                ),
+                metric_readers=[reader_mock],
+            )
+
+            now_ns = 0
+
+            def slow_empty_callback(*args, **kwargs):
+                nonlocal now_ns
+                now_ns += int(20 * 1e6)
+                return []
+
+            slow_empty_instrument = Mock()
+            slow_empty_instrument.name = "slow_empty"
+            slow_empty_instrument.callback.side_effect = slow_empty_callback
+
+            consumer.register_asynchronous_instrument(slow_empty_instrument)
+
+            with patch(
+                "opentelemetry.sdk.metrics._internal.measurement_consumer.time_ns",
+                side_effect=lambda: now_ns,
+            ):
+                with self.assertRaises(MetricsTimeoutError):
+                    consumer.collect(reader_mock, timeout_millis=10)
+
+            reader_storage_mock.consume_measurement.assert_not_called()
+            reader_storage_mock.discard_async_measurements.assert_not_called()
+            reader_storage_mock.collect.assert_not_called()
+
+        with self.subTest(case="mixed_empty_and_active_instruments"):
+            reader_mock = Mock(_metric_producers=[])
+            reader_storage_mock = Mock()
+            MockMetricReaderStorage.return_value = reader_storage_mock
+            consumer = SynchronousMeasurementConsumer(
+                SdkConfiguration(
+                    exemplar_filter=Mock(should_sample=Mock(return_value=False)),
+                    resource=Mock(),
+                    views=Mock(),
+                ),
+                metric_readers=[reader_mock],
+            )
+
+            empty_instrument = Mock()
+            empty_instrument.name = "empty"
+            empty_instrument.callback.return_value = []
+
+            fast_measurement = Mock()
+            fast_instrument = Mock()
+            fast_instrument.name = "fast"
+            fast_instrument.callback.return_value = [fast_measurement]
+
+            now_ns = 0
+
+            def mixed_slow_empty_callback(*args, **kwargs):
+                nonlocal now_ns
+                now_ns += int(20 * 1e6)
+                return []
+
+            slow_empty_instrument = Mock()
+            slow_empty_instrument.name = "slow_empty"
+            slow_empty_instrument.callback.side_effect = mixed_slow_empty_callback
+
+            consumer.register_asynchronous_instrument(empty_instrument)
+            consumer.register_asynchronous_instrument(fast_instrument)
+            consumer.register_asynchronous_instrument(slow_empty_instrument)
+
+            with patch(
+                "opentelemetry.sdk.metrics._internal.measurement_consumer.time_ns",
+                side_effect=lambda: now_ns,
+            ):
+                with self.assertRaises(MetricsTimeoutError):
+                    consumer.collect(reader_mock, timeout_millis=10)
+
+            reader_storage_mock.consume_measurement.assert_called_once_with(fast_measurement, False)
+            reader_storage_mock.discard_async_measurements.assert_called_once_with([fast_instrument])
+            reader_storage_mock.collect.assert_not_called()
 
 
 class TestSynchronousMeasurementConsumerConcurrency(TestCase):
@@ -674,3 +766,80 @@ class TestSynchronousMeasurementConsumerTimeoutIsolation(TestCase):
             self.assertEqual(len(points), 1)
             self.assertEqual(points[0].value, 20)
             self.assertEqual(points[0].exemplars, [])
+
+    def test_timeout_rollback_isolates_failing_exemplar_reservoir(self):
+        fail_collect = False
+
+        class _FailingReservoir(ExemplarReservoir):
+            def __init__(self, **_kwargs) -> None:
+                pass
+
+            def offer(self, value, time_unix_nano, attributes, context) -> None:
+                pass
+
+            def collect(self, point_attributes):
+                if fail_collect:
+                    raise RuntimeError("reservoir collect failed")
+                return []
+
+        reservoir = _FailingReservoir()
+        reader = InMemoryMetricReader()
+        provider = MeterProvider(
+            metric_readers=[reader],
+            exemplar_filter=AlwaysOnExemplarFilter(),
+            views=[
+                View(
+                    instrument_name="first_total",
+                    exemplar_reservoir_factory=lambda _agg: lambda **_kwargs: reservoir,
+                )
+            ],
+            shutdown_on_exit=False,
+        )
+        self.addCleanup(provider.shutdown)
+        now_ns = 0
+        slow = False
+        values = [10, 100]
+
+        def first_cb(_options: CallbackOptions):
+            return [Observation(values[0], {"kind": "first"})]
+
+        def second_cb(_options: CallbackOptions):
+            nonlocal now_ns
+            if slow:
+                now_ns += int(20 * 1e6)
+            return [Observation(values[1], {"kind": "second"})]
+
+        provider.get_meter("test.exemplar.rollback.error").create_observable_counter(
+            "first_total", callbacks=[first_cb]
+        )
+        provider.get_meter("test.exemplar.rollback.error").create_observable_counter(
+            "second_total", callbacks=[second_cb]
+        )
+
+        with patch(
+            "opentelemetry.sdk.metrics._internal.measurement_consumer.time_ns",
+            side_effect=lambda: now_ns,
+        ):
+            # Cycle 1: commit initial series for both instruments.
+            data = reader.get_metrics_data()
+            self.assertEqual(self._extract_metric_values(data, "first_total"), [10])
+            self.assertEqual(self._extract_metric_values(data, "second_total"), [100])
+
+            # Cycle 2: timeout after both instruments emit, while first reservoir fails on collect().
+            slow = True
+            fail_collect = True
+            values = [15, 150]
+            with (
+                self.assertLogs("opentelemetry.sdk.metrics._internal.aggregation", level=ERROR) as logs,
+                self.assertRaises(MetricsTimeoutError),
+            ):
+                reader.collect(timeout_millis=10)
+            self.assertTrue(any("Exception while discarding exemplars" in msg for msg in logs.output))
+
+            # Cycle 3: rollback completed for both instruments despite the failing reservoir.
+            slow = False
+            fail_collect = False
+            values = [20, 120]
+            data = reader.get_metrics_data()
+            self.assertEqual(self._extract_metric_values(data, "first_total"), [20])
+            self.assertEqual(self._extract_metric_values(data, "second_total"), [120])
