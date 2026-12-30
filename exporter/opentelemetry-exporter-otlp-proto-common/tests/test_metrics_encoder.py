@@ -1165,6 +1165,11 @@ class TestOTLPMetricsEncoder(unittest.TestCase):
                     resource=resource,
                     scope_metrics=[
                         ScopeMetrics(
+                            scope=SDKInstrumentationScope("scope-a"),
+                            metrics=[_generate_gauge("fourth", 4)],
+                            schema_url="",
+                        ),
+                        ScopeMetrics(
                             scope=other_scope,
                             metrics=[_generate_gauge("third", 3)],
                             schema_url="",
@@ -1177,9 +1182,14 @@ class TestOTLPMetricsEncoder(unittest.TestCase):
 
         encoded = encode_metrics(data)
         self.assertEqual(len(encoded.resource_metrics), 1)
+        encoded_scopes = encoded.resource_metrics[0].scope_metrics
+        self.assertEqual(
+            [scope_metrics.scope.name for scope_metrics in encoded_scopes],
+            ["scope-a", "scope-b"],
+        )
         scopes = {
             scope_metrics.scope.name: [metric.name for metric in scope_metrics.metrics]
-            for scope_metrics in encoded.resource_metrics[0].scope_metrics
+            for scope_metrics in encoded_scopes
         }
-        self.assertEqual(scopes["scope-a"], ["first", "second"])
+        self.assertEqual(scopes["scope-a"], ["first", "second", "fourth"])
         self.assertEqual(scopes["scope-b"], ["third"])
