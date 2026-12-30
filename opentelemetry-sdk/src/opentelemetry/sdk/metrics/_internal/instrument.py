@@ -211,7 +211,11 @@ class Counter(_Synchronous, APICounter):
             return
 
         # Amount must be a finite real number (not bool, str, None, or other non-numeric types)
-        if not isinstance(amount, (int, float)) or isinstance(amount, bool) or not math.isfinite(amount):
+        try:
+            finite = amount.__class__ is not bool and math.isfinite(amount)
+        except TypeError:
+            finite = False
+        if not finite:
             _logger.warning(
                 "Add amount %s is not a finite number on Counter %s, ignoring measurement.",
                 amount,
@@ -250,7 +254,11 @@ class UpDownCounter(_Synchronous, APIUpDownCounter):
             return
 
         # Amount must be a finite real number (not bool, str, None, or other non-numeric types)
-        if not isinstance(amount, (int, float)) or isinstance(amount, bool) or not math.isfinite(amount):
+        try:
+            finite = amount.__class__ is not bool and math.isfinite(amount)
+        except TypeError:
+            finite = False
+        if not finite:
             _logger.warning(
                 "Add amount %s is not a finite number on UpDownCounter %s, ignoring measurement.",
                 amount,
@@ -300,7 +308,11 @@ class Histogram(_Synchronous, APIHistogram):
             return
 
         # Amount must be a finite real number (not bool, str, None, or other non-numeric types)
-        if not isinstance(amount, (int, float)) or isinstance(amount, bool) or not math.isfinite(amount):
+        try:
+            finite = amount.__class__ is not bool and math.isfinite(amount)
+        except TypeError:
+            finite = False
+        if not finite:
             _logger.warning(
                 "Record amount %s is not a finite number on Histogram %s, ignoring measurement.",
                 amount,
@@ -342,7 +354,11 @@ class Gauge(_Synchronous, APIGauge):
             return
 
         # Amount must be a finite real number (not bool, str, None, or other non-numeric types)
-        if not isinstance(amount, (int, float)) or isinstance(amount, bool) or not math.isfinite(amount):
+        try:
+            finite = amount.__class__ is not bool and math.isfinite(amount)
+        except TypeError:
+            finite = False
+        if not finite:
             _logger.warning(
                 "Set amount %s is not a finite number on Gauge %s, ignoring measurement.",
                 amount,
