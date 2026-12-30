@@ -1,7 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
-from math import exp, floor, ldexp, log
+from math import exp, floor, frexp, ldexp, log
 from threading import Lock
 
 from opentelemetry.sdk.metrics._internal.exponential_histogram.mapping import (
@@ -15,8 +15,6 @@ from opentelemetry.sdk.metrics._internal.exponential_histogram.mapping.ieee_754 
     MAX_NORMAL_EXPONENT,
     MIN_NORMAL_EXPONENT,
     MIN_NORMAL_VALUE,
-    get_ieee_754_exponent,
-    get_ieee_754_mantissa,
 )
 
 
@@ -93,10 +91,12 @@ class LogarithmMapping(Mapping):
         if value <= MIN_NORMAL_VALUE:
             return self._min_normal_lower_boundary_index - 1
 
-        # value is an exact power of two.
-        if get_ieee_754_mantissa(value) == 0:
-            exponent = get_ieee_754_exponent(value)
-            return (exponent << self._scale) - 1
+        # frexp normalizes to [0.5, 1.0), so exact powers of two have
+        # fraction == 0.5 (exponent exp_ - 1) and belong to the bucket below.
+        # See: https://github.com/open-telemetry/opentelemetry-specification/blob/v1.64.0/specification/metrics/data-model.md#L873
+        fraction, exp_ = frexp(value)
+        if fraction == 0.5:
+            return ((exp_ - 1) << self._scale) - 1
 
         return min(
             floor(log(value) * self._scale_factor),

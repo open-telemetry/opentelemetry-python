@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from os import environ
 
 from opentelemetry.exporter.otlp.proto.common._internal import (
     _encode_attributes,
@@ -21,6 +20,7 @@ from opentelemetry.proto.resource.v1.resource_pb2 import (
 from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION,
     OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE,
+    parse_enum_env_var,
 )
 from opentelemetry.sdk.metrics import (
     Counter,
@@ -68,13 +68,10 @@ class OTLPMetricExporterMixin:
     def _get_temporality(
         self, preferred_temporality: dict[type, AggregationTemporality]
     ) -> dict[type, AggregationTemporality]:
-        otel_exporter_otlp_metrics_temporality_preference = (
-            environ.get(
-                OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE,
-                "CUMULATIVE",
-            )
-            .upper()
-            .strip()
+        otel_exporter_otlp_metrics_temporality_preference = parse_enum_env_var(
+            OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE,
+            choices=("CUMULATIVE", "DELTA", "LOWMEMORY"),
+            default="CUMULATIVE",
         )
 
         if otel_exporter_otlp_metrics_temporality_preference == "DELTA":
@@ -98,11 +95,6 @@ class OTLPMetricExporterMixin:
             }
 
         else:
-            if otel_exporter_otlp_metrics_temporality_preference != ("CUMULATIVE"):
-                _logger.warning(
-                    "Unrecognized OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE value found: %s, using CUMULATIVE",
-                    otel_exporter_otlp_metrics_temporality_preference,
-                )
             instrument_class_temporality = {
                 Counter: AggregationTemporality.CUMULATIVE,
                 UpDownCounter: AggregationTemporality.CUMULATIVE,
@@ -120,9 +112,10 @@ class OTLPMetricExporterMixin:
         self,
         preferred_aggregation: dict[type, Aggregation],
     ) -> dict[type, Aggregation]:
-        otel_exporter_otlp_metrics_default_histogram_aggregation = environ.get(
+        otel_exporter_otlp_metrics_default_histogram_aggregation = parse_enum_env_var(
             OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION,
-            "explicit_bucket_histogram",
+            choices=("explicit_bucket_histogram", "base2_exponential_bucket_histogram"),
+            default="explicit_bucket_histogram",
         )
 
         if otel_exporter_otlp_metrics_default_histogram_aggregation == ("base2_exponential_bucket_histogram"):
@@ -131,13 +124,6 @@ class OTLPMetricExporterMixin:
             }
 
         else:
-            if otel_exporter_otlp_metrics_default_histogram_aggregation != ("explicit_bucket_histogram"):
-                _logger.warning(
-                    ("Invalid value for %s: %s, using explicit bucket histogram aggregation"),
-                    OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION,
-                    otel_exporter_otlp_metrics_default_histogram_aggregation,
-                )
-
             instrument_class_aggregation = {
                 Histogram: ExplicitBucketHistogramAggregation(),
             }
