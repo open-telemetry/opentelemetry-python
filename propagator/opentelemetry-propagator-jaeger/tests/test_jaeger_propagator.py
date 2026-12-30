@@ -367,6 +367,15 @@ class TestJaegerPropagator(TestCase):
                 ctx = FORMAT.extract(carrier)
                 self.assertDictEqual(Context(), ctx)
 
+    def test_extract_invalid_non_hex_flags_preserves_existing_span(self):
+        existing_span = trace_api.NonRecordingSpan(trace_api.SpanContext(1, 2, is_remote=False))
+        original_context = trace_api.set_span_in_context(existing_span, Context())
+        for flags_str in ("-1", "+1", "0x1", "1_0", " 1 ", "", "123456789"):
+            header = f"4bf92f3577b34da6a3ce929d0e0e4736:00f067aa0ba902b7:0:{flags_str}"
+            with self.subTest(flags_str=flags_str):
+                extracted_context = FORMAT.extract({FORMAT.TRACE_ID_KEY: header}, original_context)
+                self.assertIs(trace_api.get_current_span(extracted_context), existing_span)
+
     def test_non_recording_span_does_not_crash(self):
         """Make sure propagator does not crash when working with NonRecordingSpan"""
         mock_setter = Mock()

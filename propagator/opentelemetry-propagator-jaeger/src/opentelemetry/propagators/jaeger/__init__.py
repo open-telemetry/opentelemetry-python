@@ -197,7 +197,11 @@ def _parse_trace_id_header(
         return invalid_header_result
 
     trace_id_str, span_id_str, _parent_id_str, flags_str = fields
-    if not _is_valid_hex_id(trace_id_str, 32) or not _is_valid_hex_id(span_id_str, 16):
+    if (
+        not _is_valid_hex_id(trace_id_str, 32)
+        or not _is_valid_hex_id(span_id_str, 16)
+        or not _is_valid_hex_id(flags_str, 8)
+    ):
         return invalid_header_result
 
     flags = _int_from_hex_str(flags_str)
