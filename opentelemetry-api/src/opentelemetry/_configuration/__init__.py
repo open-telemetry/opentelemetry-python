@@ -12,12 +12,15 @@ can read its own configuration under the ``python`` key::
 
     from opentelemetry._configuration import get_config_provider
 
-    properties = get_config_provider().get_instrumentation_config()
-    python_config = properties.get_config("python")
-    if python_config is not None:
-        example = python_config.get_config("example")
-        if example is not None:
-            enabled = example.get_bool("enabled")
+    provider = get_config_provider()
+    example = provider.get_instrumentation_config("example")
+    enabled = example.get_bool("enabled")
+    general = provider.get_general_instrumentation_config()
+    stability = general.get_string("stability_opt_in_list")
+
+Both accessors return empty properties for missing sections. Calling
+``provider.get_instrumentation_config()`` without a name returns the full
+``instrumentation/development`` node.
 
 The provider is installed by whatever applies a declarative configuration, such
 as ``opentelemetry.configuration.configure_sdk`` in the

@@ -231,9 +231,22 @@ class ConfigProvider:
     def __init__(self, instrumentation_config: ConfigProperties) -> None:
         self._instrumentation_config = instrumentation_config
 
-    def get_instrumentation_config(self) -> ConfigProperties:
-        """Return the read view over the ``instrumentation`` config node."""
-        return self._instrumentation_config
+    def get_instrumentation_config(self, name: str | None = None) -> ConfigProperties:
+        """Return the full ``instrumentation/development`` node or a Python instrumentation's settings.
+
+        With a name, return the mapping under ``python`` for that instrumentation,
+        or empty properties if the mapping is absent.
+        """
+        if name is None:
+            return self._instrumentation_config
+        python_config = self._instrumentation_config.get_config("python")
+        if python_config is None:
+            return ConfigProperties()
+        return python_config.get_config(name) or ConfigProperties()
+
+    def get_general_instrumentation_config(self) -> ConfigProperties:
+        """Return the ``general`` instrumentation settings or empty properties if absent."""
+        return self._instrumentation_config.get_config("general") or ConfigProperties()
 
 
 class NoOpConfigProvider(ConfigProvider):

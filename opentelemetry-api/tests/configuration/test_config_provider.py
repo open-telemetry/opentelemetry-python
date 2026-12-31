@@ -195,6 +195,27 @@ class TestConfigPropertiesStructured(unittest.TestCase):
         mock_logger.warning.assert_called_once()
 
 
+class TestConfigProvider(unittest.TestCase):
+    def test_instrumentation_sections(self):
+        root = ConfigProperties(
+            {
+                "python": {"example": {"enabled": False}},
+                "general": {"stability_opt_in_list": "http"},
+            }
+        )
+        provider = ConfigProvider(root)
+
+        self.assertIs(provider.get_instrumentation_config(), root)
+        self.assertIs(provider.get_instrumentation_config("example").get_bool("enabled"), False)
+        self.assertEqual(provider.get_general_instrumentation_config().get_string("stability_opt_in_list"), "http")
+        self.assertEqual(provider.get_instrumentation_config("missing").keys(), set())
+
+    def test_missing_sections_return_empty_properties(self):
+        provider = NoOpConfigProvider()
+        self.assertEqual(provider.get_instrumentation_config("example").keys(), set())
+        self.assertEqual(provider.get_general_instrumentation_config().keys(), set())
+
+
 class TestGlobalConfigProvider(unittest.TestCase):
     def setUp(self):
         # Reset the module global and its set-once guard before each test.
