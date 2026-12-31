@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from opentelemetry._configuration import (
     ConfigProperties,
+    NoOpConfigProvider,
     get_config_provider,
 )
 from opentelemetry._configuration import _internal as config_provider_module
@@ -249,11 +250,11 @@ class TestConfigureSdkConfigProvider(unittest.TestCase):
     """The global ConfigProvider exposes explicitly configured fields."""
 
     def setUp(self):
-        config_provider_module._CONFIG_PROVIDER = None
+        config_provider_module._CONFIG_PROVIDER = NoOpConfigProvider()
         config_provider_module._CONFIG_PROVIDER_SET_ONCE = Once()
 
     def tearDown(self):
-        config_provider_module._CONFIG_PROVIDER = None
+        config_provider_module._CONFIG_PROVIDER = NoOpConfigProvider()
         config_provider_module._CONFIG_PROVIDER_SET_ONCE = Once()
 
     def test_view_holds_only_the_keys_the_file_wrote(self):

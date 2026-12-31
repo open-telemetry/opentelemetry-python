@@ -10,7 +10,6 @@ from opentelemetry._configuration import (
     ConfigProperties,
     ConfigProvider,
     NoOpConfigProvider,
-    ProxyConfigProvider,
     get_config_provider,
     set_config_provider,
 )
@@ -189,31 +188,25 @@ class TestGlobalConfigProvider(unittest.TestCase):
     def setUp(self):
         # Reset the module global and its set-once guard before each test.
         # pylint: disable=protected-access
-        config_provider_module._CONFIG_PROVIDER = None
+        config_provider_module._CONFIG_PROVIDER = NoOpConfigProvider()
         config_provider_module._CONFIG_PROVIDER_SET_ONCE = Once()
 
-    def test_get_returns_proxy_when_unset(self):
+    def test_get_returns_noop_when_unset(self):
         provider = get_config_provider()
-        self.assertIsInstance(provider, ProxyConfigProvider)
-        # The proxy exposes empty instrumentation config until one is set, so
-        # callers can traverse it without None checks.
-        self.assertEqual(
-            provider.get_instrumentation_config().keys(),
-            set(),
-        )
-        self.assertIsNone(provider.get_instrumentation_config().get_string("anything"))
-
-    def test_proxy_forwards_to_later_set_provider(self):
-        # A caller that grabs the provider before it is set still sees the
-        # config installed later, mirroring ProxyTracerProvider.
-        proxy = get_config_provider()
-        self.assertIsInstance(proxy, ProxyConfigProvider)
-        set_config_provider(ConfigProvider(ConfigProperties({"k": "v"})))
-        self.assertEqual(proxy.get_instrumentation_config().get_string("k"), "v")
-
-    def test_noop_provider_is_empty(self):
-        provider = NoOpConfigProvider()
+        self.assertIsInstance(provider, NoOpConfigProvider)
         self.assertEqual(provider.get_instrumentation_config().keys(), set())
+
+    def test_early_provider_stays_empty_after_registration(self):
+        early = get_config_provider()
+        provider = ConfigProvider(ConfigProperties({"k": "v"}))
+        set_config_provider(provider)
+
+        self.assertEqual(early.get_instrumentation_config().keys(), set())
+        self.assertIs(get_config_provider(), provider)
+
+    def test_registering_default_provider_is_safe(self):
+        set_config_provider(get_config_provider())
+        self.assertEqual(get_config_provider().get_instrumentation_config().keys(), set())
 
     def test_set_and_get(self):
         provider = ConfigProvider(ConfigProperties({"k": "v"}))

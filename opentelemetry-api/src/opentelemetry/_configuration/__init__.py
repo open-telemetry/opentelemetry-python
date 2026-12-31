@@ -20,7 +20,7 @@ during initialization through the global provider::
 The provider is installed by whatever applies a declarative configuration, such
 as ``opentelemetry.configuration.configure_sdk`` in the
 ``opentelemetry-configuration`` package. Until one is installed,
-:func:`.get_config_provider` returns a :class:`.ProxyConfigProvider` exposing
+:func:`.get_config_provider` returns a :class:`.NoOpConfigProvider` exposing
 empty configuration, so an instrumentation library never needs the SDK or a
 configuration file to be present.
 
@@ -33,7 +33,6 @@ from opentelemetry._configuration._internal import (
     ConfigProperties,
     ConfigProvider,
     NoOpConfigProvider,
-    ProxyConfigProvider,
     get_config_provider,
     set_config_provider,
 )
@@ -42,7 +41,6 @@ __all__ = [
     "ConfigProperties",
     "ConfigProvider",
     "NoOpConfigProvider",
-    "ProxyConfigProvider",
     "get_config_provider",
     "set_config_provider",
 ]

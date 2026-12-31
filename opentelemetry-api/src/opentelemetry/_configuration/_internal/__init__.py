@@ -239,28 +239,8 @@ class NoOpConfigProvider(ConfigProvider):
         super().__init__(ConfigProperties())
 
 
-class ProxyConfigProvider(ConfigProvider):
-    """A :class:`ConfigProvider` that defers to the global provider.
-
-    Returned by :func:`get_config_provider` before a real provider has been
-    set. It reads the global provider lazily on each call, so a caller that
-    obtains the provider early still sees configuration installed later —
-    mirroring ``ProxyTracerProvider`` / ``ProxyLoggerProvider``. Until a real
-    provider is set, it exposes empty instrumentation config.
-    """
-
-    def __init__(self) -> None:
-        super().__init__(ConfigProperties())
-
-    def get_instrumentation_config(self) -> ConfigProperties:
-        if _CONFIG_PROVIDER is not None:
-            return _CONFIG_PROVIDER.get_instrumentation_config()
-        return super().get_instrumentation_config()
-
-
 _CONFIG_PROVIDER_SET_ONCE = Once()
-_CONFIG_PROVIDER: ConfigProvider | None = None
-_PROXY_CONFIG_PROVIDER = ProxyConfigProvider()
+_CONFIG_PROVIDER: ConfigProvider = NoOpConfigProvider()
 
 
 def set_config_provider(config_provider: ConfigProvider) -> None:
@@ -284,10 +264,7 @@ def set_config_provider(config_provider: ConfigProvider) -> None:
 def get_config_provider() -> ConfigProvider:
     """Return the global :class:`ConfigProvider`.
 
-    Returns a :class:`ProxyConfigProvider` when none has been set, so callers
-    never receive ``None`` and a provider obtained before
-    :func:`set_config_provider` still resolves to the one installed later.
+    Before registration this returns a :class:`NoOpConfigProvider`. Call
+    this function again after registration to obtain the installed provider.
     """
-    if _CONFIG_PROVIDER is None:
-        return _PROXY_CONFIG_PROVIDER
     return _CONFIG_PROVIDER
