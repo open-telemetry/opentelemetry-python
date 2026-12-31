@@ -32,4 +32,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
-        run: uv run --locked --only-group cla .github/scripts/close_unsigned_cla_prs.py
+        run: uv run --locked --only-group cla .github/scripts/close_unsigned_cla_prs.py --days-cutoff 7

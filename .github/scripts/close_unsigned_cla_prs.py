@@ -1,6 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import argparse
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -137,11 +138,11 @@ def candidate(repo, pr):
     return (snapshot, report["id"], report["updated_at"], report["html_url"])
 
 
-def main(github):
+def main(github, days_cutoff):
     repo = github.get_repo(os.environ["GITHUB_REPOSITORY"])
     apply = os.environ["APPLY"] == "true"
     summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
-    cutoff = datetime.now(timezone.utc) - timedelta(weeks=1)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days_cutoff)
     pulls = list(repo.get_pulls(state="open"))
     candidates = {}
     for pr in pulls:
@@ -155,7 +156,7 @@ def main(github):
         mode = "Apply" if apply else "Preview"
         print(
             f"## {mode}\n\nReviewed {len(pulls)} open PRs. "
-            f"Found {len(candidates)} qualifying PRs older than one week.\n",
+            f"Found {len(candidates)} qualifying PRs older than the {days_cutoff}-day cutoff.\n",
             file=output,
             flush=True,
         )
@@ -173,5 +174,15 @@ def main(github):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--days-cutoff",
+        default=7,
+        type=int,
+        help="minimum PR age in days (default: %(default)s)",
+    )
+    parsed_args = parser.parse_args()
+    if parsed_args.days_cutoff < 1:
+        parser.error("--days-cutoff must be at least 1 day")
     with Github(auth=Auth.Token(os.environ["GH_TOKEN"]), per_page=100) as github:
-        main(github)
+        main(github, parsed_args.days_cutoff)
