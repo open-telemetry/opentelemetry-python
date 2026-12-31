@@ -3,6 +3,7 @@
 
 import math
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -416,6 +417,10 @@ tracer_provider:
         with self.assertRaisesRegex(ConfigurationError, "aliases expand to more than"):
             self._load(f"{nested_aliases(6)}\nunknown: &s [*s]\n")
 
+    @unittest.skipIf(
+        sys.platform == "win32" and sys.implementation.name == "pypy",
+        "Deep recursion can trigger an access violation on PyPy Windows",
+    )
     def test_too_deeply_nested_config_is_rejected(self):
         brackets = "[" * 100_000 + "]" * 100_000
         sampler = {"always_on": {}}
