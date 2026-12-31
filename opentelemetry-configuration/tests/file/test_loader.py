@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import yaml
 
+from opentelemetry.configuration._conversion import _asdict_exclude_unset
 from opentelemetry.configuration._logger_provider import (
     _create_log_record_processor,
 )
@@ -60,6 +61,29 @@ class TestConfigLoader(unittest.TestCase):
     def setUp(self):
         """Set up test fixtures."""
         self.test_data_dir = Path(__file__).parent / "data"
+
+    def test_instrumentation_preserves_explicit_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.yaml"
+            path.write_text(
+                'file_format: "1.0"\n'
+                "instrumentation/development:\n"
+                "  general:\n"
+                "    stability_opt_in_list:\n"
+                "    http:\n"
+                "      semconv:\n"
+                "        experimental: false\n",
+                encoding="utf-8",
+            )
+            config = load_config_file(str(path))
+
+        node = config.instrumentation_development
+        self.assertEqual(
+            _asdict_exclude_unset(node),
+            {"general": {"stability_opt_in_list": None, "http": {"semconv": {"experimental": False}}}},
+        )
+        node.general.stability_opt_in_list = "http"
+        self.assertEqual(_asdict_exclude_unset(node)["general"]["stability_opt_in_list"], "http")
 
     def test_load_minimal_yaml(self):
         """Test loading minimal YAML configuration."""
