@@ -3,19 +3,21 @@
 
 """
 The OpenTelemetry Instrumentation Configuration API gives instrumentation
-libraries read access to the ``instrumentation`` node of a declarative
-configuration file.
+libraries read access to the ``instrumentation/development`` node of a
+declarative configuration file.
 
 The :class:`.ConfigProvider` holds a :class:`.ConfigProperties`, a typed read
-view over that node. An instrumentation library reads its own configuration
-during initialization through the global provider::
+view over that node. During initialization, an instrumentation library
+can read its own configuration under the ``python`` key::
 
     from opentelemetry._configuration import get_config_provider
 
     properties = get_config_provider().get_instrumentation_config()
-    example = properties.get_config("example")
-    if example is not None:
-        enabled = example.get_bool("enabled")
+    python_config = properties.get_config("python")
+    if python_config is not None:
+        example = python_config.get_config("example")
+        if example is not None:
+            enabled = example.get_bool("enabled")
 
 The provider is installed by whatever applies a declarative configuration, such
 as ``opentelemetry.configuration.configure_sdk`` in the
