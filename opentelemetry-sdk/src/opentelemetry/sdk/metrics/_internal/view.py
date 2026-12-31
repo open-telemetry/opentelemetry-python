@@ -68,7 +68,7 @@ class View:
 
         name: This is a metric stream customizing attribute: the name of the
             metric stream. If `None`, the name of the instrument will be used.
-            When `name` is specified, `instrument_name` must also be specified
+            When ``name`` is specified, ``instrument_name`` must also be specified
             and cannot contain wildcard characters.
 
         description: This is a metric stream customizing attribute: the
@@ -99,10 +99,10 @@ class View:
             2000. Must be a positive integer.
         _enabled: This is a metric stream customizing attribute: whether the
             metric stream is enabled. If `False`, the metric stream will use
-            `DropAggregation` regardless of `aggregation`. If `True`, the
-            metric stream is aggregated as if `_opt_in_advisory` were `False`
+            `DropAggregation` regardless of ``aggregation``. If `True`, the
+            metric stream is aggregated as if ``_opt_in_advisory`` were `False`
             (still honoring an explicit `DropAggregation`). If `None`,
-            instruments with `_opt_in_advisory=True` will use
+            instruments with ``_opt_in_advisory=True`` will use
             `DropAggregation` and all other instruments will be enabled. Must
             be a bool.
 

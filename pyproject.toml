@@ -203,7 +203,7 @@ use-title-as-name = true
 use-union-operator = true
 target-python-version = "3.10"
 custom-template-dir = "opentelemetry-configuration/codegen"
-additional-imports = "dataclasses.field,opentelemetry.configuration._common._additional_properties"
+additional-imports = "dataclasses.field,opentelemetry.configuration._common._additional_properties,opentelemetry.configuration._common._track_set_fields"
 
 [tool.towncrier]
 directory = ".changelog"
@@ -264,9 +264,9 @@ build = [
     "hatchling",
 ]
 docs = [
-    "sphinx~=8.1.0",
-    "sphinx-rtd-theme~=3.1",
-    "sphinx-autodoc-typehints~=1.25",
+    "sphinx==8.1.3",
+    "sphinx-rtd-theme==3.1.1",
+    "sphinx-autodoc-typehints==3.0.1",
     "prometheus-client",
     "opentelemetry-api",
     "opentelemetry-semantic-conventions",
