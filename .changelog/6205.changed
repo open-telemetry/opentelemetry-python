@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: Move Span direct instantiation check to __init__ to speedup its creation
