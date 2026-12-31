@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import unittest
-from dataclasses import dataclass
 from unittest.mock import patch
 
 from opentelemetry._configuration import (
@@ -16,18 +15,7 @@ from opentelemetry._configuration import (
     set_config_provider,
 )
 from opentelemetry._configuration import _internal as config_provider_module
-from opentelemetry._configuration._internal import _node_to_mapping
 from opentelemetry.util._once import Once
-
-
-@dataclass
-class _GeneralNode:
-    stability_opt_in_list: str | None = None
-
-
-@dataclass
-class _InstrumentationNode:
-    general: _GeneralNode | None = None
 
 
 class TestConfigPropertiesScalars(unittest.TestCase):
@@ -195,24 +183,6 @@ class TestConfigPropertiesStructured(unittest.TestCase):
         props = ConfigProperties({"names": "not-a-list"})
         self.assertIsNone(props.get_string_list("names"))
         mock_logger.warning.assert_called_once()
-
-
-class TestNodeToMapping(unittest.TestCase):
-    def test_dataclass_node_converted_recursively(self):
-        node = _InstrumentationNode(general=_GeneralNode(stability_opt_in_list="http"))
-        mapping = _node_to_mapping(node)
-        self.assertEqual(mapping["general"]["stability_opt_in_list"], "http")
-
-    def test_none_yields_empty_mapping(self):
-        self.assertEqual(_node_to_mapping(None), {})
-
-    def test_config_properties_over_instrumentation_node(self):
-        node = _InstrumentationNode(general=_GeneralNode(stability_opt_in_list="http"))
-        props = ConfigProperties(_node_to_mapping(node))
-        general = props.get_config("general")
-        assert general is not None
-        self.assertIsInstance(general, ConfigProperties)
-        self.assertEqual(general.get_string("stability_opt_in_list"), "http")
 
 
 class TestGlobalConfigProvider(unittest.TestCase):

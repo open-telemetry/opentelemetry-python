@@ -18,33 +18,12 @@ Java's ``DeclarativeConfigProperties`` semantics.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, is_dataclass
 from logging import getLogger
 from typing import Any
 
 from opentelemetry.util._once import Once
 
 _logger = getLogger(__name__)
-
-
-def _node_to_mapping(node: Any) -> dict[str, Any]:
-    """Normalize a config node into a plain ``dict`` for typed access.
-
-    Dataclass nodes (the parsed model tree) are converted recursively via
-    ``asdict``; mappings are copied as-is. Anything else yields an empty
-    mapping so the getters uniformly return ``None``.
-
-    A dataclass node reports every field the schema defines, so it cannot show
-    which keys the configuration file wrote. Pass the mapping parsed from the
-    file when that difference matters.
-    """
-    if node is None:
-        return {}
-    if is_dataclass(node) and not isinstance(node, type):
-        return asdict(node)
-    if isinstance(node, Mapping):
-        return dict(node)
-    return {}
 
 
 class ConfigProperties:
@@ -58,11 +37,7 @@ class ConfigProperties:
 
     A getter returns ``None`` both for an absent key and for a key that is
     present with a null value. Use ``name in properties`` or :meth:`keys` to
-    tell those two cases apart, as the spec requires. That holds for a view
-    over a mapping parsed from the configuration file, which is what
-    ``configure_sdk`` installs. A view built from a typed model node cannot
-    make the distinction, because the model stores an omitted field and an
-    explicit null alike.
+    tell those two cases apart.
     """
 
     def __init__(self, properties: Mapping[str, Any] | None = None) -> None:
@@ -151,23 +126,21 @@ class ConfigProperties:
         """Return the sub-mapping at ``name`` as :class:`ConfigProperties`.
 
         Returns ``None`` when ``name`` is absent or its value is not a
-        mapping / dataclass node. Logs a warning if ``name`` is present with an
+        mapping. Logs a warning if ``name`` is present with an
         incompatible type.
         """
         value = self._properties.get(name)
         if value is None:
             return None
-        if is_dataclass(value) and not isinstance(value, type):
-            return ConfigProperties(_node_to_mapping(value))
         if isinstance(value, Mapping):
-            return ConfigProperties(dict(value))
+            return ConfigProperties(value)
         self._log_type_mismatch(name, value, "mapping")
         return None
 
     def get_config_list(self, name: str) -> list[ConfigProperties] | None:
         """Return the list at ``name`` as a list of :class:`ConfigProperties`.
 
-        Every element must be a mapping / dataclass node. An empty mapping is
+        Every element must be a mapping. An empty mapping is
         valid and yields an empty view. Returns ``None`` when ``name`` is
         absent, is not a list, or holds an element that is not a mapping (a
         null element included). Logs a warning naming the offending element.
@@ -180,10 +153,8 @@ class ConfigProperties:
             return None
         result: list[ConfigProperties] = []
         for index, item in enumerate(value):
-            if is_dataclass(item) and not isinstance(item, type):
-                result.append(ConfigProperties(_node_to_mapping(item)))
-            elif isinstance(item, Mapping):
-                result.append(ConfigProperties(dict(item)))
+            if isinstance(item, Mapping):
+                result.append(ConfigProperties(item))
             else:
                 self._log_type_mismatch(f"{name}[{index}]", item, "mapping")
                 return None

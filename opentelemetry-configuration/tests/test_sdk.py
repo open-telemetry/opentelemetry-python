@@ -51,15 +51,18 @@ def _config(**kwargs) -> OpenTelemetryConfiguration:
     return OpenTelemetryConfiguration(**{**_MIN_CONFIG_KWARGS, **kwargs})
 
 
-def _configure_from_yaml(yaml_text: str) -> ConfigProperties:
-    """Apply a configuration file and return the instrumentation view."""
+def _load_yaml(yaml_text: str) -> OpenTelemetryConfiguration:
     with tempfile.NamedTemporaryFile(suffix=".yaml", delete=False, mode="w") as temp_file:
         temp_file.write(yaml_text)
         config_path = temp_file.name
     try:
-        configure_sdk(load_config_file(config_path))
+        return load_config_file(config_path)
     finally:
         os.unlink(config_path)
+
+
+def _configure_from_yaml(yaml_text: str) -> ConfigProperties:
+    configure_sdk(_load_yaml(yaml_text))
     return get_config_provider().get_instrumentation_config()
 
 
@@ -243,7 +246,7 @@ class TestConfigureSdkIntegration(_RestoreOtelLoggerLevelTestCase):
 
 
 class TestConfigureSdkConfigProvider(unittest.TestCase):
-    """The global ConfigProvider exposes the node as the file wrote it."""
+    """The global ConfigProvider exposes explicitly configured fields."""
 
     def setUp(self):
         config_provider_module._CONFIG_PROVIDER = None
@@ -259,8 +262,6 @@ class TestConfigureSdkConfigProvider(unittest.TestCase):
         )
 
         self.assertEqual(properties.keys(), {"general"})
-        # The typed model carries a field per language, so reading it would
-        # report keys this file never mentioned.
         self.assertNotIn("cpp", properties)
 
     def test_key_written_as_null_is_present(self):
@@ -283,8 +284,6 @@ class TestConfigureSdkConfigProvider(unittest.TestCase):
         )
 
         general = properties.get_config("general")
-        # Reading the typed model would report this key with a None value,
-        # which is what a file writing an explicit null looks like.
         self.assertNotIn("stability_opt_in_list", general)
 
     def test_absent_node_yields_empty_view(self):
@@ -292,7 +291,30 @@ class TestConfigureSdkConfigProvider(unittest.TestCase):
 
         self.assertEqual(properties.keys(), set())
 
-    def test_model_built_by_hand_falls_back_to_typed_node(self):
+    def test_programmatic_config_preserves_only_explicit_fields(self):
+        configure_sdk(
+            _config(
+                instrumentation_development=ExperimentalInstrumentation(
+                    general=ExperimentalGeneralInstrumentation(stability_opt_in_list=None)
+                )
+            )
+        )
+
+        properties = get_config_provider().get_instrumentation_config()
+        self.assertEqual(properties.keys(), {"general"})
+        general = properties.get_config("general")
+        self.assertEqual(general.keys(), {"stability_opt_in_list"})
+        self.assertIsNone(general.get_string("stability_opt_in_list"))
+
+    def test_changes_after_loading_are_visible_at_configuration(self):
+        config = _load_yaml('file_format: "1.0"\ninstrumentation/development:\n  general: {}\n')
+        config.instrumentation_development.general.stability_opt_in_list = "http"
+        configure_sdk(config)
+
+        general = get_config_provider().get_instrumentation_config().get_config("general")
+        self.assertEqual(general.get_string("stability_opt_in_list"), "http")
+
+    def test_programmatic_config_exposes_nested_value(self):
         configure_sdk(
             _config(
                 instrumentation_development=ExperimentalInstrumentation(

@@ -10,7 +10,6 @@ entry point for "apply this config" on the declarative path.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from logging import CRITICAL, DEBUG, ERROR, INFO, WARNING, getLogger
 
 from opentelemetry._configuration import (
@@ -18,8 +17,7 @@ from opentelemetry._configuration import (
     ConfigProvider,
     set_config_provider,
 )
-from opentelemetry._configuration._internal import _node_to_mapping
-from opentelemetry.configuration._common import _RAW_MAPPING_ATTRIBUTE
+from opentelemetry.configuration._conversion import _asdict_exclude_unset
 from opentelemetry.configuration._logger_provider import (
     configure_logger_provider,
 )
@@ -84,10 +82,8 @@ def configure_sdk(config: OpenTelemetryConfiguration) -> None:
     :class:`opentelemetry._configuration.ConfigProvider` is set,
     exposing the ``instrumentation/development`` config node as a read view
     (empty when absent) for instrumentation libraries to consume. That view
-    holds the node as the file wrote it, so a caller can tell a key the file
-    omitted from a key the file set to null. Changes made to
-    ``config.instrumentation_development`` after ``load_config_file`` are not
-    reflected in that view.
+    includes only fields explicitly set when this function is called,
+    including fields set to null.
 
     Honors the top-level ``disabled`` flag: when true, the function returns
     early without setting any globals. Otherwise the ``log_level`` field is
@@ -119,15 +115,6 @@ def configure_sdk(config: OpenTelemetryConfiguration) -> None:
     configure_meter_provider(config.meter_provider, resource)
     configure_logger_provider(config.logger_provider, resource, global_attribute_limits)
     configure_propagator(config.propagator)
-    # Read the instrumentation node from the mapping the file was parsed into,
-    # so the view holds only the keys the file wrote. The typed model reports a
-    # field for every language the schema defines, which would make a key the
-    # file never mentioned indistinguishable from one written as null. Fall
-    # back to the model when the caller built it by hand.
-    raw_mapping = getattr(config, _RAW_MAPPING_ATTRIBUTE, None)
-    if isinstance(raw_mapping, Mapping):
-        instrumentation_node = raw_mapping.get("instrumentation/development")
-    else:
-        instrumentation_node = config.instrumentation_development
-    set_config_provider(ConfigProvider(ConfigProperties(_node_to_mapping(instrumentation_node))))
+    instrumentation_config = _asdict_exclude_unset(config.instrumentation_development)
+    set_config_provider(ConfigProvider(ConfigProperties(instrumentation_config)))
     configure_instrumentation(config.instrumentation_development)
