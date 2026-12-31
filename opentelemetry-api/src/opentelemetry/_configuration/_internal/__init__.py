@@ -163,32 +163,38 @@ class ConfigProperties:
     def get_string_list(self, name: str) -> list[str] | None:
         """Return the sequence at ``name`` as a list of ``str``.
 
-        Elements with an incompatible type are dropped. Returns ``None`` when
-        ``name`` is absent or is not a sequence.
+        Incompatible elements are skipped. An empty list returns ``[]``.
+        Returns ``None`` for a missing key, a non-list value, or a non-empty
+        list with no compatible elements.
         """
         return self._scalar_list(name, self._as_string)
 
     def get_bool_list(self, name: str) -> list[bool] | None:
         """Return the sequence at ``name`` as a list of ``bool``.
 
-        Elements with an incompatible type are dropped. Returns ``None`` when
-        ``name`` is absent or is not a sequence.
+        Incompatible elements are skipped. An empty list returns ``[]``.
+        Returns ``None`` for a missing key, a non-list value, or a non-empty
+        list with no compatible elements.
         """
         return self._scalar_list(name, self._as_bool)
 
     def get_int_list(self, name: str) -> list[int] | None:
         """Return the sequence at ``name`` as a list of ``int``.
 
-        Elements with an incompatible type (including ``bool``) are dropped.
-        Returns ``None`` when ``name`` is absent or is not a sequence.
+        Booleans are excluded.
+        Incompatible elements are skipped. An empty list returns ``[]``.
+        Returns ``None`` for a missing key, a non-list value, or a non-empty
+        list with no compatible elements.
         """
         return self._scalar_list(name, self._as_int)
 
     def get_float_list(self, name: str) -> list[float] | None:
         """Return the sequence at ``name`` as a list of ``float``.
 
-        ``int`` elements are widened to ``float``; incompatible elements are
-        dropped. Returns ``None`` when ``name`` is absent or is not a sequence.
+        Integers are converted to floats.
+        Incompatible elements are skipped. An empty list returns ``[]``.
+        Returns ``None`` for a missing key, a non-list value, or a non-empty
+        list with no compatible elements.
         """
         return self._scalar_list(name, self._as_float)
 
@@ -199,12 +205,14 @@ class ConfigProperties:
         if not isinstance(value, list):
             self._log_type_mismatch(name, value, "list of scalars")
             return None
+        if not value:
+            return []
         result: list = []
         for item in value:
             coerced = coerce(item)
             if coerced is not None:
                 result.append(coerced)
-        return result
+        return result or None
 
     def keys(self) -> set[str]:
         """Return the set of property keys present in this view."""

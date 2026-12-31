@@ -157,6 +157,17 @@ class TestConfigPropertiesStructured(unittest.TestCase):
         mock_logger.warning.assert_called_once()
         self.assertIn("servers[0]", mock_logger.warning.call_args.args)
 
+    def test_scalar_lists_distinguish_empty_from_incompatible(self):
+        props = ConfigProperties({"empty": [], "incompatible": [{"key": "value"}]})
+        for getter in (props.get_string_list, props.get_bool_list, props.get_int_list, props.get_float_list):
+            with self.subTest(getter=getter.__name__):
+                self.assertEqual(getter("empty"), [])
+                self.assertIsNone(getter("incompatible"))
+
+    def test_get_int_list_without_matching_scalars_returns_none(self):
+        props = ConfigProperties({"nums": [True, "1", 2.5]})
+        self.assertIsNone(props.get_int_list("nums"))
+
     def test_get_string_list_drops_non_matching(self):
         props = ConfigProperties({"names": ["a", "b", 3]})
         # Non-matching element (3) dropped.
@@ -167,7 +178,7 @@ class TestConfigPropertiesStructured(unittest.TestCase):
         self.assertEqual(props.get_int_list("nums"), [1, 2])
 
     def test_get_float_list_widens_int(self):
-        props = ConfigProperties({"nums": [1, 2.5]})
+        props = ConfigProperties({"nums": [1, "x", 2.5]})
         self.assertEqual(props.get_float_list("nums"), [1.0, 2.5])
 
     def test_get_bool_list(self):
