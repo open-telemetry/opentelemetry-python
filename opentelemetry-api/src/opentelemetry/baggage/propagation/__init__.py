@@ -79,7 +79,6 @@ def _filter_valid_entries(
 def _apply_baggage_limits(
     entries: Iterable[str],
     max_pairs: int,
-    max_pair_length: int,
     max_header_length: int,
     warned: set[str] | None = None,
 ) -> Iterator[str]:
@@ -89,7 +88,7 @@ def _apply_baggage_limits(
     Logs warnings when entries are dropped.
     """
     length = 0
-    for index, entry in enumerate(_filter_valid_entries(entries, max_pair_length, warned=warned)):
+    for index, entry in enumerate(_filter_valid_entries(entries, max_header_length, warned=warned)):
         if index >= max_pairs:
             _logger.warning("Baggage exceeded the maximum number of list-members")
             return
@@ -105,7 +104,6 @@ class W3CBaggagePropagator(textmap.TextMapPropagator):
     """Extracts and injects Baggage which is used to annotate telemetry."""
 
     _MAX_HEADER_LENGTH = 8192
-    _MAX_PAIR_LENGTH = 4096
     _MAX_PAIRS = 180
     # Defensive pre-filter scan cap on untrusted headers, sized above the W3C
     # post-filter limits so skipped empty, non-ASCII, or oversized members do
@@ -144,7 +142,6 @@ class W3CBaggagePropagator(textmap.TextMapPropagator):
         for entry in _apply_baggage_limits(
             _split_baggage_entries(headers),
             max_pairs=self._MAX_PAIRS,
-            max_pair_length=self._MAX_PAIR_LENGTH,
             max_header_length=self._MAX_HEADER_LENGTH,
             warned=warned,
         ):
@@ -202,7 +199,6 @@ class W3CBaggagePropagator(textmap.TextMapPropagator):
             _apply_baggage_limits(
                 _encode_baggage_pairs(baggage_entries),
                 max_pairs=self._MAX_PAIRS,
-                max_pair_length=self._MAX_PAIR_LENGTH,
                 max_header_length=self._MAX_HEADER_LENGTH,
             )
         )
