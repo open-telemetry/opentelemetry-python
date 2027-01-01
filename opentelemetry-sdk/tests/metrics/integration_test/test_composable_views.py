@@ -43,6 +43,28 @@ def _collect_metrics(reader):
 
 
 class TestComposableViews(TestCase):
+    def test_no_matching_views_preserves_separate_meter_scopes(self):
+        for views in ((), (View(instrument_name="other"),)):
+            with self.subTest(views=views):
+                reader = InMemoryMetricReader()
+                provider = MeterProvider(metric_readers=[reader], views=views, _view_matching_mode="composable")
+                self.addCleanup(provider.shutdown)
+
+                with self.assertNoLogs(level=WARNING):
+                    provider.get_meter("first").create_counter("requests").add(1)
+                    provider.get_meter("second").create_counter("requests").add(2)
+                    data = reader.get_metrics_data()
+
+                self.assertCountEqual(
+                    [
+                        (scope_metrics.scope.name, metric.name, point.value)
+                        for scope_metrics in data.resource_metrics[0].scope_metrics
+                        for metric in scope_metrics.metrics
+                        for point in metric.data.data_points
+                    ],
+                    [("first", "requests", 1), ("second", "requests", 2)],
+                )
+
     def test_independent_mode_creates_stream_per_view(self):
         reader, meter = _create_meter(
             [

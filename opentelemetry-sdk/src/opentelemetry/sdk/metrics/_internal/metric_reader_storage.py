@@ -264,7 +264,7 @@ class MetricReaderStorage:
         # pylint: disable=protected-access
         matching_views = [view for view in self._sdk_config.views if view._match(instrument)]
 
-        if self._sdk_config.view_matching_mode == "composable":
+        if self._sdk_config.view_matching_mode == "composable" and matching_views:
             stream_views = self._compose_views(matching_views, instrument)
         else:
             stream_views = [
