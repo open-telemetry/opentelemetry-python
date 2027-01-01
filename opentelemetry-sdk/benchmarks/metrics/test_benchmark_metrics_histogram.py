@@ -62,10 +62,10 @@ hist1000 = meter.create_histogram("test_histogram_1000_bound")
 def test_histogram_record(benchmark, num_labels):
     labels = {}
     for i in range(num_labels):
-        labels[f"Key{i}"] = "Value{i}"
+        labels[f"Key{i}"] = f"Value{i}"
 
     def benchmark_histogram_record():
-        hist.record(random.random() * MAX_BOUND_VALUE)
+        hist.record(random.random() * MAX_BOUND_VALUE, labels)
 
     benchmark(benchmark_histogram_record)
 
@@ -74,10 +74,10 @@ def test_histogram_record(benchmark, num_labels):
 def test_histogram_record_10(benchmark, num_labels):
     labels = {}
     for i in range(num_labels):
-        labels[f"Key{i}"] = "Value{i}"
+        labels[f"Key{i}"] = f"Value{i}"
 
     def benchmark_histogram_record_10():
-        hist10.record(random.random() * MAX_BOUND_VALUE)
+        hist10.record(random.random() * MAX_BOUND_VALUE, labels)
 
     benchmark(benchmark_histogram_record_10)
 

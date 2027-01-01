@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from opentelemetry import trace
+from opentelemetry import context, trace
 from opentelemetry.logs import SeverityNumber
 from opentelemetry.sdk.logs import LoggerProvider
 from opentelemetry.sdk.logs.export import (
@@ -20,6 +20,15 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
+
+_SAMPLED_SPAN = NonRecordingSpan(
+    SpanContext(
+        trace_id=0x1234567890ABCDEF1234567890ABCDEF,
+        span_id=0x1234567890ABCDEF,
+        is_remote=False,
+        trace_flags=TraceFlags(TraceFlags.SAMPLED),
+    )
+)
 
 
 class _NoopSpanExporter(SpanExporter):
@@ -47,10 +56,13 @@ class _NoopLogExporter(LogRecordExporter):
 class MetricsSuite:
     """Core Metrics SDK CPU hot paths and high-cardinality Peak RSS."""
 
-    params = ([0, 5],)
-    param_names = ["num_attrs"]
+    params = ([0, 5], ["no_span", "sampled_span"])
+    param_names = ["num_attrs", "span"]
 
-    def setup(self, num_attrs: int) -> None:
+    def setup(self, num_attrs: int, span: str) -> None:
+        # Exemplars are only offered inside a sampled span
+        ctx = trace.set_span_in_context(_SAMPLED_SPAN) if span == "sampled_span" else context.Context()
+        self.context_token = context.attach(ctx)
         self.attrs = {f"attr.key.{i}": f"value-{i}" for i in range(num_attrs)}
         self.cumulative_reader = InMemoryMetricReader()
         self.delta_reader = InMemoryMetricReader(
@@ -80,18 +92,19 @@ class MetricsSuite:
         self.histogram.record(0.042, self.attrs)
         self.exp_hist.record(42.5, self.attrs)
 
-    def teardown(self, _num_attrs: int) -> None:
+    def teardown(self, _num_attrs: int, _span: str) -> None:
+        context.detach(self.context_token)
         self.provider.shutdown()
 
-    def time_counter_add(self, _num_attrs: int) -> None:
+    def time_counter_add(self, _num_attrs: int, _span: str) -> None:
         for _ in range(1000):
             self.counter.add(1, self.attrs)
 
-    def time_histogram_record(self, _num_attrs: int) -> None:
+    def time_histogram_record(self, _num_attrs: int, _span: str) -> None:
         for i in range(1000):
             self.histogram.record((i % 200) * 0.005, self.attrs)
 
-    def time_exponential_histogram_record(self, _num_attrs: int) -> None:
+    def time_exponential_histogram_record(self, _num_attrs: int, _span: str) -> None:
         for i in range(1000):
             self.exp_hist.record((i % 200) + 0.5, self.attrs)
 
@@ -135,14 +148,6 @@ class MixedMetricsSuite:
         self.histogram = meter.create_histogram("http.server.request.duration")
         self.exp_hist = meter.create_histogram("rpc.server.duration")
         self.active = meter.create_up_down_counter("http.server.active_requests")
-        self.sampled_span = NonRecordingSpan(
-            SpanContext(
-                trace_id=0x1234567890ABCDEF1234567890ABCDEF,
-                span_id=0x1234567890ABCDEF,
-                is_remote=False,
-                trace_flags=TraceFlags(TraceFlags.SAMPLED),
-            )
-        )
         # Warm up all instrument streams
         self.active.add(1, self.req_attrs)
         self.active.add(-1, self.req_attrs)
@@ -155,7 +160,7 @@ class MixedMetricsSuite:
 
     def time_mixed_metrics_workload(self) -> None:
         req_attrs = self.req_attrs
-        with trace.use_span(self.sampled_span, end_on_exit=False):
+        with trace.use_span(_SAMPLED_SPAN, end_on_exit=False):
             for i in range(500):
                 self.active.add(1, req_attrs)
                 self.counter.add(1, req_attrs)
