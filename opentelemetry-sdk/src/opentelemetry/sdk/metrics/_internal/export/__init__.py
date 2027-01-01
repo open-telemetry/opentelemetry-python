@@ -65,7 +65,6 @@ from opentelemetry.sdk.metrics._internal.point import (
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OtelComponentTypeValues,
 )
-from opentelemetry.util._once import Once
 
 from ._metric_reader_metrics import create_metric_reader_metrics
 
@@ -544,7 +543,10 @@ class PeriodicExportingMetricReader(MetricReader):
         self._export_timeout_millis = math.inf if export_timeout_millis == 0 else export_timeout_millis
         self._shutdown = False
         self._shutdown_event = Event()
-        self._shutdown_once = Once()
+        self._shutdown_lock = Lock()
+        self._shutdown_in_progress = False
+        self._shutdown_complete = False
+        self._exporter_shutdown_started = False
         self._daemon_thread = None
         if self._export_interval_millis <= 0:
             raise ValueError(
@@ -560,22 +562,39 @@ class PeriodicExportingMetricReader(MetricReader):
                 daemon=True,
             )
             self._daemon_thread.start()
-            if hasattr(os, "register_at_fork"):
-                weak_at_fork = weakref.WeakMethod(self._at_fork_reinit)
 
-                def _after_in_child() -> None:
-                    if at_fork := weak_at_fork():
-                        at_fork()
+        if hasattr(os, "register_at_fork"):
+            weak_at_fork = weakref.WeakMethod(self._at_fork_reinit)
 
-                os.register_at_fork(after_in_child=_after_in_child)
+            def _after_in_child() -> None:
+                if at_fork := weak_at_fork():
+                    at_fork()
+
+            os.register_at_fork(after_in_child=_after_in_child)
 
     def _at_fork_reinit(self):
-        self._daemon_thread = Thread(
-            name="OtelPeriodicExportingMetricReader",
-            target=self._ticker,
-            daemon=True,
-        )
-        self._daemon_thread.start()
+        if self._shutdown_lock.acquire(blocking=False):  # pylint: disable=consider-using-with
+            self._shutdown_lock.release()
+        else:
+            # A vanished parent thread may have died mid-shutdown; keep
+            # the reader stopped without losing pending exporter cleanup.
+            self._shutdown_lock = Lock()
+            self._shutdown = True
+        self._shutdown_in_progress = False
+        # The event's condition can be locked by a vanished parent thread.
+        shutdown_event = Event()
+        if self._shutdown:
+            shutdown_event.set()
+            self._shutdown_event = shutdown_event
+            return
+        self._shutdown_event = shutdown_event
+        if self._export_interval_millis < math.inf:
+            self._daemon_thread = Thread(
+                name="OtelPeriodicExportingMetricReader",
+                target=self._ticker,
+                daemon=True,
+            )
+            self._daemon_thread.start()
 
     def _ticker(self) -> None:
         interval_secs = self._export_interval_millis / 1e3
@@ -615,18 +634,28 @@ class PeriodicExportingMetricReader(MetricReader):
     def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
         deadline_ns = time_ns() + timeout_millis * 10**6
 
-        def _shutdown():
+        with self._shutdown_lock:
+            if self._shutdown_complete or self._shutdown_in_progress:
+                _logger.warning("Can't shutdown multiple times")
+                return
             self._shutdown = True
+            self._shutdown_in_progress = True
 
-        did_set = self._shutdown_once.do_once(_shutdown)
-        if not did_set:
-            _logger.warning("Can't shutdown multiple times")
-            return
+        try:
+            self._shutdown_event.set()
+            if self._daemon_thread:
+                self._daemon_thread.join(timeout=max(0.0, (deadline_ns - time_ns()) / 10**9))
 
-        self._shutdown_event.set()
-        if self._daemon_thread:
-            self._daemon_thread.join(timeout=max(0.0, (deadline_ns - time_ns()) / 10**9))
-        self._exporter.shutdown(timeout_millis=max(0.0, (deadline_ns - time_ns()) / 10**6))
+            with self._shutdown_lock:
+                run_exporter_shutdown = not self._exporter_shutdown_started
+                if run_exporter_shutdown:
+                    self._exporter_shutdown_started = True
+            if run_exporter_shutdown:
+                self._exporter.shutdown(timeout_millis=max(0.0, (deadline_ns - time_ns()) / 10**6))
+        finally:
+            with self._shutdown_lock:
+                self._shutdown_in_progress = False
+                self._shutdown_complete = True
 
     def force_flush(self, timeout_millis: float = 10_000) -> bool:
         super().force_flush(timeout_millis=timeout_millis)
