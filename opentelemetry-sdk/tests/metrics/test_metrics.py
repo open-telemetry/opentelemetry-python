@@ -82,6 +82,23 @@ class DummyMetricReader(MetricReader):
         return True
 
 
+class _TrackingMetricReader(DummyMetricReader):
+    def __init__(self, fail_on_double_shutdown: bool = False):
+        super().__init__()
+        self.fail_on_double_shutdown = fail_on_double_shutdown
+        self.force_flush_calls = 0
+        self.shutdown_calls = 0
+
+    def force_flush(self, timeout_millis: float = 10_000) -> bool:
+        self.force_flush_calls += 1
+        return True
+
+    def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
+        self.shutdown_calls += 1
+        if self.fail_on_double_shutdown and self.shutdown_calls > 1:
+            raise RuntimeError("shutdown called twice")
+
+
 # pylint: disable=too-many-public-methods
 class TestMeterProvider(ConcurrencyTestBase, TestCase):
     def tearDown(self):
@@ -559,6 +576,57 @@ class TestMeterProvider(ConcurrencyTestBase, TestCase):
         with self.assertLogs(internal_logger, DEBUG) as cm:
             meter_provider.remove_metric_reader(reader)
             self.assertIn("has not been registered!", cm.output[0])
+
+    def test_add_metric_reader_force_flush_and_shutdown(self):
+        initial_reader = InMemoryMetricReader()
+        caller_readers = [initial_reader]
+        meter_provider = MeterProvider(metric_readers=caller_readers, shutdown_on_exit=False)
+
+        exporter = InMemoryMetricExporter()
+        added_reader = PeriodicExportingMetricReader(exporter, export_interval_millis=60_000)
+        meter_provider.add_metric_reader(added_reader)
+        self.assertEqual(caller_readers, [initial_reader])
+
+        meter = meter_provider.get_meter(__name__)
+        meter.create_counter("hits").add(3)
+
+        self.assertTrue(meter_provider.force_flush())
+        self.assertEqual(exporter._counter, 1)
+
+        meter_provider.shutdown()
+        self.assertTrue(added_reader._shutdown)
+        self.assertFalse(added_reader._daemon_thread.is_alive())
+        self.assertEqual(exporter._counter, 2)
+
+    def test_remove_metric_reader_excluded_from_force_flush_and_shutdown(self):
+        reader = _TrackingMetricReader(fail_on_double_shutdown=True)
+        caller_readers = [reader]
+        meter_provider = MeterProvider(metric_readers=caller_readers, shutdown_on_exit=False)
+        meter_provider.remove_metric_reader(reader)
+
+        self.assertEqual(caller_readers, [reader])
+        self.assertEqual(reader.shutdown_calls, 1)
+
+        self.assertTrue(meter_provider.force_flush())
+        meter_provider.shutdown()
+        self.assertEqual(reader.force_flush_calls, 0)
+        self.assertEqual(reader.shutdown_calls, 1)
+
+    def test_remove_metric_reader_from_other_provider(self):
+        reader_a = _TrackingMetricReader()
+        provider_a = MeterProvider(metric_readers=[reader_a], shutdown_on_exit=False)
+        provider_b = MeterProvider(shutdown_on_exit=False)
+
+        with self.assertLogs("opentelemetry.sdk.metrics._internal", WARNING) as cm:
+            provider_b.remove_metric_reader(reader_a)
+        self.assertIn("has not been registered!", cm.output[0])
+        self.assertEqual(reader_a.shutdown_calls, 0)
+
+        self.assertTrue(provider_a.force_flush())
+        provider_a.shutdown()
+        provider_b.shutdown()
+        self.assertEqual(reader_a.force_flush_calls, 1)
+        self.assertEqual(reader_a.shutdown_calls, 1)
 
 
 class TestMeterConcurrency(ConcurrencyTestBase, TestCase):
