@@ -18,6 +18,11 @@ _logger = logging.getLogger(__name__)
 
 _PASSTHROUGH_TYPES = (int, float, bool)
 _DICT_FULL_MESSAGE = "Attributes dict is full. Dropping new key-value pairs."
+_MAX_NESTING_DEPTH = 20
+
+
+class _AttributeValueTooDeepError(Exception):
+    """Raised when an attribute value cannot be cleaned: it is cyclic or exceeds the nesting depth."""
 
 
 # Calling str(x) will use an object's `__str__` method if it exists, otherwise it will use it's `__repr__` method.
@@ -78,30 +83,12 @@ def _clean_attribute_value(
             )
             value = value[:max_value_length]
         return bytes(value) if isinstance(value, bytearray) else value
-    if isinstance(value, Sequence):
-        return tuple(_clean_attribute_value(v, max_value_length) for v in value)
-    if isinstance(value, Mapping):
-        cleaned_mapping: dict[str, types.AnyValue] = {}
-        for key, val in value.items():
-            if not key:
-                _logger.warning(
-                    "invalid attribute key `%s`. must be non-empty string. Dropping key from attributes.",
-                    key,
-                )
-                continue
-            # Spec says to convert unknown types to strings if possible (here and below too).
-            if not isinstance(key, str):
-                _logger.warning(
-                    "Invalid type `%s` for attribute key `%s`, must be a str. Key's `__str__/__repr__` method will be called if it exists, otherwise the key/value pair will be dropped.",
-                    type(key),
-                    key,
-                )
-                if _is_non_custom_str(key):
-                    key = str(key)
-                else:
-                    continue
-            cleaned_mapping[key] = _clean_attribute_value(val, max_value_length)
-        return cleaned_mapping
+    if isinstance(value, (Sequence, Mapping)):
+        try:
+            return _clean_attribute_container(value, max_value_length, 0)
+        except _AttributeValueTooDeepError:
+            _logger.warning("Cyclic or excessively nested attribute value detected. Replacing value with None.")
+            return None
     if TYPE_CHECKING:
         assert_never(value)
     _logger.warning(
@@ -112,6 +99,69 @@ def _clean_attribute_value(
     if _is_non_custom_str(value):
         return str(value)
     return None
+
+
+def _clean_attribute_container(
+    value: types.AnyValue,
+    max_value_length: int | None,
+    depth: int,
+) -> types.AnyValue:
+    """Bound nesting depth while traversing container attributes.
+
+    Only containers are traversed here. Nested non-container values are handed
+    to ``_clean_attribute_value``, so the existing scalar, byte array, key and
+    invalid-type behaviour is unchanged and stays in one place. Cycles are
+    bounded by the same depth limit rather than tracked separately.
+    """
+    if depth >= _MAX_NESTING_DEPTH:
+        raise _AttributeValueTooDeepError
+    if isinstance(value, Sequence):
+        return tuple(
+            _clean_attribute_container(v, max_value_length, depth + 1)
+            if _is_plain_container(v)
+            else _clean_attribute_value(v, max_value_length)
+            for v in value
+        )
+    if isinstance(value, Mapping):
+        cleaned_mapping: dict[str, types.AnyValue] = {}
+        for key, val in value.items():
+            cleaned_key = _clean_attribute_key(key)
+            if cleaned_key is not None:
+                cleaned_mapping[cleaned_key] = (
+                    _clean_attribute_container(val, max_value_length, depth + 1)
+                    if _is_plain_container(val)
+                    else _clean_attribute_value(val, max_value_length)
+                )
+        return cleaned_mapping
+    return _clean_attribute_value(value, max_value_length)
+
+
+def _is_plain_container(value: types.AnyValue) -> bool:
+    # Exact-type dispatch keeps the container hot path free of ABC isinstance
+    # checks. Subclass containers fall through to _clean_attribute_value, which
+    # handles them exactly as before this change.
+    # pylint: disable=unidiomatic-typecheck
+    return type(value) is list or type(value) is tuple or type(value) is dict
+
+
+def _clean_attribute_key(key: object) -> str | None:
+    if not key:
+        _logger.warning(
+            "invalid attribute key `%s`. must be non-empty string. Dropping key from attributes.",
+            key,
+        )
+        return None
+    # Spec says to convert unknown types to strings if possible (here and below too).
+    if not isinstance(key, str):
+        _logger.warning(
+            "Invalid type `%s` for attribute key `%s`, must be a str. Key's `__str__/__repr__` method will be called if it exists, otherwise the key/value pair will be dropped.",
+            type(key),
+            key,
+        )
+        if _is_non_custom_str(key):
+            return str(key)
+        return None
+    return key
 
 
 class BoundedAttributes(MutableMapping[str, types.AnyValue]):
