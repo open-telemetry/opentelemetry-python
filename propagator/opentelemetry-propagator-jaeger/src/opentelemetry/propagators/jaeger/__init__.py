@@ -78,9 +78,10 @@ class JaegerPropagator(TextMapPropagator):
         # declare a parent attribute, so it has to be accessed via getattr
         parent: SpanContext | None = getattr(span, "parent", None) if span.is_recording() else None
         span_parent_id = parent.span_id if parent else 0
-        trace_flags = span_context.trace_flags
-        if trace_flags.sampled:
-            trace_flags |= self.DEBUG_FLAG
+        # The W3C random trace ID bit overlaps with Jaeger's debug flag.
+        trace_flags = 0
+        if span_context.trace_flags.sampled:
+            trace_flags = trace.TraceFlags.SAMPLED | self.DEBUG_FLAG
 
         # set span identity
         setter.set(
