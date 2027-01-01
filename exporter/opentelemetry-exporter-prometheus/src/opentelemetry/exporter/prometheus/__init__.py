@@ -16,22 +16,19 @@ metrics to `Prometheus`_.
 
 .. code:: python
 
-    from prometheus_client import start_http_server
-
-    from opentelemetry.exporter.prometheus import PrometheusMetricReader
-    from opentelemetry.metrics import get_meter_provider, set_meter_provider
+    from opentelemetry.exporter.prometheus import HttpServerPrometheusMetricReader
+    from opentelemetry.metrics import set_meter_provider
     from opentelemetry.sdk.metrics import MeterProvider
 
-    # Start Prometheus client
-    start_http_server(port=8000, addr="localhost")
-
-    # Exporter to export metrics to Prometheus
-    prefix = "MyAppPrefix"
-    reader = PrometheusMetricReader(prefix=prefix)
+    # The reader starts an HTTP server to expose metrics to Prometheus.
+    reader = HttpServerPrometheusMetricReader(
+        port=8000, addr="localhost", prefix="MyAppPrefix"
+    )
+    provider = MeterProvider(metric_readers=[reader])
+    set_meter_provider(provider)
 
     # Meter is responsible for creating and recording metrics
-    set_meter_provider(MeterProvider(metric_readers=[reader]))
-    meter = get_meter_provider().get_meter("myapp", "0.1.2")
+    meter = provider.get_meter("myapp", "0.1.2")
 
     counter = meter.create_counter(
         "requests",
@@ -45,7 +42,8 @@ metrics to `Prometheus`_.
     labels = {"environment": "staging"}
 
     counter.add(25, labels)
-    input("Press any key to exit...")
+    input("Press Enter to exit...")
+    provider.shutdown()  # Stops the reader's HTTP server.
 
 API
 ---
@@ -56,6 +54,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain
 from json import dumps
 from logging import getLogger
+from threading import Lock
 from typing import (
     Any,
     TypeVar,
@@ -302,6 +301,8 @@ class PrometheusMetricReader(MetricReader):
         self._registry.register(self._collector)
         self._collector._callback = self.collect
         self._prefix = prefix
+        self._shutdown_lock = Lock()
+        self._shutdown = False
 
     def _receive_metrics(
         self,
@@ -314,6 +315,14 @@ class PrometheusMetricReader(MetricReader):
         self._collector.add_metrics_data(metrics_data)
 
     def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
+        with self._shutdown_lock:
+            if self._shutdown:
+                _logger.warning("Can't shutdown multiple times")
+                return
+            self._shutdown = True
+        self._shutdown_impl()
+
+    def _shutdown_impl(self) -> None:
         self._registry.unregister(self._collector)
 
 
@@ -519,19 +528,42 @@ class _CustomCollector:
         return info
 
 
-class _AutoPrometheusMetricReader(PrometheusMetricReader):
-    """Thin wrapper around PrometheusMetricReader used for the opentelemetry_metrics_exporter entry point.
+class HttpServerPrometheusMetricReader(PrometheusMetricReader):
+    """PrometheusMetricReader that serves its registry over HTTP.
 
-    This allows users to use the prometheus exporter with opentelemetry-instrument. It handles
-    starting the Prometheus http server on the the correct port and host.
+    The HTTP server is started on construction and stopped on shutdown.
+
+    Args:
+        port: The port the HTTP server listens on.
+        addr: The address the HTTP server binds to.
+        **kwargs: Passed through to :class:`PrometheusMetricReader`.
+    """
+
+    def __init__(self, *, port: int = 9464, addr: str = "localhost", **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        try:
+            self._server, self._server_thread = start_http_server(port=port, addr=addr, registry=self._registry)
+        except Exception:
+            self._registry.unregister(self._collector)
+            raise
+
+    def _shutdown_impl(self) -> None:
+        super()._shutdown_impl()
+        self._server.shutdown()
+        self._server.server_close()
+        self._server_thread.join()
+
+
+class _AutoPrometheusMetricReader(HttpServerPrometheusMetricReader):
+    """Wraps HttpServerPrometheusMetricReader for the opentelemetry_metrics_exporter entry point.
+
+    Reads the HTTP server host and port from environment variables for opentelemetry-instrument.
     """
 
     def __init__(self) -> None:
-        super().__init__()
-
         # Default values are specified in
         # https://github.com/open-telemetry/opentelemetry-specification/blob/v1.24.0/specification/configuration/sdk-environment-variables.md#prometheus-exporter
-        start_http_server(
+        super().__init__(
             port=parse_integer_env_var(OTEL_EXPORTER_PROMETHEUS_PORT, default=_DEFAULT_PORT, max_value=65535),
             addr=parse_string_env_var(OTEL_EXPORTER_PROMETHEUS_HOST, default="localhost"),
         )

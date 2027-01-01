@@ -1,0 +1,1 @@
+`opentelemetry-exporter-prometheus`: add `HttpServerPrometheusMetricReader`, which owns its HTTP server

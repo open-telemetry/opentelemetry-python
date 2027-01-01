@@ -558,21 +558,11 @@ def _create_prometheus_metric_reader(
     """Create a PrometheusMetricReader from config.
 
     Dynamically imports the prometheus exporter package to avoid a hard
-    dependency. Maps config fields to constructor parameters and starts
-    the HTTP server.
+    dependency. Maps config fields to constructor parameters. The reader
+    starts the HTTP server and stops it on shutdown. Exporter versions
+    without HttpServerPrometheusMetricReader fall back to starting the
+    server separately, which leaves it running after shutdown.
     """
-    try:
-        # pylint: disable=import-outside-toplevel,no-name-in-module
-        from opentelemetry.exporter.prometheus import (  # noqa: PLC0415  # type: ignore[import-untyped]
-            PrometheusMetricReader,
-            start_http_server,
-        )
-    except ImportError as exc:
-        raise MissingDependencyError(
-            package="opentelemetry-exporter-prometheus",
-            feature="prometheus pull metric exporter",
-        ) from exc
-
     disable_target_info = (
         config.target_info_enabled_development is not None and not config.target_info_enabled_development
     )
@@ -584,17 +574,50 @@ def _create_prometheus_metric_reader(
         else None
     )
 
+    port = config.port if config.port is not None else 9464
+    host = config.host if config.host is not None else "localhost"
+
+    # pylint: disable=import-outside-toplevel,no-name-in-module
+    try:
+        from opentelemetry.exporter.prometheus import (  # noqa: PLC0415
+            HttpServerPrometheusMetricReader,
+        )
+    except ImportError:
+        pass
+    else:
+        return HttpServerPrometheusMetricReader(
+            port=port,
+            addr=host,
+            disable_target_info=disable_target_info,
+            scope_info_enabled=scope_info_enabled,
+            resource_attribute_filter=resource_attribute_filter,
+            cardinality_limits=cardinality_limits,
+        )
+
+    try:
+        from prometheus_client import start_http_server  # noqa: PLC0415
+
+        from opentelemetry.exporter.prometheus import (  # noqa: PLC0415
+            PrometheusMetricReader,
+        )
+    except ImportError as exc:
+        raise MissingDependencyError(
+            package="opentelemetry-exporter-prometheus",
+            feature="prometheus pull metric exporter",
+        ) from exc
+
+    _logger.warning(
+        "The installed opentelemetry-exporter-prometheus does not provide HttpServerPrometheusMetricReader, "
+        "so the Prometheus HTTP server will not be stopped on shutdown. "
+        "Upgrade opentelemetry-exporter-prometheus to stop it on shutdown."
+    )
     reader = PrometheusMetricReader(
         disable_target_info=disable_target_info,
         scope_info_enabled=scope_info_enabled,
         resource_attribute_filter=resource_attribute_filter,
         cardinality_limits=cardinality_limits,
     )
-
-    port = config.port if config.port is not None else 9464
-    host = config.host if config.host is not None else "localhost"
     start_http_server(port=port, addr=host)
-
     return reader
 
 

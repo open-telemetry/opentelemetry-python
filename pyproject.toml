@@ -395,6 +395,7 @@ typecheck = [
     "opentelemetry-exporter-otlp-json-http",
     "opentelemetry-exporter-otlp-proto-grpc",
     "opentelemetry-exporter-otlp-proto-http",
+    "opentelemetry-exporter-prometheus",
     "opentelemetry-proto",
     "opentelemetry-proto-json",
     "opentelemetry-codegen-json",
