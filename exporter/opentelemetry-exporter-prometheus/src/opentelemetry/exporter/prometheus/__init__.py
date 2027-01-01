@@ -53,6 +53,7 @@ API
 
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from enum import Enum
 from itertools import chain
 from json import dumps
 from logging import getLogger
@@ -68,6 +69,7 @@ from prometheus_client.core import (
     GaugeMetricFamily,
     HistogramMetricFamily,
     InfoMetricFamily,
+    UnknownMetricFamily,
 )
 from prometheus_client.core import Metric as PrometheusMetric
 
@@ -124,6 +126,30 @@ _OTEL_SCOPE_SCHEMA_URL_LABEL = "otel_scope_schema_url"
 _OTEL_SCOPE_ATTR_PREFIX = "otel_scope_"
 
 
+class TranslationStrategy(Enum):
+    """Controls how OpenTelemetry metric and attribute names are translated to
+    Prometheus metric and label names.
+
+    Strategies that do not escape names rely on ``prometheus_client`` 0.23.0 or
+    newer, which escapes UTF-8 names at exposition time according to the
+    scraper's ``Accept`` header (underscores by default).
+
+    See https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/metrics/sdk_exporters/prometheus.md#translation-strategy
+    """
+
+    UNDERSCORE_ESCAPING_WITH_SUFFIXES = "underscore_escaping_with_suffixes"
+    """Escape invalid characters to ``_`` and add unit and ``_total`` suffixes. This is the default."""
+
+    UNDERSCORE_ESCAPING_WITHOUT_SUFFIXES = "underscore_escaping_without_suffixes"
+    """Escape invalid characters to ``_`` without adding unit or ``_total`` suffixes."""
+
+    NO_UTF8_ESCAPING_WITH_SUFFIXES = "no_utf8_escaping_with_suffixes"
+    """Keep UTF-8 characters and add unit and ``_total`` suffixes."""
+
+    NO_TRANSLATION = "no_translation"
+    """Pass metric and label names through unaltered."""
+
+
 def _convert_buckets(bucket_counts: Sequence[int], explicit_bounds: Sequence[float]) -> Sequence[tuple[str, int]]:
     buckets = []
     total_count = 0
@@ -177,12 +203,16 @@ def _populate_counter_family(
     label_keys: Sequence[str],
     label_rows: Sequence[Sequence[str]],
     values: Sequence[float],
+    add_total_suffix: bool = True,
 ) -> None:
-    family_id = "|".join([per_metric_family_id, CounterMetricFamily.__name__])
+    # prometheus_client always appends "_total" to counters, so counters are
+    # exported as untyped metrics when suffixes are disabled.
+    factory = CounterMetricFamily if add_total_suffix else UnknownMetricFamily
+    family_id = "|".join([per_metric_family_id, factory.__name__])
     family = _get_or_create_family(
         registry,
         family_id,
-        CounterMetricFamily,
+        factory,
         name=metric_name,
         documentation=description,
         labels=label_keys,
@@ -266,6 +296,9 @@ class PrometheusMetricReader(MetricReader):
             export per collection cycle. Classes not included in the mapping
             use a limit of 2000. See
             :class:`~opentelemetry.sdk.metrics.export.MetricReader` for details.
+        translation_strategy: Controls how metric and attribute names are
+            translated to Prometheus names. See :class:`TranslationStrategy`.
+            The prefix is not applied with ``NO_TRANSLATION``.
     """
 
     def __init__(
@@ -278,6 +311,7 @@ class PrometheusMetricReader(MetricReader):
         resource_attribute_filter: Callable[[str], bool] | None = None,
         registry: CollectorRegistry = REGISTRY,
         cardinality_limits: CardinalityLimits | None = None,
+        translation_strategy: TranslationStrategy = TranslationStrategy.UNDERSCORE_ESCAPING_WITH_SUFFIXES,
     ) -> None:
         super().__init__(
             preferred_temporality={
@@ -297,6 +331,7 @@ class PrometheusMetricReader(MetricReader):
             prefix=prefix,
             scope_info_enabled=scope_info_enabled,
             resource_attribute_filter=resource_attribute_filter,
+            translation_strategy=translation_strategy,
         )
         self._registry = registry
         self._registry.register(self._collector)
@@ -330,14 +365,23 @@ class _CustomCollector:
         prefix: str = "",
         scope_info_enabled: bool = True,
         resource_attribute_filter: Callable[[str], bool] | None = None,
+        translation_strategy: TranslationStrategy = TranslationStrategy.UNDERSCORE_ESCAPING_WITH_SUFFIXES,
     ):
         self._callback = None
         self._metrics_datas: deque[MetricsData] = deque()
         self._disable_target_info = disable_target_info
         self._target_info = None
-        self._prefix = prefix
+        self._prefix = prefix if translation_strategy is not TranslationStrategy.NO_TRANSLATION else ""
         self._scope_info_enabled = scope_info_enabled
         self._resource_attribute_filter = resource_attribute_filter
+        self._escape_names = translation_strategy in (
+            TranslationStrategy.UNDERSCORE_ESCAPING_WITH_SUFFIXES,
+            TranslationStrategy.UNDERSCORE_ESCAPING_WITHOUT_SUFFIXES,
+        )
+        self._add_suffixes = translation_strategy in (
+            TranslationStrategy.UNDERSCORE_ESCAPING_WITH_SUFFIXES,
+            TranslationStrategy.NO_UTF8_ESCAPING_WITH_SUFFIXES,
+        )
 
     def add_metrics_data(self, metrics_data: MetricsData) -> None:
         """Add metrics to Prometheus data"""
@@ -400,7 +444,7 @@ class _CustomCollector:
     ) -> None:
         metric_name = self._resolve_metric_name(metric.name)
         description = metric.description or ""
-        unit = map_unit(metric.unit or "")
+        unit = map_unit(metric.unit or "") if self._add_suffixes else ""
         label_keys, label_rows, values = self._collect_data_points(metric.data, scope_attrs, resource_attrs)
         per_metric_family_id = "|".join((metric_name, description, unit))
 
@@ -416,6 +460,7 @@ class _CustomCollector:
                 label_keys=label_keys,
                 label_rows=label_rows,
                 values=values,
+                add_total_suffix=self._add_suffixes,
             )
         elif isinstance(metric.data, Gauge) or convert_sum_to_gauge:
             _populate_gauge_family(
@@ -462,7 +507,10 @@ class _CustomCollector:
     def _resolve_metric_name(self, name: str) -> str:
         if self._prefix:
             name = self._prefix + "_" + name
-        return sanitize_full_name(name)
+        return sanitize_full_name(name) if self._escape_names else name
+
+    def _resolve_label_name(self, key: str) -> str:
+        return sanitize_attribute(key) if self._escape_names else key
 
     def _collect_data_points(
         self,
@@ -481,7 +529,7 @@ class _CustomCollector:
                 scope_attrs.items(),
                 point.attributes.items(),
             ):
-                label = sanitize_attribute(key)
+                label = self._resolve_label_name(key)
                 keys.add(label)
                 labels[label] = self._check_value(value)
             rows.append(labels)
@@ -513,7 +561,7 @@ class _CustomCollector:
     def _create_info_metric(self, name: str, description: str, attributes: dict[str, str]) -> InfoMetricFamily:
         """Create an Info Metric Family with list of attributes"""
         # sanitize the attribute names according to Prometheus rule
-        attributes = {sanitize_attribute(key): self._check_value(value) for key, value in attributes.items()}
+        attributes = {self._resolve_label_name(key): self._check_value(value) for key, value in attributes.items()}
         info = InfoMetricFamily(name, description, labels=attributes)
         info.add_metric(labels=list(attributes.keys()), value=attributes)
         return info
