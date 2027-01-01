@@ -78,6 +78,7 @@ from opentelemetry.proto.common.v1.common_pb2 import (  # noqa: F401
 )
 from opentelemetry.proto.resource.v1.resource_pb2 import Resource  # noqa: F401
 from opentelemetry.sdk._shared_internal import DuplicateFilter
+from opentelemetry.sdk.component import ComponentId
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_GRPC_CREDENTIAL_PROVIDER,
     _OTEL_PYTHON_EXPORTER_OTLP_GRPC_RETRYABLE_ERROR_CODES,
@@ -448,10 +449,10 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
         if not self._insecure:
             self._credentials = _get_credentials(self._credentials)
 
-        self._component_type = component_type
+        self._component_id = ComponentId.create(component_type.value if component_type is not None else type(self))
         self._signal: Literal["traces", "metrics", "logs"] = signal
         self._metrics = create_exporter_metrics(
-            self._component_type,
+            self._component_id,
             signal,
             self._endpoint,
             meter_provider,
@@ -606,7 +607,7 @@ class OTLPExporterMixin(ABC, Generic[SDKDataT, ExportServiceRequestT, ExportResu
 
     def _set_meter_provider(self, meter_provider: MeterProvider) -> None:
         self._metrics = create_exporter_metrics(
-            self._component_type,
+            self._component_id,
             self._signal,
             self._endpoint,
             meter_provider,

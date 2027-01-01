@@ -23,6 +23,7 @@ from opentelemetry.sdk._shared_internal import (
 from opentelemetry.sdk._shared_internal._processor_metrics import (
     create_processor_metrics,
 )
+from opentelemetry.sdk.component import ComponentId
 from opentelemetry.sdk.environment_variables import (
     OTEL_BSP_EXPORT_TIMEOUT,
     OTEL_BSP_MAX_EXPORT_BATCH_SIZE,
@@ -99,8 +100,8 @@ class SimpleSpanProcessor(SpanProcessor):
         self.span_exporter = span_exporter
         self._shutdown = False
         self._metrics = create_processor_metrics(
+            ComponentId.create(OtelComponentTypeValues.SIMPLE_SPAN_PROCESSOR.value),
             "traces",
-            OtelComponentTypeValues.SIMPLE_SPAN_PROCESSOR,
             meter_provider or get_meter_provider(),
             enabled=parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
         )
@@ -206,8 +207,8 @@ class BatchSpanProcessor(SpanProcessor):
             max_queue_size,
             "Span",
             create_processor_metrics(
+                ComponentId.create(OtelComponentTypeValues.BATCHING_SPAN_PROCESSOR.value),
                 "traces",
-                OtelComponentTypeValues.BATCHING_SPAN_PROCESSOR,
                 meter_provider or get_meter_provider(),
                 capacity=max_queue_size,
                 enabled=parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),

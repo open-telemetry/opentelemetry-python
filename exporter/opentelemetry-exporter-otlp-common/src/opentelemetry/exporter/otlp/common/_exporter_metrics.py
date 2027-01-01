@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
@@ -12,6 +11,7 @@ from typing import TYPE_CHECKING, Protocol
 from urllib.parse import urlparse
 
 from opentelemetry.metrics import MeterProvider, get_meter_provider
+from opentelemetry.sdk.component import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OTEL_COMPONENT_NAME,
     OTEL_COMPONENT_TYPE,
@@ -37,13 +37,11 @@ if TYPE_CHECKING:
 
     from opentelemetry.util.types import AnyValue, Attributes
 
-_component_counter = Counter()
-
 _GRPC_COMPONENT_TYPES = frozenset(
     {
-        OtelComponentTypeValues.OTLP_GRPC_SPAN_EXPORTER,
-        OtelComponentTypeValues.OTLP_GRPC_LOG_EXPORTER,
-        OtelComponentTypeValues.OTLP_GRPC_METRIC_EXPORTER,
+        OtelComponentTypeValues.OTLP_GRPC_SPAN_EXPORTER.value,
+        OtelComponentTypeValues.OTLP_GRPC_LOG_EXPORTER.value,
+        OtelComponentTypeValues.OTLP_GRPC_METRIC_EXPORTER.value,
     }
 )
 
@@ -68,7 +66,7 @@ class NoOpExporterMetrics:
 class ExporterMetrics:
     def __init__(
         self,
-        component_type: OtelComponentTypeValues | None,
+        component_id: ComponentId,
         signal: Literal["traces", "metrics", "logs"],
         endpoint: str,
         meter_provider: MeterProvider | None,
@@ -89,17 +87,14 @@ class ExporterMetrics:
 
         port = parsed_endpoint.port
         if port is None:
-            if component_type in _GRPC_COMPONENT_TYPES or parsed_endpoint.scheme == "https":
+            if component_id.type in _GRPC_COMPONENT_TYPES or parsed_endpoint.scheme == "https":
                 port = 443
             elif parsed_endpoint.scheme == "http":
                 port = 80
 
-        component_type_value = component_type.value if component_type else "unknown_otlp_exporter"
-        count = _component_counter[component_type_value]
-        _component_counter[component_type_value] = count + 1
         self._standard_attrs: dict[str, AnyValue] = {
-            OTEL_COMPONENT_TYPE: component_type_value,
-            OTEL_COMPONENT_NAME: f"{component_type_value}/{count}",
+            OTEL_COMPONENT_TYPE: component_id.type,
+            OTEL_COMPONENT_NAME: component_id.name,
         }
         if parsed_endpoint.hostname:
             self._standard_attrs[SERVER_ADDRESS] = parsed_endpoint.hostname
@@ -135,7 +130,7 @@ class ExporterMetrics:
 
 
 def create_exporter_metrics(
-    component_type: OtelComponentTypeValues | None,
+    component_id: ComponentId,
     signal: Literal["traces", "metrics", "logs"],
     endpoint: str,
     meter_provider: MeterProvider | None,
@@ -145,7 +140,7 @@ def create_exporter_metrics(
         return NoOpExporterMetrics()
 
     return ExporterMetrics(
-        component_type,
+        component_id,
         signal,
         endpoint,
         meter_provider,

@@ -56,6 +56,7 @@ from opentelemetry.proto.resource.v1.resource_pb2 import Resource  # noqa: F401
 from opentelemetry.proto.resource.v1.resource_pb2 import (
     Resource as PB2Resource,
 )
+from opentelemetry.sdk.component import ComponentId
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER,
     OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE,
@@ -222,8 +223,9 @@ class OTLPMetricExporter(MetricExporter):
         self._max_request_size = _DEFAULT_MAX_REQUEST_SIZE if max_request_size is None else max_request_size
         self._shutdown = False
 
+        self._component_id = ComponentId.create(OtelComponentTypeValues.OTLP_HTTP_METRIC_EXPORTER.value)
         self._metrics = create_exporter_metrics(
-            OtelComponentTypeValues.OTLP_HTTP_METRIC_EXPORTER,
+            self._component_id,
             "metrics",
             self._endpoint,
             meter_provider,
@@ -301,7 +303,7 @@ class OTLPMetricExporter(MetricExporter):
 
     def set_meter_provider(self, meter_provider: MeterProvider) -> None:
         self._metrics = create_exporter_metrics(
-            OtelComponentTypeValues.OTLP_HTTP_METRIC_EXPORTER,
+            self._component_id,
             "metrics",
             self._endpoint,
             meter_provider,

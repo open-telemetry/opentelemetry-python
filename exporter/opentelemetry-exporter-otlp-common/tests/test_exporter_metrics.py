@@ -11,7 +11,10 @@ from opentelemetry.exporter.otlp.common._exporter_metrics import (
     NoOpExporterMetrics,
     create_exporter_metrics,
 )
+from opentelemetry.sdk.component import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
+    OTEL_COMPONENT_NAME,
+    OTEL_COMPONENT_TYPE,
     OtelComponentTypeValues,
 )
 from opentelemetry.semconv.attributes.server_attributes import (
@@ -26,7 +29,7 @@ class TestExporterMetrics(unittest.TestCase):
 
         with patch("opentelemetry.exporter.otlp.common._exporter_metrics.get_meter_provider") as get_meter_provider:
             metrics = create_exporter_metrics(
-                OtelComponentTypeValues.OTLP_HTTP_SPAN_EXPORTER,
+                ComponentId.create(OtelComponentTypeValues.OTLP_HTTP_SPAN_EXPORTER.value),
                 "traces",
                 "http://localhost:4318/v1/traces",
                 meter_provider,
@@ -42,7 +45,7 @@ class TestExporterMetrics(unittest.TestCase):
         meter_provider.get_meter.return_value = Mock()
 
         metrics = create_exporter_metrics(
-            OtelComponentTypeValues.OTLP_HTTP_SPAN_EXPORTER,
+            ComponentId.create(OtelComponentTypeValues.OTLP_HTTP_SPAN_EXPORTER.value),
             "traces",
             "http://localhost:4318/v1/traces",
             meter_provider,
@@ -58,6 +61,14 @@ class TestExporterMetrics(unittest.TestCase):
             unit="s",
             explicit_bucket_boundaries_advisory=[],
         )
+
+    def test_component_attributes(self):
+        component_id = ComponentId.create("example.CustomExporter", name="primary")
+        metrics = ExporterMetrics(component_id, "traces", "http://localhost:4318", Mock())
+        # pylint: disable-next=protected-access
+        attributes = metrics._standard_attrs
+        self.assertEqual(attributes[OTEL_COMPONENT_TYPE], "example.CustomExporter")
+        self.assertEqual(attributes[OTEL_COMPONENT_NAME], "primary")
 
     def test_noop_export_operation_yields_result(self):
         metrics = NoOpExporterMetrics()
@@ -100,7 +111,7 @@ class TestExporterMetrics(unittest.TestCase):
 
         for component_type, endpoint, expected_address, expected_port in cases:
             with self.subTest(component_type=component_type, endpoint=endpoint):
-                metrics = ExporterMetrics(component_type, "traces", endpoint, meter_provider)
+                metrics = ExporterMetrics(ComponentId.create(component_type.value), "traces", endpoint, meter_provider)
                 # pylint: disable-next=protected-access
                 self.assertEqual(metrics._standard_attrs[SERVER_ADDRESS], expected_address)
                 # pylint: disable-next=protected-access
@@ -118,7 +129,7 @@ class TestExporterMetrics(unittest.TestCase):
         for endpoint, expected_port in cases:
             with self.subTest(endpoint=endpoint):
                 metrics = ExporterMetrics(
-                    OtelComponentTypeValues.OTLP_HTTP_SPAN_EXPORTER,
+                    ComponentId.create(OtelComponentTypeValues.OTLP_HTTP_SPAN_EXPORTER.value),
                     "traces",
                     endpoint,
                     meter_provider,

@@ -1,0 +1,1 @@
+`opentelemetry-sdk`, `opentelemetry-exporter-otlp-common`: prevent duplicate and skipped `otel.component.name` values

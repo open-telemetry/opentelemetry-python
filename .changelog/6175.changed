@@ -1,0 +1,1 @@
+`opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-grpc`: use fully qualified class names for `otel.component.type` and generated `otel.component.name` values when no standard type is supplied

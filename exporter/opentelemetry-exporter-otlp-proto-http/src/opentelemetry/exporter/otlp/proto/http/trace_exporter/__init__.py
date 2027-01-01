@@ -28,6 +28,7 @@ from opentelemetry.exporter.otlp.proto.http._common import (
     _resolve_timeout,
 )
 from opentelemetry.metrics import MeterProvider
+from opentelemetry.sdk.component import ComponentId
 from opentelemetry.sdk.environment_variables import (
     _OTEL_PYTHON_EXPORTER_OTLP_HTTP_TRACES_CREDENTIAL_PROVIDER,
     OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE,
@@ -162,7 +163,7 @@ class OTLPSpanExporter(SpanExporter):
         self._shutdown = False
 
         self._metrics = create_exporter_metrics(
-            OtelComponentTypeValues.OTLP_HTTP_SPAN_EXPORTER,
+            ComponentId.create(OtelComponentTypeValues.OTLP_HTTP_SPAN_EXPORTER.value),
             "traces",
             self._endpoint,
             meter_provider,

@@ -3,15 +3,14 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Callable
 from typing import Literal, Protocol
 
 from opentelemetry.metrics import CallbackOptions, MeterProvider, Observation
+from opentelemetry.sdk.component import ComponentId
 from opentelemetry.semconv._incubating.attributes.otel_attributes import (
     OTEL_COMPONENT_NAME,
     OTEL_COMPONENT_TYPE,
-    OtelComponentTypeValues,
 )
 from opentelemetry.semconv._incubating.metrics.otel_metrics import (
     OTEL_SDK_PROCESSOR_LOG_QUEUE_CAPACITY,
@@ -22,8 +21,6 @@ from opentelemetry.semconv._incubating.metrics.otel_metrics import (
     create_otel_sdk_processor_span_processed,
 )
 from opentelemetry.semconv.attributes.error_attributes import ERROR_TYPE
-
-_component_counter = Counter()
 
 
 class ProcessorMetricsT(Protocol):
@@ -48,8 +45,8 @@ class NoOpProcessorMetrics:
 class ProcessorMetrics:
     def __init__(
         self,
+        component_id: ComponentId,
         signal: Literal["traces", "logs"],
-        component_type: OtelComponentTypeValues,
         meter_provider: MeterProvider,
         *,
         capacity: int | None = None,
@@ -58,12 +55,9 @@ class ProcessorMetrics:
         meter = meter_provider.get_meter("opentelemetry-sdk")
         self._meter = meter
 
-        count = _component_counter[component_type.value]
-        _component_counter[component_type.value] = count + 1
-
         self._standard_attrs = {
-            OTEL_COMPONENT_TYPE: component_type.value,
-            OTEL_COMPONENT_NAME: f"{component_type.value}/{count}",
+            OTEL_COMPONENT_TYPE: component_id.type,
+            OTEL_COMPONENT_NAME: component_id.name,
         }
 
         self._dropped_attrs = {
@@ -153,8 +147,8 @@ class ProcessorMetrics:
 
 
 def create_processor_metrics(
+    component_id: ComponentId,
     signal: Literal["traces", "logs"],
-    component_type: OtelComponentTypeValues,
     meter_provider: MeterProvider,
     *,
     capacity: int | None = None,
@@ -164,8 +158,8 @@ def create_processor_metrics(
         return NoOpProcessorMetrics()
 
     return ProcessorMetrics(
+        component_id,
         signal,
-        component_type,
         meter_provider,
         capacity=capacity,
     )

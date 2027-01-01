@@ -3,11 +3,15 @@
 
 # pylint: disable=protected-access
 
+import collections
 from time import sleep
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from opentelemetry.metrics import Observation
+from opentelemetry.sdk.environment_variables import (
+    OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED,
+)
 from opentelemetry.sdk.metrics import Counter, MeterProvider
 from opentelemetry.sdk.metrics._internal.point import (
     MetricsData,
@@ -137,6 +141,35 @@ class TestInMemoryMetricReader(TestCase):
                 ("without_schema", "", ("second",)),
             ],
         )
+
+    @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    @patch("opentelemetry.sdk.component._component_counter", new_callable=collections.Counter)
+    def test_component_id(self, _):
+        class CustomMetricReader(InMemoryMetricReader):
+            pass
+
+        cases = [
+            (InMemoryMetricReader, 0),
+            (InMemoryMetricReader, 1),
+            (CustomMetricReader, 0),
+        ]
+        for reader_class, expected_count in cases:
+            with self.subTest(reader_class=reader_class, expected_count=expected_count):
+                reader = reader_class()
+                meter_provider = MeterProvider(metric_readers=[reader])
+                self.addCleanup(meter_provider.shutdown)
+
+                # The duration of the first collection is reported by the second one
+                reader.collect()
+                metrics_data = reader.get_metrics_data()
+
+                (scope_metrics,) = metrics_data.resource_metrics[0].scope_metrics
+                (metric,) = scope_metrics.metrics
+                self.assertEqual(metric.name, "otel.sdk.metric_reader.collection.duration")
+                attributes = metric.data.data_points[0].attributes
+                type_name = f"{reader_class.__module__}.{reader_class.__qualname__}"
+                self.assertEqual(attributes["otel.component.type"], type_name)
+                self.assertEqual(attributes["otel.component.name"], f"{type_name}/{expected_count}")
 
     def test_cumulative_multiple_collect(self):
         reader = InMemoryMetricReader(preferred_temporality={Counter: AggregationTemporality.CUMULATIVE})

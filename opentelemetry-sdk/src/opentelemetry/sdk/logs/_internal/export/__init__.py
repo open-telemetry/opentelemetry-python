@@ -30,6 +30,7 @@ from opentelemetry.sdk._shared_internal import (
 from opentelemetry.sdk._shared_internal._processor_metrics import (
     create_processor_metrics,
 )
+from opentelemetry.sdk.component import ComponentId
 from opentelemetry.sdk.environment_variables import (
     OTEL_BLRP_EXPORT_TIMEOUT,
     OTEL_BLRP_MAX_EXPORT_BATCH_SIZE,
@@ -177,8 +178,8 @@ class SimpleLogRecordProcessor(LogRecordProcessor):
         self._exporter = exporter
         self._shutdown = False
         self._metrics = create_processor_metrics(
+            ComponentId.create(OtelComponentTypeValues.SIMPLE_LOG_PROCESSOR.value),
             "logs",
-            OtelComponentTypeValues.SIMPLE_LOG_PROCESSOR,
             meter_provider or get_meter_provider(),
             enabled=parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),
         )
@@ -298,8 +299,8 @@ class BatchLogRecordProcessor(LogRecordProcessor):
             max_queue_size,
             "Log",
             create_processor_metrics(
+                ComponentId.create(OtelComponentTypeValues.BATCHING_LOG_PROCESSOR.value),
                 "logs",
-                OtelComponentTypeValues.BATCHING_LOG_PROCESSOR,
                 meter_provider or get_meter_provider(),
                 capacity=max_queue_size,
                 enabled=parse_boolean_env_var(OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED),

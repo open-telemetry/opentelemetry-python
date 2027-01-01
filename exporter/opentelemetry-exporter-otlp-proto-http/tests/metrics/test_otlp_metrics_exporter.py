@@ -794,6 +794,13 @@ class TestOTLPMetricExporter(TestCase):
 
         self.assertIsNone(self.metric_reader.get_metrics_data())
 
+    @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    def test_component_name_kept_after_set_meter_provider(self):
+        exporter = OTLPMetricExporter(endpoint=_TEST_ENDPOINT)
+        component_name = exporter._metrics._standard_attrs["otel.component.name"]
+        exporter.set_meter_provider(self.meter_provider)
+        self.assertEqual(exporter._metrics._standard_attrs["otel.component.name"], component_name)
+
     def test_export_retryable_status_codes(self):
         for status_code in (429, 502, 503, 504):
             with self.subTest(status_code=status_code), Mocketizer():

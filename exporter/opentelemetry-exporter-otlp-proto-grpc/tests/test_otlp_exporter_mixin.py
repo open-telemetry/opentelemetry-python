@@ -1,6 +1,8 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+# pylint: disable=too-many-lines
+
 import math
 import os
 import threading
@@ -96,7 +98,7 @@ class OTLPSpanExporterForTesting(
         super().__init__(
             TraceServiceStub,
             SpanExportResult,
-            component_type=OtelComponentTypeValues.OTLP_GRPC_SPAN_EXPORTER,
+            component_type=kwargs.pop("component_type", OtelComponentTypeValues.OTLP_GRPC_SPAN_EXPORTER),
             signal="traces",
             meter_provider=kwargs.pop("meter_provider", None),
             **kwargs,
@@ -938,6 +940,27 @@ class TestOTLPExporterMixin(TestCase):
             SpanExportResult.FAILURE,
         )
         self.assertEqual(mock_trace_service.num_requests, 1)
+
+    @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    def test_component_type_defaults_to_qualified_class_name(self):
+        exporter = OTLPSpanExporterForTesting(insecure=True, component_type=None)
+        self.addCleanup(exporter.shutdown)
+
+        # pylint: disable-next=protected-access
+        attributes = exporter._metrics._standard_attrs
+        type_name = f"{__name__}.OTLPSpanExporterForTesting"
+        self.assertEqual(attributes["otel.component.type"], type_name)
+        self.assertTrue(attributes["otel.component.name"].startswith(f"{type_name}/"))
+
+    @patch.dict("os.environ", {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    def test_component_name_kept_after_set_meter_provider(self):
+        exporter = OTLPSpanExporterForTesting(insecure=True)
+        self.addCleanup(exporter.shutdown)
+
+        # pylint: disable=protected-access
+        component_name = exporter._metrics._standard_attrs["otel.component.name"]
+        exporter._set_meter_provider(MeterProvider())
+        self.assertEqual(exporter._metrics._standard_attrs["otel.component.name"], component_name)
 
     def assert_standard_metric_attrs(self, attributes):
         self.assertEqual(attributes["otel.component.type"], "otlp_grpc_span_exporter")
