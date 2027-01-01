@@ -264,6 +264,7 @@ OTEL_EXPORTER_ZIPKIN_TIMEOUT = "OTEL_EXPORTER_ZIPKIN_TIMEOUT"
 .. envvar:: OTEL_EXPORTER_ZIPKIN_TIMEOUT
 
 Maximum time (in seconds) the Zipkin exporter will wait for each batch export.
+A value of 0 means no time limit.
 Default: 10
 """
 

@@ -110,7 +110,7 @@ class ZipkinExporter(SpanExporter):
                 client-side of a socket.
             max_tag_value_length: Max length string attribute values can have.
             timeout: Maximum time the Zipkin exporter will wait for each batch export.
-                The default value is 10s.
+                A value of 0 means no time limit. The default value is 10s.
             session: Connection session to the Zipkin collector endpoint.
 
             The tuple (local_node_ipv4, local_node_ipv6, local_node_port) is used to represent
@@ -130,7 +130,11 @@ class ZipkinExporter(SpanExporter):
         self.session = session or requests.Session()
         self.session.headers.update({"Content-Type": self.encoder.content_type()})
         self._closed = False
-        self.timeout = timeout or parse_integer_env_var(OTEL_EXPORTER_ZIPKIN_TIMEOUT, default=_DEFAULT_TIMEOUT)
+        self.timeout = (
+            timeout
+            if timeout is not None
+            else parse_integer_env_var(OTEL_EXPORTER_ZIPKIN_TIMEOUT, default=_DEFAULT_TIMEOUT)
+        )
 
     def export(self, spans: Sequence[Span]) -> SpanExportResult:
         # After the call to Shutdown subsequent calls to Export are
@@ -151,7 +155,7 @@ class ZipkinExporter(SpanExporter):
         result = self.session.post(
             url=self.endpoint,
             data=self.encoder.serialize(spans, self.local_node),
-            timeout=self.timeout,
+            timeout=self.timeout or None,
             allow_redirects=False,
         )
 
