@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: hash `int`, `str`, `float`, and `bytes` subclasses (such as `IntEnum` and `StrEnum`) identically to plain values in metric attributes to avoid duplicate metric streams
