@@ -41,6 +41,39 @@ def _clean_attribute_value(
 ) -> types.AnyValue: ...
 
 
+_SCALAR_TYPES = (str, int, float, bool, bytes, NoneType)
+
+
+def _clean_mapping_attribute_value(
+    value: Mapping[str, types.AnyValue],
+    max_value_length: int | None,
+) -> dict[str, types.AnyValue]:
+    skip_scalars = max_value_length is None
+    cleaned_mapping: dict[str, types.AnyValue] = {}
+    for key, val in value.items():
+        if not key:
+            _logger.warning(
+                "invalid attribute key `%s`. must be non-empty string. Dropping key from attributes.",
+                key,
+            )
+            continue
+        # Spec says to convert unknown types to strings if possible (here and below too).
+        if not isinstance(key, str):
+            _logger.warning(
+                "Invalid type `%s` for attribute key `%s`, must be a str. Key's `__str__/__repr__` method will be called if it exists, otherwise the key/value pair will be dropped.",
+                type(key),
+                key,
+            )
+            if _is_non_custom_str(key):
+                key = str(key)
+            else:
+                continue
+        cleaned_mapping[key] = (
+            val if skip_scalars and isinstance(val, _SCALAR_TYPES) else _clean_attribute_value(val, max_value_length)
+        )
+    return cleaned_mapping
+
+
 # pylint: disable-next=too-many-branches,too-many-return-statements
 def _clean_attribute_value(
     value: types.AnyValue,
@@ -78,30 +111,22 @@ def _clean_attribute_value(
             )
             value = value[:max_value_length]
         return bytes(value) if isinstance(value, bytearray) else value
-    if isinstance(value, Sequence):
-        return tuple(_clean_attribute_value(v, max_value_length) for v in value)
+    # Mapping is checked before Sequence so that dicts never pay for ``Sequence.__instancecheck__``.
     if isinstance(value, Mapping):
-        cleaned_mapping: dict[str, types.AnyValue] = {}
-        for key, val in value.items():
-            if not key:
-                _logger.warning(
-                    "invalid attribute key `%s`. must be non-empty string. Dropping key from attributes.",
-                    key,
-                )
-                continue
-            # Spec says to convert unknown types to strings if possible (here and below too).
-            if not isinstance(key, str):
-                _logger.warning(
-                    "Invalid type `%s` for attribute key `%s`, must be a str. Key's `__str__/__repr__` method will be called if it exists, otherwise the key/value pair will be dropped.",
-                    type(key),
-                    key,
-                )
-                if _is_non_custom_str(key):
-                    key = str(key)
-                else:
-                    continue
-            cleaned_mapping[key] = _clean_attribute_value(val, max_value_length)
-        return cleaned_mapping
+        return _clean_mapping_attribute_value(value, max_value_length)
+    if isinstance(value, Sequence):
+        # Without a length limit every scalar is returned unchanged, so
+        # skip the recursive call for them when cleaning containers.
+        skip_scalars = max_value_length is None
+        # pylint: disable=consider-using-generator
+        return tuple(
+            [
+                val
+                if skip_scalars and isinstance(val, _SCALAR_TYPES)
+                else _clean_attribute_value(val, max_value_length)
+                for val in value
+            ]
+        )
     if TYPE_CHECKING:
         assert_never(value)
     _logger.warning(

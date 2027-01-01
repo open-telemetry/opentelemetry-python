@@ -45,7 +45,9 @@ class ExemplarReservoir(ABC):
         Args:
             value: Measured value
             time_unix_nano: Measurement instant
-            attributes: Measurement attributes
+            attributes: Measurement attributes. May be the caller's own mapping.
+                Implementations must not mutate it, and must copy it to retain
+                it beyond this call.
             context: Measurement context
         """
         raise NotImplementedError("ExemplarReservoir.offer is not implemented")
@@ -92,7 +94,14 @@ class ExemplarBucket:
         """
         self.__value = value
         self.__time_unix_nano = time_unix_nano
-        self.__attributes = attributes
+        # The bucket retains the attributes until the next collection and
+        # ``attributes`` may be the caller's own mutable mapping, so take a shallow copy.
+        if type(attributes) is dict:  # pylint: disable=unidiomatic-typecheck
+            self.__attributes = attributes.copy()
+        elif isinstance(attributes, Mapping):
+            self.__attributes = dict(attributes)
+        else:
+            self.__attributes = attributes
         span = trace.get_current_span(context)
         if span != INVALID_SPAN:
             span_context = span.get_span_context()
