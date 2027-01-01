@@ -5,9 +5,12 @@ import abc
 import gc
 import multiprocessing
 import os
+import subprocess
+import sys
 import time
 import unittest
 import weakref
+from pathlib import Path
 from threading import Event, Thread
 from unittest import mock
 
@@ -905,3 +908,40 @@ class TestConcurrentMultiSpanProcessor(MultiSpanProcessorTestBase, unittest.Test
         finally:
             block_event.set()
             multi_processor.shutdown()
+
+    def test_shutdown_falls_back_when_executor_shutdown(self):
+        multi_processor = trace.ConcurrentMultiSpanProcessor(2)
+        failing_proc = mock.Mock(spec=trace.SpanProcessor)
+        failing_proc.shutdown.side_effect = RuntimeError("shutdown boom")
+        ok_proc = mock.Mock(spec=trace.SpanProcessor)
+        multi_processor.add_span_processor(failing_proc)
+        multi_processor.add_span_processor(ok_proc)
+
+        # Simulate _python_exit shutting down ThreadPoolExecutor before atexit.
+        # pylint: disable=protected-access
+        multi_processor._executor.shutdown(wait=True)
+
+        with self.assertLogs("opentelemetry.sdk.trace", level="ERROR") as cm:
+            multi_processor.shutdown()
+
+        failing_proc.shutdown.assert_called_once_with()
+        ok_proc.shutdown.assert_called_once_with()
+        self.assertTrue(any("Exception while calling SpanProcessor.shutdown." in msg for msg in cm.output))
+
+    def test_shutdown_flushes_batch_processor_at_interpreter_exit(self):
+        script_path = Path(__file__).parent / "scripts" / "concurrent_multi_span_processor_atexit.py"
+        result = subprocess.run(
+            [sys.executable, str(script_path)],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(
+            result.returncode,
+            0,
+            f"stdout: {result.stdout}\nstderr: {result.stderr}",
+        )
+        self.assertEqual(result.stderr, "")
+        self.assertIn("EXPORTED:test-span", result.stdout)
+        self.assertIn("EXPORTER_SHUTDOWN", result.stdout)
