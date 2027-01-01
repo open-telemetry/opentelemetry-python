@@ -229,6 +229,9 @@ class Meter(APIMeter):
                     _advisory=advisory,
                     _meter_config=self._meter_config,
                 )
+            else:
+                # pylint: disable-next=protected-access
+                self._instrument_id_instrument[status.instrument_id]._add_callbacks(callbacks)
             instrument = self._instrument_id_instrument[status.instrument_id]
 
         if not status.already_registered:
@@ -358,6 +361,9 @@ class Meter(APIMeter):
                     _advisory=advisory,
                     _meter_config=self._meter_config,
                 )
+            else:
+                # pylint: disable-next=protected-access
+                self._instrument_id_instrument[status.instrument_id]._add_callbacks(callbacks)
             instrument = self._instrument_id_instrument[status.instrument_id]
 
         if not status.already_registered:
@@ -402,6 +408,9 @@ class Meter(APIMeter):
                     _advisory=advisory,
                     _meter_config=self._meter_config,
                 )
+            else:
+                # pylint: disable-next=protected-access
+                self._instrument_id_instrument[status.instrument_id]._add_callbacks(callbacks)
             instrument = self._instrument_id_instrument[status.instrument_id]
 
         if not status.already_registered:
