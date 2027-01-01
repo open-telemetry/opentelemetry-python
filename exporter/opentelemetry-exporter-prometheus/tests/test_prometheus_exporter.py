@@ -1159,3 +1159,76 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
         self.assertIn("5.0", bucket_bounds)
         self.assertIn("10.0", bucket_bounds)
         reader.shutdown()
+
+    def test_shared_family_different_labels_across_meters(self):
+        for first_has_host in (False, True):
+            with self.subTest(first_has_host=first_has_host):
+                registry = CollectorRegistry()
+                reader = PrometheusMetricReader(registry=registry, disable_target_info=True)
+                provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+                first = provider.get_meter("scope.first").create_histogram(
+                    "request.duration", unit="ms", description="Duration."
+                )
+                second = provider.get_meter("scope.second").create_histogram(
+                    "request.duration", unit="ms", description="Duration."
+                )
+                if first_has_host:
+                    second.record(1, {"host": "example.com", "method": "POST", "status": "500"})
+                    first.record(1, {"method": "GET", "status": "200"})
+                else:
+                    first.record(1, {"method": "GET", "status": "200"})
+                    second.record(1, {"host": "example.com", "method": "POST", "status": "500"})
+
+                output = generate_latest(registry).decode()
+                self.assertEqual(output.count("# HELP request_duration_milliseconds "), 1)
+                self.assertEqual(output.count("# TYPE request_duration_milliseconds histogram"), 1)
+                count_lines = {
+                    line for line in output.splitlines() if line.startswith("request_duration_milliseconds_count")
+                }
+                self.assertEqual(
+                    count_lines,
+                    {
+                        'request_duration_milliseconds_count{host="",method="GET",otel_scope_name="scope.first",otel_scope_schema_url="",otel_scope_version="",status="200"} 1.0',
+                        'request_duration_milliseconds_count{host="example.com",method="POST",otel_scope_name="scope.second",otel_scope_schema_url="",otel_scope_version="",status="500"} 1.0',
+                    },
+                )
+                reader.shutdown()
+
+    def test_shared_family_different_labels_counter_and_gauge(self):
+        registry = CollectorRegistry()
+        reader = PrometheusMetricReader(registry=registry, disable_target_info=True)
+        provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+        meter_a = provider.get_meter("scope.a")
+        meter_b = provider.get_meter("scope.b")
+
+        c1 = meter_a.create_counter("requests", description="Total requests.")
+        c2 = meter_b.create_counter("requests", description="Total requests.")
+        c1.add(2, {"method": "GET"})
+        c2.add(5, {"host": "example.com", "method": "POST"})
+
+        g1 = meter_a.create_up_down_counter("queue.size", description="Queue size.")
+        g2 = meter_b.create_up_down_counter("queue.size", description="Queue size.")
+        g1.add(3, {"queue": "default"})
+        g2.add(7, {"host": "example.com", "queue": "priority"})
+
+        output = generate_latest(registry).decode()
+        self.assertEqual(output.count("# HELP requests_total "), 1)
+        self.assertEqual(output.count("# HELP queue_size "), 1)
+        lines = set(output.splitlines())
+        self.assertIn(
+            'requests_total{host="",method="GET",otel_scope_name="scope.a",otel_scope_schema_url="",otel_scope_version=""} 2.0',
+            lines,
+        )
+        self.assertIn(
+            'requests_total{host="example.com",method="POST",otel_scope_name="scope.b",otel_scope_schema_url="",otel_scope_version=""} 5.0',
+            lines,
+        )
+        self.assertIn(
+            'queue_size{host="",otel_scope_name="scope.a",otel_scope_schema_url="",otel_scope_version="",queue="default"} 3.0',
+            lines,
+        )
+        self.assertIn(
+            'queue_size{host="example.com",otel_scope_name="scope.b",otel_scope_schema_url="",otel_scope_version="",queue="priority"} 7.0',
+            lines,
+        )
+        reader.shutdown()
