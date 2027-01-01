@@ -146,26 +146,44 @@ class _Asynchronous(_Instrument, Asynchronous):
         self._meter_config = _meter_config
         super().__init__(name, callbacks, unit=unit, description=description)
 
+        self._registered_callbacks: list[CallbackT] = []
         self._callbacks: list[_Callback] = []
+        self._add_callbacks(callbacks)
 
-        if callbacks is not None:
-            for callback in callbacks:
-                if isinstance(callback, Generator):
-                    # advance generator to it's first yield
-                    next(callback)
+    def _add_callbacks(self, callbacks: Sequence[CallbackT] | None) -> None:
+        if not callbacks:
+            return
 
-                    def inner(
-                        options: CallbackOptions,
-                        callback: Generator[Iterable[Observation], CallbackOptions, None] = callback,
-                    ) -> Iterable[Observation]:
-                        try:
-                            return callback.send(options)
-                        except StopIteration:
-                            return []
+        new_callbacks: list[_Callback] = []
+        for callback in callbacks:
+            if isinstance(callback, Generator):
+                # advance generator to it's first yield
+                next(callback)
 
-                    self._callbacks.append(inner)
-                else:
-                    self._callbacks.append(callback)
+                def inner(
+                    options: CallbackOptions,
+                    callback: Generator[Iterable[Observation], CallbackOptions, None] = callback,
+                ) -> Iterable[Observation]:
+                    try:
+                        return callback.send(options)
+                    except StopIteration:
+                        return []
+
+                new_callbacks.append(inner)
+            else:
+                new_callbacks.append(callback)
+
+        already_registered = any(callback in self._registered_callbacks for callback in callbacks)
+        # Only ever extend these lists, a concurrent collection may be iterating over them.
+        self._registered_callbacks.extend(callbacks)
+        self._callbacks.extend(new_callbacks)
+
+        if already_registered:
+            _logger.warning(
+                "A callback has been registered more than once for instrument %s. It will run once per registration, "
+                "which may result in duplicate observations.",
+                self.name,
+            )
 
     def _is_enabled(self) -> bool:
         return self._meter_config is None or self._meter_config.is_enabled

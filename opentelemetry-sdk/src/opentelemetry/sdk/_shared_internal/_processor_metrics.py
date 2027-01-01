@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import weakref
 from collections import Counter
 from collections.abc import Callable
 from typing import Literal, Protocol
@@ -89,11 +90,16 @@ class ProcessorMetrics:
         self._processed = create_processed(meter)
 
         if capacity is not None:
+            # Callbacks can't be unregistered, so they must not keep the processor alive.
+            weak_self = weakref.ref(self)
+            attributes = self._standard_attrs
 
             def record_queue_capacity(
                 _options: CallbackOptions,
-            ) -> tuple[Observation]:
-                return (Observation(capacity, self._standard_attrs),)
+            ) -> tuple[Observation, ...]:
+                if weak_self() is None:
+                    return ()
+                return (Observation(capacity, attributes),)
 
             if signal == "traces":
                 queue_capacity_name = OTEL_SDK_PROCESSOR_SPAN_QUEUE_CAPACITY
@@ -117,10 +123,17 @@ class ProcessorMetrics:
             )
 
     def register_queue_size(self, get_queue_size: Callable[[], int]) -> None:
+        # Held weakly for the same reason as in the queue capacity callback.
+        weak_get_queue_size = weakref.WeakMethod(get_queue_size)
+        attributes = self._standard_attrs
+
         def record_queue_size(
             _options: CallbackOptions,
-        ) -> tuple[Observation]:
-            return (Observation(get_queue_size(), self._standard_attrs),)
+        ) -> tuple[Observation, ...]:
+            get_queue_size = weak_get_queue_size()
+            if get_queue_size is None:
+                return ()
+            return (Observation(get_queue_size(), attributes),)
 
         if self._signal == "traces":
             queue_size_name = OTEL_SDK_PROCESSOR_SPAN_QUEUE_SIZE

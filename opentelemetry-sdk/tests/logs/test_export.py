@@ -765,6 +765,44 @@ class TestBatchLogRecordProcessor(unittest.TestCase):
         self.assertTrue(data_point.attributes["otel.component.name"].startswith("batching_log_processor/"))
 
     @mock.patch.dict(os.environ, {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
+    def test_queue_metrics_with_multiple_processors(self):
+        for deferred_meter_provider in (False, True):
+            with self.subTest(deferred_meter_provider=deferred_meter_provider):
+                reset_metrics_globals()
+                self.addCleanup(reset_metrics_globals)
+                metric_reader = InMemoryMetricReader()
+                meter_provider = MeterProvider(metric_readers=[metric_reader])
+                self.addCleanup(meter_provider.shutdown)
+
+                expected_sizes = {}
+                expected_capacities = {}
+                for queue_size, capacity in ((1, 1024), (3, 2048)):
+                    processor = BatchLogRecordProcessor(
+                        mock.MagicMock(),
+                        max_queue_size=capacity,
+                        schedule_delay_millis=60_000,
+                        meter_provider=None if deferred_meter_provider else meter_provider,
+                    )
+                    self.addCleanup(processor.shutdown)
+                    for _ in range(queue_size):
+                        processor.on_emit(EMPTY_LOG)
+                    component_name = processor._batch_processor._metrics._standard_attrs["otel.component.name"]
+                    expected_sizes[component_name] = queue_size
+                    expected_capacities[component_name] = capacity
+                if deferred_meter_provider:
+                    metrics_api.set_meter_provider(meter_provider)
+
+                values = {
+                    metric.name: {
+                        point.attributes["otel.component.name"]: point.value for point in metric.data.data_points
+                    }
+                    for metric in metric_reader.get_metrics_data().resource_metrics[0].scope_metrics[0].metrics
+                }
+                self.assertEqual(len(expected_sizes), 2)
+                self.assertEqual(values["otel.sdk.processor.log.queue.size"], expected_sizes)
+                self.assertEqual(values["otel.sdk.processor.log.queue.capacity"], expected_capacities)
+
+    @mock.patch.dict(os.environ, {OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED: "true"})
     def test_queue_capacity_ignores_up_down_counter_delta_temporality(self):
         """Verify that setting DELTA temporality on UpDownCounter (as in #5891)
         does not apply to the capacity metric now that it is an ObservableUpDownCounter.

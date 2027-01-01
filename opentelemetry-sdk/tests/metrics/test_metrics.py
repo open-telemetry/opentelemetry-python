@@ -17,7 +17,7 @@ from typing import Any
 from unittest.mock import MagicMock, Mock, patch
 
 from opentelemetry.attributes import BoundedAttributes
-from opentelemetry.metrics import NoOpMeter
+from opentelemetry.metrics import NoOpMeter, Observation
 from opentelemetry.sdk.environment_variables import (
     OTEL_EXPERIMENTAL_RESOURCE_DETECTORS,
     OTEL_METRICS_EXEMPLAR_FILTER,
@@ -1056,6 +1056,125 @@ class TestMeter(TestCase):
         self.assertTrue(meter._is_enabled())
         counter.add(1)
         sync_consumer_instance.consume_measurement.assert_called_once()
+
+
+class TestRepeatedObservableInstruments(ConcurrencyTestBase, TestCase):
+    _METHOD_NAMES = (
+        "create_observable_counter",
+        "create_observable_gauge",
+        "create_observable_up_down_counter",
+    )
+
+    def setUp(self):
+        self.reader = InMemoryMetricReader()
+        self.meter_provider = MeterProvider(metric_readers=[self.reader], shutdown_on_exit=False)
+        self.addCleanup(self.meter_provider.shutdown)
+        self.meter = self.meter_provider.get_meter("name")
+
+    def _collect_values(self, instrument_name: str) -> dict[str, float]:
+        metrics = [
+            metric
+            for metric in self.reader.get_metrics_data().resource_metrics[0].scope_metrics[0].metrics
+            if metric.name == instrument_name
+        ]
+        self.assertEqual(len(metrics), 1)
+        return {point.attributes["caller"]: point.value for point in metrics[0].data.data_points}
+
+    def test_callbacks_are_preserved(self):
+        for method_name in self._METHOD_NAMES:
+            for first_has_callback in (True, False):
+                with self.subTest(method_name=method_name, first_has_callback=first_has_callback):
+                    name = f"{method_name}_{first_has_callback}".lower()
+                    callbacks = {
+                        caller: Mock(return_value=[Observation(value, {"caller": caller})])
+                        for caller, value in (("first", 1), ("second", 2), ("third", 3))
+                    }
+                    if not first_has_callback:
+                        del callbacks["first"]
+                    expected = {caller: callback.return_value[0].value for caller, callback in callbacks.items()}
+                    create = getattr(self.meter, method_name)
+
+                    with self.assertNoLogs(level=WARNING):
+                        first = create(name, callbacks=[callbacks["first"]] if first_has_callback else None)
+                        second = create(name, callbacks=[callbacks["second"], callbacks["third"]])
+                        create(name)
+
+                    self.assertIs(first, second)
+                    self.assertEqual(self.meter_provider._measurement_consumer._async_instruments.count(first), 1)
+                    for collection in (1, 2):
+                        self.assertEqual(self._collect_values(name), expected)
+                        for callback in callbacks.values():
+                            self.assertEqual(callback.call_count, collection)
+
+    def test_generator_callbacks_are_preserved(self):
+        def generator_callback(caller: str, start: int):
+            yield
+            for value in (start, start + 1):
+                yield [Observation(value, {"caller": caller})]
+
+        for method_name in self._METHOD_NAMES:
+            with self.subTest(method_name=method_name):
+                create = getattr(self.meter, method_name)
+                create(method_name, callbacks=[generator_callback("first", 1)])
+                create(method_name, callbacks=[generator_callback("second", 10)])
+
+                self.assertEqual(self._collect_values(method_name), {"first": 1, "second": 10})
+                self.assertEqual(self._collect_values(method_name), {"first": 2, "second": 11})
+
+    def test_callbacks_are_preserved_with_different_advisory(self):
+        for method_name in self._METHOD_NAMES:
+            with self.subTest(method_name=method_name):
+                create = getattr(self.meter, method_name)
+                create(method_name, callbacks=[lambda _: [Observation(1, {"caller": "first"})]])
+                with self.assertLogs(level=WARNING):
+                    create(
+                        method_name,
+                        callbacks=[lambda _: [Observation(2, {"caller": "second"})]],
+                        _attributes_advisory=["other"],
+                    )
+
+                self.assertEqual(self._collect_values(method_name), {"first": 1, "second": 2})
+
+    def test_registering_same_callback_again_logs_warning(self):
+        for method_name in self._METHOD_NAMES:
+            with self.subTest(method_name=method_name):
+                callback = Mock(return_value=[Observation(1, {"caller": "first"})])
+                create = getattr(self.meter, method_name)
+                create(method_name, callbacks=[callback])
+                with self.assertLogs("opentelemetry.sdk.metrics._internal.instrument", level=WARNING) as logs:
+                    create(method_name, callbacks=[callback])
+
+                self.assertEqual(len(logs.records), 1)
+                self.assertIn(method_name, logs.output[0])
+                self.reader.collect()
+                self.assertEqual(callback.call_count, 2)
+
+    def test_register_callback_during_collection(self):
+        second = Mock(return_value=[Observation(2, {"caller": "second"})])
+
+        def first(_options):
+            if not second.called:
+                self.meter.create_observable_gauge("gauge", callbacks=[second])
+            return [Observation(1, {"caller": "first"})]
+
+        self.meter.create_observable_gauge("gauge", callbacks=[first])
+
+        self.assertEqual(self._collect_values("gauge"), {"first": 1, "second": 2})
+        second.assert_called_once()
+
+    def test_register_callbacks_concurrently(self):
+        num_threads = 50
+        callers = [str(idx) for idx in range(num_threads)]
+        remaining = list(callers)
+
+        def register():
+            caller = remaining.pop()
+            self.meter.create_observable_gauge("gauge", callbacks=[lambda _: [Observation(1, {"caller": caller})]])
+            self.reader.collect()
+
+        self.run_with_many_threads(register, num_threads=num_threads)
+
+        self.assertEqual(self._collect_values("gauge"), dict.fromkeys(callers, 1))
 
 
 class InMemoryMetricExporter(MetricExporter):
