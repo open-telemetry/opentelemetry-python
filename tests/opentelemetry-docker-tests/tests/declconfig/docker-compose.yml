@@ -1,0 +1,5 @@
+# Pins the collector image for the declconfig tests, which start their own
+# collectors with testcontainers. Kept in a compose file so Renovate updates it.
+services:
+  otcollector:
+    image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83

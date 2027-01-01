@@ -42,6 +42,13 @@ _RETRYABLE_STATUS_CODES: Final[frozenset[int]] = frozenset(
 )
 
 
+def _transport_timeout(timeout: float) -> float | None:
+    """Map an infinite timeout to ``None``, which transports treat as no timeout.
+    Both declarative configuration and the HTTP client map zero to ``math.inf``.
+    """
+    return None if math.isinf(timeout) else timeout
+
+
 def _is_retryable(status_code: int | None) -> bool:
     return status_code in _RETRYABLE_STATUS_CODES
 
@@ -123,7 +130,7 @@ class _OTLPHTTPClient:
     ) -> None:
         self._transport = transport
         self._endpoint = endpoint
-        self._timeout = timeout
+        self._timeout = math.inf if timeout == 0 else timeout
         self._compression = compression
         self._headers = dict(headers) if headers is not None else {}
         if self._compression is not Compression.NONE and not any(
@@ -156,7 +163,7 @@ class _OTLPHTTPClient:
             self._endpoint,
             headers=self._headers,
             data=data,
-            timeout=timeout,
+            timeout=_transport_timeout(timeout),
         )
         if (
             result.error is not None
@@ -171,7 +178,7 @@ class _OTLPHTTPClient:
                 self._endpoint,
                 headers=self._headers,
                 data=data,
-                timeout=remaining,
+                timeout=_transport_timeout(remaining),
             )
         return result
 
@@ -200,7 +207,7 @@ class _OTLPHTTPClient:
             else:
                 status_code = result.status_code
                 reason = result.reason
-                if status_code is not None and 200 <= status_code < 400:
+                if status_code is not None and 200 <= status_code < 300:
                     return _ExportResult(True, status_code, reason, None)
                 export_error = result.error
                 retryable = (

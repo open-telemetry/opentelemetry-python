@@ -4,12 +4,24 @@
 from __future__ import annotations
 
 import logging
+from contextlib import ExitStack
 
 from opentelemetry import trace
 from opentelemetry.configuration._common import (
+    _grpc_credentials_from_tls,
+    _grpc_insecure_from_tls,
     _map_compression,
+    _matches_glob,
     _parse_headers,
     _parse_otlp_file_output_stream,
+    _resolve_export_timeout,
+    _resolve_otlp_grpc_endpoint,
+    _resolve_otlp_http_endpoint,
+    _run_cleanup_callback,
+    _scope_name_matches_glob,
+    _validate_http_tls,
+    _warn_unsupported_attribute_value_depth_limit,
+    _warn_unsupported_otlp_size_limits,
     load_entry_point,
 )
 from opentelemetry.configuration._exceptions import (
@@ -18,6 +30,7 @@ from opentelemetry.configuration._exceptions import (
 )
 from opentelemetry.configuration.models import (
     AttributeLimits,
+    OtlpHttpEncoding,
 )
 from opentelemetry.configuration.models import (
     ExperimentalComposableRuleBasedSampler as RuleBasedSamplerConfig,
@@ -72,6 +85,7 @@ from opentelemetry.sdk.trace import (
     _DEFAULT_OTEL_SPAN_EVENT_COUNT_LIMIT,
     _DEFAULT_OTEL_SPAN_LINK_COUNT_LIMIT,
     SpanLimits,
+    SpanProcessor,
     TracerProvider,
     _RuleBasedTracerConfigurator,
     _TracerConfig,
@@ -81,8 +95,8 @@ from opentelemetry.sdk.trace._sampling_experimental import (
     composable_always_off,
     composable_always_on,
     composable_parent_threshold,
+    composable_probability,
     composable_rule_based,
-    composable_traceid_ratio_based,
     composite_sampler,
 )
 from opentelemetry.sdk.trace._sampling_experimental._rule_based import (
@@ -96,6 +110,10 @@ from opentelemetry.sdk.trace._sampling_experimental._rule_based import (
     SpanKindPredicate,
 )
 from opentelemetry.sdk.trace.export import (
+    _DEFAULT_EXPORT_TIMEOUT_MILLIS,
+    _DEFAULT_MAX_EXPORT_BATCH_SIZE,
+    _DEFAULT_MAX_QUEUE_SIZE,
+    _DEFAULT_SCHEDULE_DELAY_MILLIS,
     BatchSpanProcessor,
     ConsoleSpanExporter,
     SimpleSpanProcessor,
@@ -105,11 +123,11 @@ from opentelemetry.sdk.trace.id_generator import IdGenerator, RandomIdGenerator
 from opentelemetry.sdk.trace.sampling import (
     ALWAYS_OFF,
     ALWAYS_ON,
+    AlwaysRecordSampler,
     ParentBased,
     Sampler,
     TraceIdRatioBased,
 )
-from opentelemetry.sdk.util.instrumentation import _scope_name_matches_glob
 from opentelemetry.trace import SpanKind as TraceSpanKind
 
 _logger = logging.getLogger(__name__)
@@ -122,30 +140,77 @@ def _create_otlp_http_span_exporter(
     config: OtlpHttpExporterConfig,
 ) -> SpanExporter:
     """Create an OTLP HTTP span exporter from config."""
-    try:
-        # pylint: disable=import-outside-toplevel,no-name-in-module
-        from opentelemetry.exporter.otlp.proto.http import (  # noqa: PLC0415  # type: ignore[import-untyped]
-            Compression,
-        )
-        from opentelemetry.exporter.otlp.proto.http.trace_exporter import (  # noqa: PLC0415  # type: ignore[import-untyped]
-            OTLPSpanExporter,
-        )
-    except ImportError as exc:
-        raise MissingDependencyError(
-            package="opentelemetry-exporter-otlp-proto-http",
-            feature="otlp_http span exporter",
-        ) from exc
-
-    compression = _map_compression(config.compression, Compression, allow_deflate=True)
+    _validate_http_tls(config.tls, "otlp_http")
+    tls = config.tls
     headers = _parse_headers(config.headers, config.headers_list)
-    timeout = (config.timeout / 1000.0) if config.timeout is not None else None
+    timeout = _resolve_export_timeout(config.timeout)
 
-    return OTLPSpanExporter(  # type: ignore[return-value]
-        endpoint=config.endpoint,
-        headers=headers,
-        timeout=timeout,
-        compression=compression,  # type: ignore[arg-type]
-    )
+    match config.encoding:
+        case None | OtlpHttpEncoding.protobuf:
+            _warn_unsupported_otlp_size_limits(
+                "otlp_http", "spans", config.max_request_size, config.max_response_size, max_request_size_supported=True
+            )
+            try:
+                # pylint: disable=import-outside-toplevel,no-name-in-module
+                from opentelemetry.exporter.otlp.proto.http import (  # noqa: PLC0415
+                    Compression,
+                )
+                from opentelemetry.exporter.otlp.proto.http.trace_exporter import (  # noqa: PLC0415
+                    OTLPSpanExporter,
+                )
+            except ImportError as exc:
+                raise MissingDependencyError(
+                    package="opentelemetry-exporter-otlp-proto-http",
+                    feature="otlp_http span exporter",
+                ) from exc
+
+            compression = _map_compression(config.compression, Compression, allow_deflate=True)
+            return OTLPSpanExporter(
+                endpoint=_resolve_otlp_http_endpoint(config.endpoint, "traces"),
+                certificate_file=tls.ca_file if tls is not None else None,
+                client_key_file=tls.key_file if tls is not None else None,
+                client_certificate_file=tls.cert_file if tls is not None else None,
+                headers=headers,
+                timeout=timeout,
+                compression=compression,
+                max_request_size=config.max_request_size,
+            )
+        case OtlpHttpEncoding.json:
+            _warn_unsupported_otlp_size_limits(
+                "otlp_http JSON",
+                "spans",
+                config.max_request_size,
+                config.max_response_size,
+                max_request_size_supported=False,
+            )
+            try:
+                # pylint: disable=import-outside-toplevel,no-name-in-module
+                from opentelemetry.exporter.otlp.common.http import (  # noqa: PLC0415
+                    Compression as JsonCompression,
+                )
+                from opentelemetry.exporter.otlp.json.http.trace_exporter import (  # noqa: PLC0415
+                    OTLPSpanExporter as JsonOTLPSpanExporter,
+                )
+            except ImportError as exc:
+                raise MissingDependencyError(
+                    package="opentelemetry-exporter-otlp-json-http",
+                    feature="otlp_http JSON span exporter",
+                ) from exc
+
+            compression = _map_compression(config.compression, JsonCompression, allow_deflate=True)
+            return JsonOTLPSpanExporter(
+                endpoint=_resolve_otlp_http_endpoint(config.endpoint, "traces"),
+                certificate_file=tls.ca_file if tls is not None else None,
+                client_key_file=tls.key_file if tls is not None else None,
+                client_certificate_file=tls.cert_file if tls is not None else None,
+                headers=headers,
+                timeout=timeout,
+                compression=compression,
+            )
+        case _:
+            raise ConfigurationError(
+                f"Unsupported OTLP HTTP encoding '{config.encoding}'. Supported values: protobuf, json."
+            )
 
 
 def _create_otlp_grpc_span_exporter(
@@ -165,12 +230,18 @@ def _create_otlp_grpc_span_exporter(
             feature="otlp_grpc span exporter",
         ) from exc
 
+    _warn_unsupported_otlp_size_limits(
+        "otlp_grpc", "spans", config.max_request_size, config.max_response_size, max_request_size_supported=False
+    )
     compression = _map_compression(config.compression, grpc.Compression)
     headers = _parse_headers(config.headers, config.headers_list)
-    timeout = (config.timeout / 1000.0) if config.timeout is not None else None
+    endpoint = _resolve_otlp_grpc_endpoint(config.endpoint)
+    timeout = _resolve_export_timeout(config.timeout)
 
     return OTLPSpanExporter(  # type: ignore[return-value]
-        endpoint=config.endpoint,
+        endpoint=endpoint,
+        insecure=_grpc_insecure_from_tls(endpoint, config.tls),
+        credentials=_grpc_credentials_from_tls(config.tls),
         headers=headers,
         timeout=timeout,
         compression=compression,  # type: ignore[arg-type]
@@ -196,14 +267,6 @@ def _create_otlp_file_development_span_exporter(
     return FileSpanExporter(path) if path is not None else FileSpanExporter()
 
 
-_SPAN_EXPORTER_REGISTRY: dict = {
-    "otlp_http": _create_otlp_http_span_exporter,
-    "otlp_grpc": _create_otlp_grpc_span_exporter,
-    "console": lambda _: ConsoleSpanExporter(),
-    "otlp_file_development": _create_otlp_file_development_span_exporter,
-}
-
-
 def _create_span_exporter(config: SpanExporterConfig) -> SpanExporter:
     """Create a span exporter from config.
 
@@ -212,34 +275,59 @@ def _create_span_exporter(config: SpanExporterConfig) -> SpanExporter:
     by the @_additional_properties decorator are loaded via the
     ``opentelemetry_traces_exporter`` entry point group.
     """
-    for name, factory in _SPAN_EXPORTER_REGISTRY.items():
-        value = getattr(config, name, None)
-        if value is not None:
-            return factory(value)
-    if config.additional_properties:
-        name, plugin_config = next(iter(config.additional_properties.items()))
-        return load_entry_point("opentelemetry_traces_exporter", name)(**(plugin_config or {}))
-    raise ConfigurationError(
-        "No exporter type specified in span exporter config. "
-        "Supported types: otlp_http, otlp_grpc, console, otlp_file_development."
-    )
+    match config:
+        case SpanExporterConfig(otlp_http=exporter_config) if exporter_config is not None:
+            return _create_otlp_http_span_exporter(exporter_config)
+        case SpanExporterConfig(otlp_grpc=exporter_config) if exporter_config is not None:
+            return _create_otlp_grpc_span_exporter(exporter_config)
+        case SpanExporterConfig(console=exporter_config) if exporter_config is not None:
+            return ConsoleSpanExporter()
+        case SpanExporterConfig(otlp_file_development=exporter_config) if exporter_config is not None:
+            return _create_otlp_file_development_span_exporter(exporter_config)
+        case SpanExporterConfig(additional_properties=additional_properties) if additional_properties:
+            name, plugin_config = next(iter(additional_properties.items()))
+            return load_entry_point("opentelemetry_traces_exporter", name)(**(plugin_config or {}))
+        case _:
+            raise ConfigurationError(
+                "No exporter type specified in span exporter config. "
+                "Supported types: otlp_http, otlp_grpc, console, otlp_file_development."
+            )
 
 
 def _create_span_processor(
     config: SpanProcessorConfig,
-) -> BatchSpanProcessor | SimpleSpanProcessor:
-    """Create a span processor from config."""
+) -> SpanProcessor:
+    """Create a span processor from config, applying schema defaults to absent fields."""
     if config.batch is not None:
-        exporter = _create_span_exporter(config.batch.exporter)
+        batch = config.batch
+        exporter = _create_span_exporter(batch.exporter)
         return BatchSpanProcessor(
             exporter,
-            max_queue_size=config.batch.max_queue_size,
-            schedule_delay_millis=config.batch.schedule_delay,
-            max_export_batch_size=config.batch.max_export_batch_size,
-            export_timeout_millis=config.batch.export_timeout,
+            max_queue_size=(batch.max_queue_size if batch.max_queue_size is not None else _DEFAULT_MAX_QUEUE_SIZE),
+            schedule_delay_millis=(
+                batch.schedule_delay if batch.schedule_delay is not None else _DEFAULT_SCHEDULE_DELAY_MILLIS
+            ),
+            max_export_batch_size=(
+                batch.max_export_batch_size
+                if batch.max_export_batch_size is not None
+                else _DEFAULT_MAX_EXPORT_BATCH_SIZE
+            ),
+            export_timeout_millis=(
+                batch.export_timeout if batch.export_timeout is not None else _DEFAULT_EXPORT_TIMEOUT_MILLIS
+            ),
         )
     if config.simple is not None:
         return SimpleSpanProcessor(_create_span_exporter(config.simple.exporter))
+    if config.additional_properties:
+        name, plugin_config = next(iter(config.additional_properties.items()))
+        processor = load_entry_point("opentelemetry_traces_processor", name, require_unique=True)(
+            **(plugin_config or {})
+        )
+        if not isinstance(processor, SpanProcessor):
+            raise ConfigurationError(
+                f"Span processor plugin '{name}' returned {type(processor).__name__}, which is not a SpanProcessor."
+            )
+        return processor
     raise ConfigurationError("No processor type specified in span processor config. Supported types: batch, simple.")
 
 
@@ -255,7 +343,7 @@ def _create_experimental_composable_sampler(
         return composable_parent_threshold(_create_experimental_composable_sampler(config.parent_threshold.root))
     if config.probability is not None:
         ratio = config.probability.ratio
-        return composable_traceid_ratio_based(ratio if ratio is not None else 1.0)
+        return composable_probability(ratio if ratio is not None else 1.0)
     if config.rule_based is not None:
         return composable_rule_based(_create_rule_based_sampler_rules(config.rule_based))
     raise ConfigurationError(
@@ -295,6 +383,7 @@ def _create_rule_based_sampler_rule_predicate(
                 config.attribute_patterns.key,
                 config.attribute_patterns.included,
                 config.attribute_patterns.excluded,
+                matcher=_matches_glob,
             )
         )
     if config.span_kinds is not None:
@@ -310,18 +399,22 @@ def _create_rule_based_sampler_rule_predicate(
     return AllPredicate(predicates)
 
 
+# pylint: disable-next=too-many-return-statements
 def _create_sampler(config: SamplerConfig) -> Sampler:
     """Create a sampler from config.
 
     Built-in sampler types are checked via typed fields on the Sampler
     dataclass. User-defined sampler names captured in additional_properties
     by the @_additional_properties decorator are loaded via the
-    ``opentelemetry_sampler`` entry point group.
+    ``opentelemetry_sampler`` entry point group, and the plugin's
+    configuration mapping is passed to the factory as keyword arguments.
     """
     if config.always_on is not None:
         return ALWAYS_ON
     if config.always_off is not None:
         return ALWAYS_OFF
+    if config.always_record is not None:
+        return AlwaysRecordSampler(_create_sampler(config.always_record.root))
     if config.trace_id_ratio_based is not None:
         ratio = config.trace_id_ratio_based.ratio
         return TraceIdRatioBased(ratio if ratio is not None else 1.0)
@@ -330,11 +423,11 @@ def _create_sampler(config: SamplerConfig) -> Sampler:
     if config.parent_based is not None:
         return _create_parent_based_sampler(config.parent_based)
     if config.additional_properties:
-        name = next(iter(config.additional_properties))
-        return load_entry_point("opentelemetry_sampler", name)()
+        name, plugin_config = next(iter(config.additional_properties.items()))
+        return load_entry_point("opentelemetry_sampler", name)(**(plugin_config or {}))
     raise ConfigurationError(
         f"Unsupported sampler type in config: {config!r}. "
-        "Supported types: always_on, always_off, composite_development, "
+        "Supported types: always_on, always_off, always_record, composite_development, "
         "trace_id_ratio_based, parent_based."
     )
 
@@ -387,10 +480,14 @@ def _create_span_limits(
     if attribute_value_length_limit is None and global_limits is not None:
         attribute_value_length_limit = global_limits.attribute_value_length_limit
 
+    _warn_unsupported_attribute_value_depth_limit(config.attribute_value_depth_limit, global_limits)
+
+    resolved_attribute_count_limit = (
+        attribute_count_limit if attribute_count_limit is not None else _DEFAULT_OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT
+    )
     return SpanLimits(
-        max_span_attributes=(
-            attribute_count_limit if attribute_count_limit is not None else _DEFAULT_OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT
-        ),
+        max_attributes=resolved_attribute_count_limit,
+        max_span_attributes=resolved_attribute_count_limit,
         max_events=(
             config.event_count_limit if config.event_count_limit is not None else _DEFAULT_OTEL_SPAN_EVENT_COUNT_LIMIT
         ),
@@ -495,9 +592,20 @@ def create_tracer_provider(
         _tracer_configurator=tracer_configurator,
     )
 
-    if config is not None:
+    if config is None:
+        return provider
+
+    processors = []
+    with ExitStack() as cleanup:
+        cleanup.callback(_run_cleanup_callback, provider.shutdown)
         for proc_config in config.processors:
-            provider.add_span_processor(_create_span_processor(proc_config))
+            processor = _create_span_processor(proc_config)
+            cleanup.callback(_run_cleanup_callback, processor.shutdown)
+            processors.append(processor)
+        cleanup.pop_all()
+
+    for processor in processors:
+        provider.add_span_processor(processor)
 
     return provider
 

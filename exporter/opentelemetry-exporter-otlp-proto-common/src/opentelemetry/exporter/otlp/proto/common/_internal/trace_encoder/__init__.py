@@ -116,6 +116,7 @@ def _encode_span(sdk_span: ReadableSpan) -> PB2SPan:
         dropped_events_count=sdk_span.dropped_events,
         dropped_links_count=sdk_span.dropped_links,
         flags=_span_flags(sdk_span.parent),
+        type=getattr(sdk_span, "_type", ""),
     )
 
 
@@ -144,6 +145,7 @@ def _encode_links(links: Sequence[Link]) -> Sequence[PB2SPan.Link]:
             encoded_link = PB2SPan.Link(
                 trace_id=_encode_trace_id(link.context.trace_id),
                 span_id=_encode_span_id(link.context.span_id),
+                trace_state=_encode_trace_state(link.context.trace_state),
                 attributes=_encode_attributes(link.attributes),
                 dropped_attributes_count=link.dropped_attributes,
                 flags=_span_flags(link.context),

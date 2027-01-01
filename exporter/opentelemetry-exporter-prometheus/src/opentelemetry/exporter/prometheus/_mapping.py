@@ -8,8 +8,7 @@ _SANITIZE_NAME_RE = compile(r"[^a-zA-Z0-9:]+", UNICODE)
 _SANITIZE_ATTRIBUTE_KEY_RE = compile(r"[^a-zA-Z0-9]+", UNICODE)
 
 # UCUM style annotations which are text enclosed in curly braces https://ucum.org/ucum#para-6.
-# This regex is more permissive than UCUM allows and matches any character within curly braces.
-_UNIT_ANNOTATION = compile(r"{.*}")
+_UNIT_ANNOTATION = compile(r"\{[^}]*\}")
 
 # Remaps common UCUM and SI units to prometheus conventions. Copied from
 # https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.101.0/pkg/translator/prometheus/normalize_name.go#L19
@@ -112,8 +111,11 @@ def map_unit(unit: str) -> str:
     if len(ratio_unit_subparts) == 2:
         bottom = _sanitize_name(ratio_unit_subparts[1])
         if bottom:
-            top = _sanitize_name(ratio_unit_subparts[0])
-            top = _UNIT_MAPPINGS.get(top, top)
+            raw_top = ratio_unit_subparts[0]
+            top = _UNIT_MAPPINGS.get(raw_top)
+            if top is None:
+                top = _sanitize_name(raw_top)
+                top = _UNIT_MAPPINGS.get(top, top)
             bottom = _PER_UNIT_MAPPINGS.get(bottom, bottom)
             return f"{top}_per_{bottom}" if top else f"per_{bottom}"
 

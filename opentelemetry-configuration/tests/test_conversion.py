@@ -5,12 +5,18 @@
 # pylint: disable=protected-access
 
 import unittest
-from dataclasses import dataclass
-from typing import Any, ClassVar
+from dataclasses import asdict, dataclass, field
+from typing import Any
 
 from opentelemetry.configuration._common import _additional_properties
-from opentelemetry.configuration._conversion import _dict_to_dataclass
-from opentelemetry.configuration.models import ExemplarFilter
+from opentelemetry.configuration._conversion import _asdict_exclude_unset, _dict_to_dataclass
+from opentelemetry.configuration.models import (
+    AttributeLimits,
+    ExemplarFilter,
+    ExperimentalGeneralInstrumentation,
+    ExperimentalInstrumentation,
+    OpenTelemetryConfiguration,
+)
 from opentelemetry.configuration.models import Sampler as SamplerConfig
 
 
@@ -35,7 +41,7 @@ class _Outer:
 @dataclass
 class _WithExtras:
     known: str | None = None
-    additional_properties: ClassVar[dict[str, Any]]
+    additional_properties: dict[str, dict[str, Any] | None] = field(default_factory=dict, init=False)
 
 
 @dataclass
@@ -51,6 +57,11 @@ class _WithMapping:
 
 
 class TestDictToDataclass(unittest.TestCase):
+    def test_root_configuration_preserves_unrestricted_extras(self):
+        extras = {"vendor_label": "prod", "vendor_flags": [True], "vendor_count": 3, "vendor_option": None}
+        obj = _dict_to_dataclass({"file_format": "1.0", **extras}, OpenTelemetryConfiguration)
+        self.assertEqual(obj.additional_properties, extras)
+
     def test_raises_on_non_dataclass(self):
         # _dict_to_dataclass is internal and assumes cls is a dataclass.
         with self.assertRaises(TypeError) as ctx:
@@ -138,3 +149,39 @@ class TestDictToDataclass(unittest.TestCase):
     def test_present_null_scalar_stays_none(self):
         result = _dict_to_dataclass({"name": None}, _WithMapping)
         self.assertIsNone(result.name)
+
+
+class TestAsdictExcludeUnset(unittest.TestCase):
+    def test_explicit_null_and_omitted_fields(self):
+        general = ExperimentalGeneralInstrumentation()
+        config = ExperimentalInstrumentation(general=general)
+        self.assertIsNone(general.stability_opt_in_list)
+        self.assertEqual(_asdict_exclude_unset(config), {"general": {}})
+        general.stability_opt_in_list = None
+        self.assertEqual(_asdict_exclude_unset(config), {"general": {"stability_opt_in_list": None}})
+        self.assertEqual(_asdict_exclude_unset(None), {})
+
+    def test_dataclass_defaults_remain_visible(self):
+        omitted = AttributeLimits()
+        explicit = AttributeLimits(attribute_count_limit=None)
+        self.assertEqual(omitted, explicit)
+        self.assertEqual(asdict(omitted), asdict(explicit))
+        self.assertIn("attribute_count_limit", asdict(omitted))
+        self.assertEqual(_asdict_exclude_unset(omitted), {})
+        self.assertEqual(_asdict_exclude_unset(explicit), {"attribute_count_limit": None})
+
+    def test_positional_and_keyword_fields(self):
+        limits = AttributeLimits(None, attribute_count_limit=0)
+        self.assertEqual(
+            _asdict_exclude_unset(limits), {"attribute_value_length_limit": None, "attribute_count_limit": 0}
+        )
+
+    def test_nested_models_and_extras(self):
+        data = {
+            "file_format": "1.0",
+            "disabled": False,
+            "tracer_provider": {"processors": [{"simple": {"exporter": {"custom": {}}}}]},
+            "custom": [None, ""],
+        }
+        config = _dict_to_dataclass(data, OpenTelemetryConfiguration)
+        self.assertEqual(_asdict_exclude_unset(config), data)

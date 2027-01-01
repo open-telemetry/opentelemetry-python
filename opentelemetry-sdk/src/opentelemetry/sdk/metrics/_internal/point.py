@@ -11,6 +11,7 @@ from json import dumps, loads
 import opentelemetry.sdk.metrics._internal
 from opentelemetry.sdk.metrics._internal.exemplar import Exemplar
 from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.util._json import BytesEncoder
 from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.util.types import Attributes
 
@@ -28,7 +29,7 @@ class NumberDataPoint:
     exemplars: Sequence[Exemplar] = field(default_factory=list)
 
     def to_json(self, indent: int | None = 4) -> str:
-        return dumps(asdict(self), indent=indent)
+        return dumps(asdict(self), indent=indent, cls=BytesEncoder)
 
 
 @dataclass(frozen=True)
@@ -44,12 +45,12 @@ class HistogramDataPoint:
     sum: int | float
     bucket_counts: Sequence[int]
     explicit_bounds: Sequence[float]
-    min: float
-    max: float
+    min: float | None
+    max: float | None
     exemplars: Sequence[Exemplar] = field(default_factory=list)
 
     def to_json(self, indent: int | None = 4) -> str:
-        return dumps(asdict(self), indent=indent)
+        return dumps(asdict(self), indent=indent, cls=BytesEncoder)
 
 
 @dataclass(frozen=True)
@@ -75,12 +76,12 @@ class ExponentialHistogramDataPoint:
     positive: Buckets
     negative: Buckets
     flags: int
-    min: float
-    max: float
+    min: float | None
+    max: float | None
     exemplars: Sequence[Exemplar] = field(default_factory=list)
 
     def to_json(self, indent: int | None = 4) -> str:
-        return dumps(asdict(self), indent=indent)
+        return dumps(asdict(self), indent=indent, cls=BytesEncoder)
 
 
 @dataclass(frozen=True)

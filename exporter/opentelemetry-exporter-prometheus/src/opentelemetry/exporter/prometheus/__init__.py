@@ -56,7 +56,6 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import chain
 from json import dumps
 from logging import getLogger
-from os import environ
 from typing import (
     Any,
     TypeVar,
@@ -80,6 +79,8 @@ from opentelemetry.exporter.prometheus._mapping import (
 from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_PROMETHEUS_HOST,
     OTEL_EXPORTER_PROMETHEUS_PORT,
+    parse_integer_env_var,
+    parse_string_env_var,
 )
 from opentelemetry.sdk.metrics import (
     Counter,
@@ -91,6 +92,7 @@ from opentelemetry.sdk.metrics import (
 from opentelemetry.sdk.metrics import Histogram as HistogramInstrument
 from opentelemetry.sdk.metrics.export import (
     AggregationTemporality,
+    CardinalityLimits,
     DataT,
     Gauge,
     Histogram,
@@ -112,6 +114,9 @@ _logger = getLogger(__name__)
 
 _TARGET_INFO_NAME = "target"
 _TARGET_INFO_DESCRIPTION = "Target metadata"
+
+_DEFAULT_PORT = 9464
+
 
 _OTEL_SCOPE_NAME_LABEL = "otel_scope_name"
 _OTEL_SCOPE_VERSION_LABEL = "otel_scope_version"
@@ -256,6 +261,11 @@ class PrometheusMetricReader(MetricReader):
             that are copied as labels on exported metrics. The callback receives
             the original resource attribute key. Selected keys are sanitized to
             valid Prometheus label names.
+        cardinality_limits: A mapping between instrument classes and the
+            maximum number of metric points a metric stream of that class may
+            export per collection cycle. Classes not included in the mapping
+            use a limit of 2000. See
+            :class:`~opentelemetry.sdk.metrics.export.MetricReader` for details.
     """
 
     def __init__(
@@ -267,6 +277,7 @@ class PrometheusMetricReader(MetricReader):
         *,
         resource_attribute_filter: Callable[[str], bool] | None = None,
         registry: CollectorRegistry = REGISTRY,
+        cardinality_limits: CardinalityLimits | None = None,
     ) -> None:
         super().__init__(
             preferred_temporality={
@@ -278,6 +289,7 @@ class PrometheusMetricReader(MetricReader):
                 ObservableGauge: AggregationTemporality.CUMULATIVE,
             },
             preferred_aggregation=dict(preferred_aggregation) if preferred_aggregation is not None else None,
+            cardinality_limits=cardinality_limits,
             otel_component_type=OtelComponentTypeValues.PROMETHEUS_HTTP_TEXT_METRIC_EXPORTER,
         )
         self._collector = _CustomCollector(
@@ -349,10 +361,12 @@ class _CustomCollector:
                     for res in self._metrics_datas[0].resource_metrics:
                         attributes = {**attributes, **res.resource.attributes}
 
-                    self._target_info = self._create_info_metric(
-                        _TARGET_INFO_NAME, _TARGET_INFO_DESCRIPTION, attributes
-                    )
-                metric_family_id_metric_family[_TARGET_INFO_NAME] = self._target_info
+                    if attributes:
+                        self._target_info = self._create_info_metric(
+                            _TARGET_INFO_NAME, _TARGET_INFO_DESCRIPTION, attributes
+                        )
+                if self._target_info is not None:
+                    metric_family_id_metric_family[_TARGET_INFO_NAME] = self._target_info
 
         while self._metrics_datas:
             self._translate_to_prometheus(self._metrics_datas.popleft(), metric_family_id_metric_family)
@@ -518,6 +532,6 @@ class _AutoPrometheusMetricReader(PrometheusMetricReader):
         # Default values are specified in
         # https://github.com/open-telemetry/opentelemetry-specification/blob/v1.24.0/specification/configuration/sdk-environment-variables.md#prometheus-exporter
         start_http_server(
-            port=int(environ.get(OTEL_EXPORTER_PROMETHEUS_PORT, "9464")),
-            addr=environ.get(OTEL_EXPORTER_PROMETHEUS_HOST, "localhost"),
+            port=parse_integer_env_var(OTEL_EXPORTER_PROMETHEUS_PORT, default=_DEFAULT_PORT, max_value=65535),
+            addr=parse_string_env_var(OTEL_EXPORTER_PROMETHEUS_HOST, default="localhost"),
         )

@@ -5,16 +5,17 @@ import json
 import unittest
 import warnings
 
-from opentelemetry._logs import LogRecord, SeverityNumber
 from opentelemetry.attributes import BoundedAttributes
 from opentelemetry.context import get_current
-from opentelemetry.sdk._logs import (
+from opentelemetry.logs import LogRecord, SeverityNumber
+from opentelemetry.sdk.logs import (
     LogRecordDroppedAttributesWarning,
     LogRecordLimits,
     ReadableLogRecord,
     ReadWriteLogRecord,
 )
 from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.trace.span import TraceFlags
 
 
@@ -34,12 +35,23 @@ class TestLogRecord(unittest.TestCase):
                 event_name="a.event",
             ),
             resource=Resource({"service.name": "foo"}),
+            instrumentation_scope=InstrumentationScope("first_name", "first_version"),
         )
 
         self.assertEqual(
             log_record.to_json(indent=None),
-            '{"body": {"key": "logLine", "bytes": "MTIz"}, "severity_number": null, "severity_text": null, "attributes": {"mapping": {"key": "value"}, "none": null, "sequence": [1, 2], "str": "string"}, "dropped_attributes": 0, "timestamp": "1970-01-01T00:00:00.000000Z", "observed_timestamp": "1970-01-01T00:00:00.000000Z", "trace_id": "0x00000000000000000000000000000000", "span_id": "0x0000000000000000", "trace_flags": 0, "resource": {"attributes": {"service.name": "foo"}, "schema_url": ""}, "event_name": "a.event"}',
+            '{"body": {"key": "logLine", "bytes": "MTIz"}, "severity_number": null, "severity_text": null, "attributes": {"mapping": {"key": "value"}, "none": null, "sequence": [1, 2], "str": "string"}, "dropped_attributes": 0, "timestamp": "1970-01-01T00:00:00.000000Z", "observed_timestamp": "1970-01-01T00:00:00.000000Z", "trace_id": "0x00000000000000000000000000000000", "span_id": "0x0000000000000000", "trace_flags": 0, "resource": {"attributes": {"service.name": "foo"}, "schema_url": ""}, "instrumentation_scope": {"name": "first_name", "version": "first_version", "schema_url": "", "attributes": null}, "event_name": "a.event"}',
         )
+
+    def test_log_record_to_json_null_scope(self):
+        record = LogRecord(timestamp=0, observed_timestamp=0, body="a log line")
+        actual = ReadableLogRecord(
+            record,
+            resource=Resource({"service.name": "foo"}),
+        )
+
+        decoded = json.loads(actual.to_json())
+        self.assertIsNone(decoded["instrumentation_scope"])
 
     def test_log_record_to_json_serializes_severity_number_as_int(self):
         actual = ReadableLogRecord(
@@ -115,7 +127,7 @@ class TestLogRecord(unittest.TestCase):
 
     def test_log_record_dropped_attributes_set_limits(self):
         attr = {"key": "value", "key2": "value2"}
-        expected = {"key2": "v"}
+        expected = {"key": "v"}
         limits = LogRecordLimits(
             max_attributes=1,
             max_attribute_length=1,
@@ -209,3 +221,19 @@ class TestLogRecord(unittest.TestCase):
         self.assertEqual(record.log_record.attributes, {"a": "b"})
         self.assertEqual(record.log_record.event_name, "an.event")
         self.assertEqual(record.resource, resource)
+
+    def test_read_write_log_record_equality(self):
+        log_record = LogRecord(body="a log line")
+        resource = Resource.create({"service.name": "foo"})
+        limits = LogRecordLimits()
+        record = ReadWriteLogRecord(log_record=log_record, resource=resource, limits=limits)
+
+        self.assertEqual(
+            record,
+            ReadWriteLogRecord(log_record=log_record, resource=resource, limits=limits),
+        )
+        self.assertNotEqual(
+            record,
+            ReadWriteLogRecord(log_record=LogRecord(body="other"), resource=resource, limits=limits),
+        )
+        self.assertNotEqual(record, object())

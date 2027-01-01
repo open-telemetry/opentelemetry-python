@@ -23,17 +23,26 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
   "asgiref ~= 3.0",
-  "opentelemetry-api == 1.46.0.dev",
-  "opentelemetry-sdk == 1.46.0.dev",
+  "opentelemetry-api == 1.47.0.dev",
+  "opentelemetry-sdk == 1.47.0.dev",
   "requests ~= 2.28",
 ]
 
 [project.urls]
 Homepage = "https://github.com/open-telemetry/opentelemetry-python/tests/opentelemetry-test-utils"
 Repository = "https://github.com/open-telemetry/opentelemetry-python"
+
+[dependency-groups]
+lint = [
+  "pylint",
+  "pytest",
+  "opentelemetry-exporter-otlp-proto-grpc",
+  "opentelemetry-exporter-otlp-proto-http",
+]
 
 [tool.hatch.version]
 path = "src/opentelemetry/test/version/__init__.py"

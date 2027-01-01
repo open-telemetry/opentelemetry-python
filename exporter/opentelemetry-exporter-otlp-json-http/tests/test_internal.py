@@ -209,6 +209,21 @@ class TestResolveInternal(unittest.TestCase):
                 False,
             ),
             (
+                "invalid_per_signal_falls_back_to_general",
+                {
+                    OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "not-a-number",
+                    OTEL_EXPORTER_OTLP_TIMEOUT: "7",
+                },
+                7.0,
+                True,
+            ),
+            (
+                "negative_value_logs_and_defaults",
+                {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "-1"},
+                float(_DEFAULT_TIMEOUT),
+                True,
+            ),
+            (
                 "invalid_value_logs_and_defaults",
                 {OTEL_EXPORTER_OTLP_TRACES_TIMEOUT: "not-a-number"},
                 float(_DEFAULT_TIMEOUT),
@@ -276,6 +291,16 @@ class TestResolveInternal(unittest.TestCase):
                 OTEL_EXPORTER_OTLP_TRACES_COMPRESSION,
                 Compression.NONE,
                 False,
+            ),
+            (
+                "invalid_per_signal_falls_back_to_general",
+                {
+                    OTEL_EXPORTER_OTLP_TRACES_COMPRESSION: "bogus",
+                    OTEL_EXPORTER_OTLP_COMPRESSION: "gzip",
+                },
+                OTEL_EXPORTER_OTLP_TRACES_COMPRESSION,
+                Compression.GZIP,
+                True,
             ),
             (
                 "invalid_warns",
@@ -363,6 +388,22 @@ class TestBuildTransport(unittest.TestCase):
                 None,
                 "general-cert.pem",
                 None,
+            ),
+            (
+                "blank_per_signal_falls_back_to_general_env",
+                {
+                    OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE: "  ",
+                    OTEL_EXPORTER_OTLP_CERTIFICATE: "general-cert.pem",
+                    OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY: "",
+                    OTEL_EXPORTER_OTLP_CLIENT_KEY: "general-key.pem",
+                    OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE: " ",
+                    OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE: "general-cert2.pem",
+                },
+                None,
+                None,
+                None,
+                "general-cert.pem",
+                ("general-cert2.pem", "general-key.pem"),
             ),
             (
                 "empty_certificate_at_every_level_falls_back_to_default_true",

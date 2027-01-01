@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import contextlib
+import math
 import sys
 import unittest
 import unittest.mock
@@ -77,7 +78,7 @@ class TestSampler(unittest.TestCase):
                 )
 
                 self.assertTrue(sample_result.decision.is_sampled())
-                self.assertEqual(sample_result.attributes, {"sampled.expect": "true"})
+                self.assertEqual(sample_result.attributes, {})
                 if context is not None:
                     self.assertEqual(sample_result.trace_state, trace_state)
                 else:
@@ -126,7 +127,7 @@ class TestSampler(unittest.TestCase):
             attributes={"sampled.expect": "true"},
         )
         self.assertTrue(sample_result.decision.is_sampled())
-        self.assertEqual(sample_result.attributes, {"sampled.expect": "true"})
+        self.assertEqual(sample_result.attributes, {})
         self.assertEqual(sample_result.trace_state, trace_state)
 
         sample_result = sampling.DEFAULT_ON.should_sample(
@@ -137,7 +138,7 @@ class TestSampler(unittest.TestCase):
             attributes={"sampled.expect": "true"},
         )
         self.assertTrue(sample_result.decision.is_sampled())
-        self.assertEqual(sample_result.attributes, {"sampled.expect": "true"})
+        self.assertEqual(sample_result.attributes, {})
         self.assertIsNone(sample_result.trace_state)
 
     def test_default_off(self):
@@ -163,7 +164,7 @@ class TestSampler(unittest.TestCase):
             attributes={"sampled.expect": "true"},
         )
         self.assertTrue(sample_result.decision.is_sampled())
-        self.assertEqual(sample_result.attributes, {"sampled.expect": "true"})
+        self.assertEqual(sample_result.attributes, {})
         self.assertEqual(sample_result.trace_state, trace_state)
 
         default_off = sampling.DEFAULT_OFF.should_sample(
@@ -191,7 +192,7 @@ class TestSampler(unittest.TestCase):
             attributes={"sampled.expect": "true"},
         )
         self.assertTrue(sampled_result.decision.is_sampled())
-        self.assertEqual(sampled_result.attributes, {"sampled.expect": "true"})
+        self.assertEqual(sampled_result.attributes, {})
         self.assertIsNone(sampled_result.trace_state)
 
         not_sampled_result = sampler.should_sample(
@@ -212,6 +213,16 @@ class TestSampler(unittest.TestCase):
     def test_probability_sampler_one(self):
         default_off = sampling.TraceIdRatioBased(1.0)
         self.assertTrue(default_off.should_sample(None, 0xFFFFFFFFFFFFFFFF, "span name").decision.is_sampled())
+
+    def test_probability_sampler_invalid_rate(self):
+        for rate in (-0.1, 1.1, float("nan"), math.nan):
+            with self.subTest(rate=rate):
+                with self.assertRaises(ValueError) as error:
+                    sampling.TraceIdRatioBased(rate)
+                self.assertEqual(
+                    str(error.exception),
+                    "Probability must be in range [0.0, 1.0].",
+                )
 
     def test_probability_sampler_limits(self):
         # Sample one of every 2^64 (= 5e-20) traces. This is the lowest
@@ -305,7 +316,7 @@ class TestSampler(unittest.TestCase):
                 attributes={"sampled": "false"},
             )
             self.assertTrue(sampled_result.decision.is_sampled())
-            self.assertEqual(sampled_result.attributes, {"sampled": "false"})
+            self.assertEqual(sampled_result.attributes, {})
             self.assertEqual(sampled_result.trace_state, trace_state)
 
         with parent_sampling_context(
@@ -325,7 +336,7 @@ class TestSampler(unittest.TestCase):
                 trace_state=trace_state,
             )
             self.assertTrue(sampled_result.decision.is_sampled())
-            self.assertEqual(sampled_result.attributes, {"sampled": "true"})
+            self.assertEqual(sampled_result.attributes, {})
             self.assertEqual(sampled_result.trace_state, trace_state)
 
         with parent_sampling_context(
@@ -392,7 +403,7 @@ class TestSampler(unittest.TestCase):
                 attributes={"sampled": "false"},
             )
             self.assertTrue(sampled_result.decision.is_sampled())
-            self.assertEqual(sampled_result.attributes, {"sampled": "false"})
+            self.assertEqual(sampled_result.attributes, {})
             self.assertEqual(sampled_result.trace_state, trace_state)
 
         with parent_sampling_context(
@@ -412,7 +423,7 @@ class TestSampler(unittest.TestCase):
                 attributes={"sampled": "true"},
             )
             self.assertTrue(sampled_result.decision.is_sampled())
-            self.assertEqual(sampled_result.attributes, {"sampled": "true"})
+            self.assertEqual(sampled_result.attributes, {})
             self.assertEqual(sampled_result.trace_state, trace_state)
 
         with parent_sampling_context(
@@ -463,7 +474,7 @@ class TestSampler(unittest.TestCase):
                 trace_state=trace_state,
             )
             self.assertTrue(sampled_result.decision.is_sampled())
-            self.assertEqual(sampled_result.attributes, {"sampled": "true"})
+            self.assertEqual(sampled_result.attributes, {})
             self.assertIsNone(sampled_result.trace_state)
 
     def test_parent_based_explicit_parent_context(self):

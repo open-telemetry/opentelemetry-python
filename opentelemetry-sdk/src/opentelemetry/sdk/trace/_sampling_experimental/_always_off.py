@@ -12,7 +12,7 @@ from opentelemetry.util.types import Attributes
 from ._composable import ComposableSampler, SamplingIntent
 from ._util import INVALID_THRESHOLD
 
-_intent = SamplingIntent(threshold=INVALID_THRESHOLD, threshold_reliable=False)
+_intent = SamplingIntent(threshold=INVALID_THRESHOLD, adjusted_count_reliable=False)
 
 
 class _ComposableAlwaysOffSampler(ComposableSampler):
@@ -38,7 +38,7 @@ def composable_always_off() -> ComposableSampler:
     """Returns a composable sampler that does not sample any span.
 
     - Always returns a SamplingIntent with no threshold, indicating all spans should be dropped
-    - Sets threshold_reliable to false
+    - Sets adjusted_count_reliable to false
     - Does not add any attributes
     """
     return _always_off

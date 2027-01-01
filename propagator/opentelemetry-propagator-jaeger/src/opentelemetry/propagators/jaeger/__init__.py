@@ -17,6 +17,8 @@ from opentelemetry.propagators.textmap import (
 )
 from opentelemetry.trace import SpanContext, format_span_id, format_trace_id
 
+_HEX_DIGITS = "0123456789abcdefABCDEF"
+
 
 class JaegerPropagator(TextMapPropagator):
     """Propagator for the Jaeger format.
@@ -69,7 +71,7 @@ class JaegerPropagator(TextMapPropagator):
     ) -> None:
         span = trace.get_current_span(context=context)
         span_context = span.get_span_context()
-        if span_context == trace.INVALID_SPAN_CONTEXT:
+        if not span_context.is_valid:
             return
 
         # Non-recording spans do not have a parent; the API Span type does not
@@ -118,7 +120,7 @@ class JaegerPropagator(TextMapPropagator):
         for key in candidates:
             value = _extract_first_element(getter.get(carrier, key))
             if value is not None:
-                pairs.append((key.replace(self.BAGGAGE_PREFIX, ""), value))
+                pairs.append((key.removeprefix(self.BAGGAGE_PREFIX), value))
 
         for baggage_key, value in _limit_baggage_bytes(
             pairs, self.MAX_BAGGAGE_ENTRY_BYTES, self.MAX_BAGGAGE_TOTAL_BYTES
@@ -185,11 +187,19 @@ def _parse_trace_id_header(
     if header is None:
         return invalid_header_result
 
+    # some Jaeger clients URL-encode the header value, including the ":"
+    # delimiter, so decode it when no plain delimiter can be found
+    if ":" not in header:
+        header = urllib.parse.unquote(header)
+
     fields = header.split(":")
     if len(fields) != 4:
         return invalid_header_result
 
     trace_id_str, span_id_str, _parent_id_str, flags_str = fields
+    if not _is_valid_hex_id(trace_id_str, 32) or not _is_valid_hex_id(span_id_str, 16):
+        return invalid_header_result
+
     flags = _int_from_hex_str(flags_str)
     if flags is None:
         return invalid_header_result
@@ -201,6 +211,10 @@ def _parse_trace_id_header(
     if span_id is None:
         span_id = trace.INVALID_SPAN_ID
     return trace_id, span_id, flags
+
+
+def _is_valid_hex_id(identifier: str, max_length: int) -> bool:
+    return 0 < len(identifier) <= max_length and all(char in _HEX_DIGITS for char in identifier)
 
 
 def _int_from_hex_str(identifier: str) -> int | None:

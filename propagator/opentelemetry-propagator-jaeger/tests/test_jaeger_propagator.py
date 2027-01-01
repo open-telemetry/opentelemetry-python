@@ -66,6 +66,14 @@ class TestJaegerPropagator(TestCase):
         self.assertEqual(span_context.trace_id, self.trace_id)
         self.assertEqual(span_context.span_id, self.span_id)
 
+    def test_extract_url_encoded_span(self):
+        # some Jaeger clients URL-encode the ':' delimiter of uber-trace-id
+        old_carrier = {FORMAT.TRACE_ID_KEY: self.serialized_uber_trace_id.replace(":", "%3A")}
+        ctx = FORMAT.extract(old_carrier)
+        span_context = trace_api.get_current_span(ctx).get_span_context()
+        self.assertEqual(span_context.trace_id, self.trace_id)
+        self.assertEqual(span_context.span_id, self.span_id)
+
     def test_missing_carrier(self):
         old_carrier = {}
         ctx = FORMAT.extract(old_carrier)
@@ -136,6 +144,14 @@ class TestJaegerPropagator(TestCase):
         }
         context = FORMAT.extract(old_carrier)
         self.assertDictEqual({"key3": "value3"}, context[_BAGGAGE_KEY])
+
+    def test_extract_strips_only_the_leading_baggage_prefix(self):
+        old_carrier = {
+            FORMAT.TRACE_ID_KEY: self.serialized_uber_trace_id,
+            "uberctx-a-uberctx-b": "value",
+        }
+        context = FORMAT.extract(old_carrier)
+        self.assertDictEqual({"a-uberctx-b": "value"}, context[_BAGGAGE_KEY])
 
     def test_extract_enforces_max_baggage_entries(self):
         old_carrier = {FORMAT.TRACE_ID_KEY: self.serialized_uber_trace_id}
@@ -310,6 +326,10 @@ class TestJaegerPropagator(TestCase):
             "00000000000000000000000000000000:00000000deadbef0:00:00",
             "000000000000000000000000deadbeef:0000000000000000:00:00",
             "000000000000000000000000deadbeef:0000000000000000:00:xyz",
+            f"{(1 << 128):x}:1:0:01",
+            f"1:{(1 << 64):x}:0:01",
+            "+1:1:0:01",
+            " 1:1:0:01",
         ]
         for trace_id_header in trace_id_headers:
             with self.subTest(trace_id_header=trace_id_header):
@@ -318,6 +338,20 @@ class TestJaegerPropagator(TestCase):
 
                 ctx = FORMAT.extract(carrier, orig_ctx)
                 self.assertDictEqual(orig_ctx, ctx)
+
+    def test_extract_invalid_ids_preserves_existing_span(self):
+        existing_span = trace_api.NonRecordingSpan(trace_api.SpanContext(1, 2, is_remote=False))
+        original_context = trace_api.set_span_in_context(existing_span, Context())
+        invalid_headers = (
+            f"{(1 << 128):x}:1:0:01",
+            f"1:{(1 << 64):x}:0:01",
+        )
+
+        for header in invalid_headers:
+            with self.subTest(header=header):
+                extracted_context = FORMAT.extract({FORMAT.TRACE_ID_KEY: header}, original_context)
+
+                self.assertIs(trace_api.get_current_span(extracted_context), existing_span)
 
     def test_extract_invalid_uber_trace_id_header_to_implicit_ctx(self):
         trace_id_headers = [
@@ -340,3 +374,19 @@ class TestJaegerPropagator(TestCase):
         with trace_api.use_span(span, end_on_exit=True):
             with self.assertNotRaises(Exception):
                 FORMAT.inject({}, setter=mock_setter)
+
+    def test_inject_invalid_span_context(self):
+        """Do not inject when SpanContext is invalid even if not equal to INVALID_SPAN_CONTEXT."""
+        invalid_contexts = [
+            trace_api.SpanContext(trace_id=0, span_id=0, is_remote=True),
+            trace_api.SpanContext(trace_id=0, span_id=123, is_remote=False),
+            trace_api.SpanContext(trace_id=123, span_id=0, is_remote=False),
+            trace_api.SpanContext(trace_id=0, span_id=0, is_remote=True, trace_flags=trace_api.TraceFlags(1)),
+        ]
+        for span_context in invalid_contexts:
+            with self.subTest(span_context=span_context):
+                carrier: dict[str, str] = {}
+                span = trace_api.NonRecordingSpan(span_context)
+                ctx = trace_api.set_span_in_context(span)
+                FORMAT.inject(carrier, context=ctx)
+                self.assertEqual(carrier, {})
