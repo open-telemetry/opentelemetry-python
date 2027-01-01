@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from opentelemetry.attributes import BoundedAttributes
-from opentelemetry.context import attach, detach, get_current, set_value
+from opentelemetry.context import Context, attach, detach, get_current, set_value
 from opentelemetry.logs import LogRecord, SeverityNumber
 from opentelemetry.sdk.environment_variables import (
     OTEL_EXPERIMENTAL_RESOURCE_DETECTORS,
@@ -32,7 +32,16 @@ from opentelemetry.sdk.logs._internal import (
     _RuleBasedLoggerConfigurator,
     create_logger_metrics,
 )
+from opentelemetry.sdk.logs._processors_experimental import (
+    EventToSpanEventBridgeLogRecordProcessor,
+)
+from opentelemetry.sdk.logs.export import (
+    InMemoryLogRecordExporter,
+    SimpleLogRecordProcessor,
+)
 from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.sampling import ALWAYS_OFF, AlwaysRecordSampler
 from opentelemetry.sdk.util.instrumentation import (
     InstrumentationScope,
     _scope_name_matches_glob,
@@ -40,8 +49,10 @@ from opentelemetry.sdk.util.instrumentation import (
 from opentelemetry.semconv.attributes import exception_attributes
 from opentelemetry.trace import (
     NonRecordingSpan,
+    Span,
     SpanContext,
     TraceFlags,
+    get_current_span,
     set_span_in_context,
 )
 
@@ -285,6 +296,132 @@ class TestLoggerProvider(unittest.TestCase):
         scope = InstrumentationScope("foo", "1.0")
         result = configurator(scope)
         self.assertFalse(result.is_enabled)
+
+
+class TestEventToSpanEventBridgeLogRecordProcessor(unittest.TestCase):
+    def setUp(self):
+        tracer_provider = TracerProvider()
+        self.addCleanup(tracer_provider.shutdown)
+        self.tracer = tracer_provider.get_tracer(__name__)
+        provider = LoggerProvider()
+        self.addCleanup(provider.shutdown)
+        self.bridge = EventToSpanEventBridgeLogRecordProcessor()
+        self.exporter = InMemoryLogRecordExporter()
+        provider.add_log_record_processor(self.bridge)
+        provider.add_log_record_processor(SimpleLogRecordProcessor(self.exporter))
+        self.logger = provider.get_logger(__name__)
+
+    def test_enabled_requires_event_name(self):
+        self.assertFalse(self.bridge.enabled())
+        self.assertFalse(self.bridge.enabled(event_name=""))
+        self.assertTrue(self.bridge.enabled(event_name="order.created"))
+
+    def test_event_and_original_log(self):
+        attributes = {"order.id": 42, "items": ("a", "b")}
+        with self.tracer.start_as_current_span("checkout") as span:
+            record = LogRecord(
+                event_name="order.created",
+                timestamp=123,
+                observed_timestamp=456,
+                attributes=attributes,
+                body="Order created",
+                severity_number=SeverityNumber.INFO,
+            )
+            self.logger.emit(record)
+
+        (event,) = span.events
+        self.assertEqual(event.name, "order.created")
+        self.assertEqual(event.timestamp, 123)
+        self.assertEqual(event.attributes, attributes)
+        logs = self.exporter.get_finished_logs()
+        self.assertEqual(len(logs), 1)
+        self.assertIs(logs[0].log_record, record)
+        self.assertEqual(record.body, "Order created")
+        self.assertEqual(record.attributes, attributes)
+        self.assertEqual(record.event_name, "order.created")
+
+    def test_timestamp_fallback(self):
+        for timestamp, expected in ((None, 456), (0, 0)):
+            with self.subTest(timestamp=timestamp), self.tracer.start_as_current_span("test") as span:
+                self.logger.emit(event_name="event", timestamp=timestamp, observed_timestamp=456)
+                self.assertEqual(span.events[0].timestamp, expected)
+
+    def test_explicit_context_with_unsampled_recording_span(self):
+        provider = TracerProvider(sampler=AlwaysRecordSampler(ALWAYS_OFF))
+        self.addCleanup(provider.shutdown)
+        with (
+            provider.get_tracer(__name__).start_as_current_span("target") as target,
+            self.tracer.start_as_current_span("ambient", context=Context()) as ambient,
+        ):
+            self.logger.emit(event_name="event", context=set_span_in_context(target))
+        self.assertFalse(target.get_span_context().trace_flags.sampled)
+        self.assertEqual([event.name for event in target.events], ["event"])
+        self.assertFalse(ambient.events)
+
+    def test_missing_event_name(self):
+        with self.tracer.start_as_current_span("test") as span:
+            for name in (None, ""):
+                self.logger.emit(event_name=name, body="ordinary log")
+        self.assertFalse(span.events)
+        self.assertEqual(len(self.exporter.get_finished_logs()), 2)
+
+    def test_missing_or_non_recording_span(self):
+        self.logger.emit(event_name="no.span")
+        with self.tracer.start_as_current_span("test") as span:
+            non_recording = NonRecordingSpan(span.get_span_context())
+            with patch.object(non_recording, "add_event") as add_event:
+                self.logger.emit(event_name="non.recording", context=set_span_in_context(non_recording))
+                add_event.assert_not_called()
+        self.assertFalse(span.events)
+        self.assertEqual(len(self.exporter.get_finished_logs()), 2)
+
+    def test_span_ends_before_log_is_emitted(self):
+        with self.tracer.start_as_current_span("test") as span:
+            record = LogRecord(event_name="ended")
+
+        self.assertIs(get_current_span(record.context), span)
+        with patch.object(span, "add_event") as add_event:
+            self.logger.emit(record)
+            add_event.assert_not_called()
+        self.assertFalse(span.events)
+        self.assertEqual(len(self.exporter.get_finished_logs()), 1)
+
+    def test_mismatched_ids(self):
+        with self.tracer.start_as_current_span("test") as span:
+            for field in ("trace_id", "span_id"):
+                with self.subTest(field=field):
+                    record = LogRecord(event_name="event")
+                    setattr(record, field, 2 if getattr(record, field) == 1 else 1)
+                    self.logger.emit(record)
+                    self.assertFalse(span.events)
+
+    def test_matching_invalid_ids(self):
+        span = Mock(spec=Span)
+        span.is_recording.return_value = True
+        for trace_id, span_id in ((0, 1), (1, 0)):
+            with self.subTest(trace_id=trace_id, span_id=span_id):
+                span.get_span_context.return_value = SpanContext(trace_id, span_id, is_remote=False)
+                self.logger.emit(event_name="event", context=set_span_in_context(span))
+                span.add_event.assert_not_called()
+
+    def test_span_error_does_not_interrupt_log_processing(self):
+        with (
+            self.tracer.start_as_current_span("test") as span,
+            patch.object(span, "add_event", side_effect=RuntimeError("failed")),
+            self.assertLogs("opentelemetry.sdk.logs._processors_experimental", level="ERROR"),
+        ):
+            self.logger.emit(event_name="event")
+        self.assertEqual([log.log_record.event_name for log in self.exporter.get_finished_logs()], ["event"])
+
+    def test_lifecycle(self):
+        self.assertTrue(self.bridge.force_flush())
+        self.bridge.shutdown()
+        self.bridge.shutdown()
+        self.assertFalse(self.bridge.enabled(event_name="event"))
+        with self.tracer.start_as_current_span("test") as span:
+            self.logger.emit(event_name="event")
+        self.assertFalse(span.events)
+        self.assertEqual(len(self.exporter.get_finished_logs()), 1)
 
 
 class TestReadableLogRecord(unittest.TestCase):
@@ -610,6 +747,129 @@ class TestLogger(unittest.TestCase):
         provider.add_log_record_processor(p2)
         logger = provider.get_logger("test")
         self.assertTrue(logger.enabled())
+
+    def test_emit_minimum_severity_filtering(self):
+        cases = (
+            (None, True),
+            (SeverityNumber.UNSPECIFIED, True),
+            (SeverityNumber.INFO4, False),
+            (SeverityNumber.WARN, True),
+            (SeverityNumber.ERROR, True),
+        )
+        for minimum_severity in (SeverityNumber.UNSPECIFIED, SeverityNumber.WARN):
+            for severity_number, expected in cases:
+                for input_kind in ("kwargs", "log_record", "read_write_log_record"):
+                    with self.subTest(
+                        minimum_severity=minimum_severity,
+                        severity_number=severity_number,
+                        input_kind=input_kind,
+                    ):
+                        logger, processor = self._get_logger()
+                        logger._set_logger_config(_LoggerConfig(minimum_severity=minimum_severity))
+                        if input_kind == "kwargs":
+                            logger.emit(body="a log line", severity_number=severity_number)
+                        else:
+                            record = LogRecord(body="a log line", severity_number=severity_number)
+                            logger.emit(ReadWriteLogRecord(record) if input_kind == "read_write_log_record" else record)
+
+                        if expected or minimum_severity == SeverityNumber.UNSPECIFIED:
+                            processor.on_emit.assert_called_once()
+                        else:
+                            processor.enabled.assert_not_called()
+                            processor.on_emit.assert_not_called()
+
+    def test_emit_minimum_severity_and_trace_based_filtering(self):
+        cases = (
+            (SeverityNumber.INFO4, TraceFlags(TraceFlags.SAMPLED), False),
+            (SeverityNumber.WARN, TraceFlags.get_default(), False),
+            (SeverityNumber.WARN, TraceFlags(TraceFlags.SAMPLED), True),
+            (SeverityNumber.UNSPECIFIED, TraceFlags.get_default(), False),
+            (SeverityNumber.UNSPECIFIED, TraceFlags(TraceFlags.SAMPLED), True),
+        )
+        for severity_number, trace_flags, expected in cases:
+            with self.subTest(severity_number=severity_number, trace_flags=trace_flags):
+                logger, processor = self._get_logger()
+                logger._set_logger_config(_LoggerConfig(minimum_severity=SeverityNumber.WARN, trace_based=True))
+                context = set_span_in_context(
+                    NonRecordingSpan(SpanContext(1, 1, is_remote=False, trace_flags=trace_flags))
+                )
+
+                logger.emit(LogRecord(body="a log line", severity_number=severity_number, context=context))
+
+                if expected:
+                    processor.on_emit.assert_called_once()
+                else:
+                    processor.on_emit.assert_not_called()
+
+    def test_emit_trace_based_filtering(self):
+        cases = (
+            ("unsampled", 1, 1, TraceFlags.get_default(), False),
+            ("sampled", 1, 1, TraceFlags(TraceFlags.SAMPLED), True),
+            ("without_span", 1, 0, TraceFlags.get_default(), True),
+            ("span_without_valid_trace", 0, 1, TraceFlags.get_default(), True),
+            ("other_flags_unsampled", 1, 1, TraceFlags(2), False),
+            ("other_flags_sampled", 1, 1, TraceFlags(3), True),
+            ("negative_span_id", 1, -1, TraceFlags.get_default(), True),
+            ("oversized_span_id", 1, 2**64, TraceFlags.get_default(), True),
+            ("maximum_span_id", 1, 2**64 - 1, TraceFlags.get_default(), False),
+        )
+        for trace_based in (False, True):
+            for name, trace_id, span_id, trace_flags, expected in cases:
+                context = set_span_in_context(
+                    NonRecordingSpan(SpanContext(trace_id, span_id, is_remote=False, trace_flags=trace_flags))
+                )
+                for input_kind in ("kwargs", "log_record", "read_write_log_record"):
+                    with self.subTest(trace_based=trace_based, context=name, input_kind=input_kind):
+                        logger, processor = self._get_logger()
+                        processor.enabled.return_value = True
+                        logger._set_logger_config(_LoggerConfig(trace_based=trace_based))
+                        if input_kind == "kwargs":
+                            logger.emit(body="a log line", context=context)
+                        else:
+                            record = LogRecord(body="a log line", context=context)
+                            if input_kind == "read_write_log_record":
+                                logger.emit(ReadWriteLogRecord(record))
+                            else:
+                                logger.emit(record)
+
+                        self.assertEqual(logger.enabled(context=context), expected or not trace_based)
+                        if expected or not trace_based:
+                            processor.on_emit.assert_called_once()
+                        else:
+                            processor.enabled.assert_not_called()
+                            processor.on_emit.assert_not_called()
+
+    def test_emit_trace_based_uses_current_context(self):
+        logger, processor = self._get_logger()
+        logger._set_logger_config(_LoggerConfig(trace_based=True))
+        token = attach(
+            set_span_in_context(
+                NonRecordingSpan(SpanContext(1, 1, is_remote=False, trace_flags=TraceFlags.get_default()))
+            )
+        )
+        try:
+            logger.emit(body="a log line")
+        finally:
+            detach(token)
+
+        processor.on_emit.assert_not_called()
+
+    def test_emit_trace_based_preserves_explicit_empty_context(self):
+        logger, processor = self._get_logger()
+        logger._set_logger_config(_LoggerConfig(trace_based=True))
+        context = Context()
+        token = attach(
+            set_span_in_context(
+                NonRecordingSpan(SpanContext(1, 1, is_remote=False, trace_flags=TraceFlags.get_default()))
+            )
+        )
+        try:
+            logger.emit(body="a log line", context=context)
+        finally:
+            detach(token)
+
+        processor.on_emit.assert_called_once()
+        self.assertIs(processor.on_emit.call_args.args[0].log_record.context, context)
 
     def test_emit_skipped_when_all_processors_disabled(self):  # pylint: disable=no-self-use
         provider = LoggerProvider()

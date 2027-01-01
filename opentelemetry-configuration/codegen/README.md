@@ -19,12 +19,24 @@ Unrestricted schemas (`additionalProperties: true`), including the root
 remain valid. Component schemas with object-or-null additional properties use
 `dict[str, dict[str, Any] | None]`.
 
+## Field presence
+
+The template applies `@_track_set_fields` to each generated dataclass.
+Optional fields use class-level `None` defaults, so an omitted field can be
+read as `None` without storing it on the instance. Passing or assigning
+`None` explicitly stores the field on the instance.
+
+Use `_conversion._asdict_exclude_unset(model)` to read only supplied fields
+recursively. Standard `dataclasses.asdict()` still includes all defaults.
+The helper uses Python field names and reflects values after conversion,
+including empty objects created from null component selections.
+
 ## Usage
 
 Templates are applied automatically when regenerating models:
 
 ```sh
-tox -e generate-config-from-jsonschema
+tox -e generate-config-models
 ```
 
 The template directory is configured in `pyproject.toml` under `[tool.datamodel-codegen]`.

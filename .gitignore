@@ -71,3 +71,4 @@ scripts/semconv/semantic-conventions
 
 # Benchmark result files
 *-benchmark.json
+.asv/

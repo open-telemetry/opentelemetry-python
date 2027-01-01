@@ -1,0 +1,1 @@
+`opentelemetry-configuration`: percent-decode `file://` output_stream paths for otlp_file exporters
