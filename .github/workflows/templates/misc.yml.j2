@@ -47,7 +47,9 @@ jobs:
       && github.actor != 'otelbot[bot]' && github.event_name == 'pull_request'
     {%- endif %}
     {%- if job_data == "fuzz" %}
-    if: github.event_name == 'merge_group'
+    if: |
+      github.event_name == 'merge_group' ||
+      contains(github.event.pull_request.labels.*.name, 'fuzz')
     {%- endif %}
     {%- if job_data == "docs" %}
     if: |

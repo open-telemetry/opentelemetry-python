@@ -16,8 +16,9 @@ uv run tox -e fuzz
 ```
 
 This runs every target for 30 seconds. Extra libFuzzer flags can be passed through and override the
-defaults, e.g. `uv run tox -e fuzz -- -max_total_time=300`. In CI, this environment only runs in the
-merge queue.
+defaults, e.g. `uv run tox -e fuzz -- -max_total_time=300`. In CI, this environment runs in
+the merge queue and on pull requests with the `fuzz` label. Adding the label does not start a run by
+itself; it takes effect on the next push.
 
 A target can also be run directly with the `fuzz` dependency group:
 
