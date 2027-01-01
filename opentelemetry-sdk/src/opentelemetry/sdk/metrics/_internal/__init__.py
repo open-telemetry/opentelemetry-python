@@ -533,6 +533,16 @@ class MeterProvider(APIMeterProvider):
         self._shutdown = False
         self._meter_configurator = _meter_configurator or _default_meter_configurator
 
+        # Child hooks run in registration order. Reset the provider before readers restart.
+        if hasattr(os, "register_at_fork"):
+            weak_at_fork = weakref.WeakMethod(self._handle_fork)
+
+            def _after_in_child() -> None:
+                if at_fork := weak_at_fork():
+                    at_fork()
+
+            os.register_at_fork(after_in_child=_after_in_child)
+
         for metric_reader in self._metric_readers:
             with self._all_metric_readers_lock:
                 if metric_reader in self._all_metric_readers:
@@ -546,20 +556,28 @@ class MeterProvider(APIMeterProvider):
             metric_reader._set_collect_callback(self._measurement_consumer.collect)
             metric_reader._set_meter_provider(self)
 
-        if hasattr(os, "register_at_fork"):
-            weak_at_fork = weakref.WeakMethod(self._handle_fork)
-
-            def _after_in_child() -> None:
-                if at_fork := weak_at_fork():
-                    at_fork()
-
-            os.register_at_fork(after_in_child=_after_in_child)
-
     def _handle_fork(self) -> None:
         self._lock = Lock()
         self._meter_lock = Lock()
         type(self)._all_metric_readers_lock = Lock()
         self._update_resource(_get_process_dependent_resource())
+        if not self._shutdown:
+            self._restart_unregistered_periodic_readers()
+
+    def _restart_unregistered_periodic_readers(self) -> None:
+        # If a fork occurred after _collect was bound but before the reader's
+        # late fork hook was registered, restart it here after consumer and
+        # provider locks have been reset.
+        pid = os.getpid()
+        consumer = self._measurement_consumer
+        readers = (
+            consumer._reader_storages  # pylint: disable=protected-access
+            if isinstance(consumer, SynchronousMeasurementConsumer)
+            else self._metric_readers
+        )
+        for metric_reader in readers:
+            if restart := getattr(metric_reader, "_restart_after_provider_fork", None):
+                restart(pid)
 
     def _set_meter_configurator(self, *, meter_configurator: _MeterConfiguratorT):
         """Set a new MeterConfigurator for this MeterProvider.

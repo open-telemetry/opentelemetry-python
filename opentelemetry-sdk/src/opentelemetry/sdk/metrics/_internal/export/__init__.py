@@ -420,6 +420,9 @@ class MetricReader(ABC):
     ) -> None:
         """This function is internal to the SDK. It should not be called or overridden by users"""
         self._collect = func
+        if func is not None and isinstance(self, PeriodicExportingMetricReader):
+            # pylint: disable=no-member
+            self._register_child_restart()
 
     @abstractmethod
     def _receive_metrics(
@@ -546,6 +549,9 @@ class PeriodicExportingMetricReader(MetricReader):
         self._shutdown_event = Event()
         self._shutdown_once = Once()
         self._daemon_thread = None
+        self._child_restart_lock = Lock()
+        self._child_restart_registered = False
+        self._child_restart_pid: int | None = None
         if self._export_interval_millis <= 0:
             raise ValueError(
                 f"interval value {self._export_interval_millis} is invalid and needs to be larger than zero."
@@ -554,22 +560,78 @@ class PeriodicExportingMetricReader(MetricReader):
             raise ValueError(f"timeout value {self._export_timeout_millis} is invalid and needs to be non-negative.")
 
         if self._export_interval_millis < math.inf:
-            self._daemon_thread = Thread(
-                name="OtelPeriodicExportingMetricReader",
-                target=self._ticker,
-                daemon=True,
-            )
-            self._daemon_thread.start()
-            if hasattr(os, "register_at_fork"):
-                weak_at_fork = weakref.WeakMethod(self._at_fork_reinit)
+            self._start_daemon_thread()
 
-                def _after_in_child() -> None:
-                    if at_fork := weak_at_fork():
-                        at_fork()
+        if hasattr(os, "register_at_fork"):
+            weak_at_fork = weakref.WeakMethod(self._handle_fork)
 
-                os.register_at_fork(after_in_child=_after_in_child)
+            def _after_in_child() -> None:
+                if at_fork := weak_at_fork():
+                    at_fork()
 
-    def _at_fork_reinit(self):
+            os.register_at_fork(after_in_child=_after_in_child)
+
+    def _handle_fork(self) -> None:
+        self._export_lock = Lock()
+        if self._child_restart_lock.acquire(blocking=False):
+            self._child_restart_lock.release()
+        else:
+            # A vanished parent thread may have died mid-registration;
+            # replace the lock so child callback binding cannot deadlock.
+            self._child_restart_lock = Lock()
+        # The event's condition can be locked by a vanished parent thread.
+        shutdown_event = Event()
+        if self._shutdown:
+            shutdown_event.set()
+            self._shutdown_event = shutdown_event
+            return
+        self._shutdown_event = shutdown_event
+        if self._export_interval_millis < math.inf and not self._child_restart_registered and self._collect is None:
+            self._start_daemon_thread()
+
+    def _register_child_restart(self) -> None:
+        # Readers are constructed before the consumer. Register startup only
+        # after its child hook has been registered, including for added readers.
+        if self._daemon_thread is None or not hasattr(os, "register_at_fork"):
+            return
+
+        with self._child_restart_lock:
+            if self._child_restart_registered:
+                return
+            weak_reader = weakref.ref(self)
+
+            def _after_in_child() -> None:
+                # pylint: disable=protected-access
+                if reader := weak_reader():
+                    # Record that this hook is actually registered in the child's
+                    # atfork list, even if the parent forked before setting the
+                    # flag after os.register_at_fork returned.
+                    reader._child_restart_registered = True
+                    if (
+                        reader._collect is not None
+                        and not reader._shutdown
+                        and reader._child_restart_pid != os.getpid()
+                    ):
+                        reader._child_restart_pid = os.getpid()
+                        reader._start_daemon_thread()
+
+            os.register_at_fork(after_in_child=_after_in_child)
+            self._child_restart_registered = True
+
+    def _restart_after_provider_fork(self, pid: int) -> None:
+        # Restart an attached reader if a fork occurred after _collect was bound
+        # but before its late fork hook was registered.
+        if (
+            not self._child_restart_registered
+            and self._collect is not None
+            and not self._shutdown
+            and self._export_interval_millis < math.inf
+            and self._child_restart_pid != pid
+        ):
+            self._child_restart_pid = pid
+            self._start_daemon_thread()
+
+    def _start_daemon_thread(self) -> None:
         self._daemon_thread = Thread(
             name="OtelPeriodicExportingMetricReader",
             target=self._ticker,
