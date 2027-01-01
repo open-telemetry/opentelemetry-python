@@ -5,15 +5,20 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterable, Iterator
 from contextvars import Token
+from typing import Any, Generic, Protocol, TypeVar, cast
 from uuid import uuid4
 
 # pylint: disable=wrong-import-position
 from opentelemetry.context.context import Context, _RuntimeContext
 from opentelemetry.context.contextvars_context import ContextVarsRuntimeContext
 from opentelemetry.environment_variables import OTEL_PYTHON_CONTEXT
+from opentelemetry.util._decorator import _agnosticcontextmanager
 
 logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 
 def _load_runtime_context() -> _RuntimeContext:
@@ -92,6 +97,131 @@ def set_value(key: str, value: object, context: Context | None = None) -> Contex
     return Context(new_values)
 
 
+class ContextKey(Generic[_T]):
+    """A typed key for storing and retrieving values in an OpenTelemetry ``Context``.
+
+    Provides ``.get()``, ``.set()``, and ``.use()`` methods with static type
+    safety, default values, and absent-vs-``None`` semantics. Each instance
+    allocates a unique underlying key via :func:`create_key`.
+    """
+
+    __slots__ = ("_default", "_key", "_name")
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        default: _T,
+    ) -> None:
+        self._name = name
+        self._key = create_key(name)
+        self._default: _T = default
+
+    @property
+    def name(self) -> str:
+        """The human-readable name of this key."""
+        return self._name
+
+    @property
+    def key(self) -> str:
+        """The underlying string key stored in ``Context``."""
+        return self._key
+
+    @property
+    def default(self) -> _T:
+        """The default value returned when this key is absent from a ``Context``."""
+        return self._default
+
+    def get(self, context: Context | None = None) -> _T:
+        """Retrieve this key's value from ``context`` (or the current Context).
+
+        Args:
+            context: Context to read from; if None, reads :func:`get_current`.
+
+        Returns:
+            The stored value if present, otherwise :attr:`default`.
+        """
+        target = get_current() if context is None else context
+        return cast("_T", target.get(self._key, self._default))
+
+    def set(self, value: _T, context: Context | None = None) -> Context:
+        """Return a new ``Context`` with this key set to ``value``.
+
+        Does not attach the returned ``Context``; pass it to :func:`use_context`
+        or :func:`attach`, or use :meth:`use` for scoped activation.
+
+        Args:
+            value: The value to associate with this key.
+            context: Context to copy; if None, copies :func:`get_current`.
+
+        Returns:
+            A new immutable ``Context`` containing ``value``.
+        """
+        return set_value(self._key, value, context=context)
+
+    @_agnosticcontextmanager
+    def use(self, value: _T, context: Context | None = None) -> Iterator[Context]:
+        """Activate a ``Context`` with this key set to ``value`` for a ``with`` block or decorated function.
+
+        Supports both synchronous and ``async def`` functions when used as a
+        decorator. Do not hold this context manager open across a ``yield`` in
+        a generator or async generator.
+
+        Args:
+            value: The value to associate with this key while active.
+            context: Base context to copy; if None, copies :func:`get_current`.
+
+        Yields:
+            The newly activated ``Context``.
+        """
+        with use_context(self.set(value, context=context)) as ctx:
+            yield ctx
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, ContextKey):
+            return self._key == other._key
+        return NotImplemented
+
+    def __hash__(self) -> int:
+        return hash(self._key)
+
+    def __repr__(self) -> str:
+        return f"ContextKey(name={self._name!r}, key={self._key!r})"
+
+
+class _ContextValues(Protocol):
+    def __len__(self) -> int: ...
+
+    def items(self) -> Iterable[tuple[str | ContextKey[Any], object]]: ...
+
+
+def set_values(
+    values: _ContextValues,
+    context: Context | None = None,
+) -> Context:
+    """Return a new ``Context`` with multiple entries set in a single copy.
+
+    Args:
+        values: A ``dict`` or ``Mapping`` whose keys are ``str`` (such as from
+            :func:`create_key`) or :class:`ContextKey` instances. Unlike
+            :meth:`ContextKey.set`, values are not statically type-checked
+            against each :class:`ContextKey`'s type parameter.
+        context: The context to copy; if None, the current context is used.
+
+    Returns:
+        A new ``Context`` containing all entries from ``values`` (or ``context``
+        unchanged when ``values`` is empty).
+    """
+    target = get_current() if context is None else context
+    if not values:
+        return target
+    updates = {
+        key.key if isinstance(key, ContextKey) else key: value
+        for key, value in values.items()
+    }
+    return Context(target, **updates)
+
+
 def get_current() -> Context:
     """To access the context associated with program execution,
     the Context API provides a function which takes no arguments
@@ -140,6 +270,28 @@ def detach(token: Token[Context]) -> None:
         logger.exception("Failed to detach context")
 
 
+@_agnosticcontextmanager
+def use_context(context: Context) -> Iterator[Context]:
+    """Activate ``context`` for the duration of a ``with`` block or decorated function.
+
+    Supports both synchronous and ``async def`` functions when used as a
+    decorator. Do not hold this context manager open across a ``yield`` in a
+    generator or async generator, as detaching after ``yield`` can leak context
+    to the consumer or fail when finalized in another task.
+
+    Args:
+        context: The Context to activate.
+
+    Yields:
+        The activated ``context``.
+    """
+    token = attach(context)
+    try:
+        yield context
+    finally:
+        detach(token)
+
+
 # FIXME This is a temporary location for the suppress instrumentation key.
 # Once the decision around how to suppress instrumentation is made in the
 # spec, this key should be moved accordingly.
@@ -149,10 +301,13 @@ _SUPPRESS_HTTP_INSTRUMENTATION_KEY = create_key("suppress_http_instrumentation")
 
 __all__ = [
     "Context",
+    "ContextKey",
     "attach",
     "create_key",
     "detach",
     "get_current",
     "get_value",
     "set_value",
+    "set_values",
+    "use_context",
 ]
