@@ -3300,6 +3300,10 @@ docs = [
     { name = "sphinx-autodoc-typehints" },
     { name = "sphinx-rtd-theme" },
 ]
+docstring-check = [
+    { name = "griffe" },
+    { name = "toml" },
+]
 generate-config-models = [
     { name = "datamodel-code-generator", version = "0.92.0", source = { registry = "https://pypi.org/simple" }, extra = ["ruff"], marker = "python_full_version < '3.11'" },
     { name = "datamodel-code-generator", version = "0.115.0", source = { registry = "https://pypi.org/simple" }, extra = ["ruff"], marker = "python_full_version >= '3.11'" },
@@ -3342,6 +3346,7 @@ spellcheck = [
     { name = "codespell" },
 ]
 test-scripts = [
+    { name = "griffe" },
     { name = "pytest" },
     { name = "toml" },
 ]
@@ -3502,6 +3507,10 @@ docs = [
     { name = "sphinx-autodoc-typehints", specifier = "==3.0.1" },
     { name = "sphinx-rtd-theme", specifier = "==3.1.1" },
 ]
+docstring-check = [
+    { name = "griffe", specifier = "~=1.15" },
+    { name = "toml" },
+]
 generate-config-models = [{ name = "datamodel-code-generator", extras = ["ruff"] }]
 generate-workflows = [
     { name = "jinja2" },
@@ -3531,6 +3540,7 @@ pytest = [{ name = "pytest", specifier = "==9.0.3" }]
 shellcheck = [{ name = "shellcheck-py" }]
 spellcheck = [{ name = "codespell" }]
 test-scripts = [
+    { name = "griffe", specifier = "~=1.15" },
     { name = "pytest", specifier = "==9.0.3" },
     { name = "toml" },
 ]
