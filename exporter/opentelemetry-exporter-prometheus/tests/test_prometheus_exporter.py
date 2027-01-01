@@ -1196,8 +1196,7 @@ class TestHttpServerPrometheusMetricReader(TestCase):
                 self.assertNotIn(reader._collector, REGISTRY._collector_to_names)
                 server.shutdown.assert_called_once_with()
                 server.server_close.assert_called_once_with()
-                thread.join.assert_called_once()
-                self.assertTrue(0 < thread.join.call_args.kwargs["timeout"] <= 5)
+                thread.join.assert_called_once_with()
 
     @patch("opentelemetry.exporter.prometheus.start_http_server", return_value=(Mock(), Mock()))
     def test_serves_reader_registry(self, mock_start_http_server: Mock) -> None:

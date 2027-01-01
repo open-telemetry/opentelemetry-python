@@ -16,22 +16,19 @@ metrics to `Prometheus`_.
 
 .. code:: python
 
-    from prometheus_client import start_http_server
-
-    from opentelemetry.exporter.prometheus import PrometheusMetricReader
-    from opentelemetry.metrics import get_meter_provider, set_meter_provider
+    from opentelemetry.exporter.prometheus import HttpServerPrometheusMetricReader
+    from opentelemetry.metrics import set_meter_provider
     from opentelemetry.sdk.metrics import MeterProvider
 
-    # Start Prometheus client
-    start_http_server(port=8000, addr="localhost")
-
-    # Exporter to export metrics to Prometheus
-    prefix = "MyAppPrefix"
-    reader = PrometheusMetricReader(prefix=prefix)
+    # The reader starts an HTTP server to expose metrics to Prometheus.
+    reader = HttpServerPrometheusMetricReader(
+        port=8000, addr="localhost", prefix="MyAppPrefix"
+    )
+    provider = MeterProvider(metric_readers=[reader])
+    set_meter_provider(provider)
 
     # Meter is responsible for creating and recording metrics
-    set_meter_provider(MeterProvider(metric_readers=[reader]))
-    meter = get_meter_provider().get_meter("myapp", "0.1.2")
+    meter = provider.get_meter("myapp", "0.1.2")
 
     counter = meter.create_counter(
         "requests",
@@ -45,7 +42,8 @@ metrics to `Prometheus`_.
     labels = {"environment": "staging"}
 
     counter.add(25, labels)
-    input("Press any key to exit...")
+    input("Press Enter to exit...")
+    provider.shutdown()  # Stops the reader's HTTP server.
 
 API
 ---
@@ -57,7 +55,6 @@ from itertools import chain
 from json import dumps
 from logging import getLogger
 from threading import Lock
-from time import time_ns
 from typing import (
     Any,
     TypeVar,
@@ -318,15 +315,14 @@ class PrometheusMetricReader(MetricReader):
         self._collector.add_metrics_data(metrics_data)
 
     def shutdown(self, timeout_millis: float = 30_000, **kwargs) -> None:
-        deadline_ns = time_ns() + int(timeout_millis * 10**6)
         with self._shutdown_lock:
             if self._shutdown:
                 _logger.warning("Can't shutdown multiple times")
                 return
             self._shutdown = True
-        self._shutdown_impl(deadline_ns)
+        self._shutdown_impl()
 
-    def _shutdown_impl(self, deadline_ns: int) -> None:
+    def _shutdown_impl(self) -> None:
         self._registry.unregister(self._collector)
 
 
@@ -551,18 +547,17 @@ class HttpServerPrometheusMetricReader(PrometheusMetricReader):
             self._registry.unregister(self._collector)
             raise
 
-    def _shutdown_impl(self, deadline_ns: int) -> None:
-        super()._shutdown_impl(deadline_ns)
+    def _shutdown_impl(self) -> None:
+        super()._shutdown_impl()
         self._server.shutdown()
         self._server.server_close()
-        self._server_thread.join(timeout=max(0.0, (deadline_ns - time_ns()) / 10**9))
+        self._server_thread.join()
 
 
 class _AutoPrometheusMetricReader(HttpServerPrometheusMetricReader):
-    """Thin wrapper around PrometheusMetricReader used for the opentelemetry_metrics_exporter entry point.
+    """Wraps HttpServerPrometheusMetricReader for the opentelemetry_metrics_exporter entry point.
 
-    This allows users to use the prometheus exporter with opentelemetry-instrument. It handles
-    starting the Prometheus http server on the the correct port and host.
+    Reads the HTTP server host and port from environment variables for opentelemetry-instrument.
     """
 
     def __init__(self) -> None:
