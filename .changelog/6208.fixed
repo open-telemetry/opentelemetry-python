@@ -1,0 +1,1 @@
+`opentelemetry-exporter-zipkin-json`: fix export of bytes attribute values
