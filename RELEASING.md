@@ -1,5 +1,16 @@
 # Release instructions
 
+## Adding a distribution to the release
+
+In the root `pyproject.toml`, ensure the package directory matches a
+`[tool.uv.workspace]` member pattern and add its `[project].name` to either
+`stable` or `prerelease` under `[tool.opentelemetry.release]`. Set its Hatch version
+file to the same version as the other packages in that group.
+
+The release scripts and `./scripts/build.sh` use these same groups. Packages
+excluded from the uv lock can still ship. Mark internal workspace tools with
+the `Private :: Do Not Upload` classifier to keep them out of both groups.
+
 ## Preparing a new major or minor release
 
 * Run the [Prepare release branch workflow](https://github.com/open-telemetry/opentelemetry-python/actions/workflows/prepare-release-branch.yml).
