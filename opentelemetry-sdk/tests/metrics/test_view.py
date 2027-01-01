@@ -144,6 +144,7 @@ class TestView(TestCase):
 
     def test_view_name(self):
         for wildcard_name in (
+            "*",
             "instrument_name*",
             "*instrument_name",
             "instrument?name",
@@ -156,7 +157,7 @@ class TestView(TestCase):
             with self.subTest(wildcard_name=wildcard_name):
                 with self.assertRaisesRegex(
                     Exception,
-                    r"View name declared with wildcard characters in instrument_name",
+                    r"View name requires an explicit instrument_name without wildcard characters",
                 ):
                     View(name="name", instrument_name=wildcard_name)
 
@@ -188,14 +189,14 @@ class TestView(TestCase):
             with self.subTest(name=name, **kwargs):
                 with self.assertRaisesRegex(
                     Exception,
-                    rf"View {name} specifies a name but no instrument_name, which may select multiple instruments",
+                    rf"View {name} requires an explicit instrument_name without wildcard characters",
                 ):
                     View(name=name, **kwargs)
 
         with self.subTest(case="meter_provider"):
             with self.assertRaisesRegex(
                 Exception,
-                r"View name specifies a name but no instrument_name, which may select multiple instruments",
+                r"View name requires an explicit instrument_name without wildcard characters",
             ):
                 MeterProvider(views=[View(name="name", instrument_type=Counter)])
 

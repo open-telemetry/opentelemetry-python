@@ -1555,14 +1555,6 @@ class TestCreateViews(unittest.TestCase):
         view = self._get_view(self._make_view_config({"meter_name": "my.meter"}))
         self.assertEqual(view._meter_name, "my.meter")
 
-    def test_empty_selector_matches_all_instruments(self):
-        config = MeterProviderConfig(
-            readers=[],
-            views=[ViewConfig(selector=ViewSelector(), stream=ViewStream())],
-        )
-        view = self._get_view(config)
-        self.assertEqual(view._instrument_name, "*")
-
     def test_empty_selector_view_applies_to_all_instruments(self):
         for selector, dropped in [
             (ViewSelector(), {"requests", "active", "latency", "temperature"}),

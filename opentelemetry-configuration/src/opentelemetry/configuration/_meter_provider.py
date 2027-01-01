@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import math
+from dataclasses import fields
 
 from opentelemetry import metrics
 from opentelemetry.configuration._common import (
@@ -249,15 +250,7 @@ def _create_view(config: ViewConfig) -> View:
             raise ConfigurationError(f"Unknown instrument type: {selector.instrument_type!r}")
 
     instrument_name = selector.instrument_name
-    if (
-        selector.instrument_name
-        is selector.instrument_type
-        is selector.unit
-        is selector.meter_name
-        is selector.meter_version
-        is selector.meter_schema_url
-        is None
-    ):
+    if all(getattr(selector, field.name) is None for field in fields(selector)):
         # An omitted selector field matches all values, so an empty selector
         # matches every instrument. The SDK View requires at least one
         # criterion, so express this as a wildcard instrument name.
