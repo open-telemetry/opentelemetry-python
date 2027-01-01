@@ -1,10 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 # pylint: disable=too-many-lines
-import inspect
-import sys
 import threading
-import time
 from collections.abc import Callable
 from textwrap import dedent
 from unittest import TestCase
@@ -1172,68 +1169,60 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
         counter = provider.get_meter("issue-6172").create_counter("requests")
         counter.add(1)
 
-        collect_code = reader._collector.collect.__code__
-        source_lines, start_line = inspect.getsourcelines(reader._collector.collect)
-        pause_line = start_line + next(
-            i for i, line in enumerate(source_lines) if line.strip() == "metric_family_id_metric_family = {}"
-        )
-        lock_line = next(
-            (start_line + i for i, line in enumerate(source_lines) if line.strip() == "with self._collect_lock:"),
-            None,
-        )
+        collector = reader._collector
+        original_callback = collector._callback
         a_paused = threading.Event()
         release_a = threading.Event()
+        b_waiting = threading.Event()
         results: dict[str, str] = {}
 
-        def tracer(frame, event, arg):
-            if (
-                frame.f_code is collect_code
-                and event == "line"
-                and frame.f_lineno == pause_line
-                and threading.current_thread().name == "scrape-a"
-                and not a_paused.is_set()
-            ):
+        def callback():
+            original_callback()
+            if threading.current_thread().name == "scrape-a":
                 a_paused.set()
                 release_a.wait(5)
-            return tracer
+
+        class ObservedLock:
+            def __init__(self, lock):
+                self._lock = lock
+
+            def __enter__(self):
+                if threading.current_thread().name == "scrape-b":
+                    b_waiting.set()
+                return self._lock.__enter__()
+
+            def __exit__(self, *args):
+                return self._lock.__exit__(*args)
+
+        collector._callback = callback
+        collector._collect_lock = ObservedLock(collector._collect_lock)
 
         def scrape(label: str) -> None:
-            sys.settrace(tracer)
             try:
                 results[label] = generate_latest(registry).decode("utf-8")
             finally:
-                sys.settrace(None)
+                if label == "b":
+                    b_waiting.set()
 
         thread_a = threading.Thread(target=scrape, args=("a",), name="scrape-a")
         thread_b = threading.Thread(target=scrape, args=("b",), name="scrape-b")
-        thread_a.start()
-        self.assertTrue(a_paused.wait(5))
-        counter.add(1)
-        thread_b.start()
-
-        deadline = time.monotonic() + 5
-        while thread_b.is_alive() and time.monotonic() < deadline:
-            frame = sys._current_frames().get(thread_b.ident)
-            if (
-                lock_line is not None
-                and frame is not None
-                and frame.f_code is collect_code
-                and frame.f_lineno == lock_line
-            ):
-                break
-            time.sleep(0.01)
-        else:
-            if thread_b.is_alive():
-                release_a.set()
-                thread_a.join(5)
+        try:
+            thread_a.start()
+            self.assertTrue(a_paused.wait(5))
+            counter.add(1)
+            thread_b.start()
+            self.assertTrue(b_waiting.wait(5), "scrape B neither finished nor blocked")
+        finally:
+            release_a.set()
+            thread_a.join(5)
+            if thread_b.ident is not None:
                 thread_b.join(5)
-                self.fail("scrape B neither finished nor blocked")
+            provider.shutdown()
 
-        release_a.set()
-        thread_a.join(5)
-        thread_b.join(5)
-        provider.shutdown()
-
+        self.assertFalse(thread_a.is_alive())
+        self.assertFalse(thread_b.is_alive())
+        self.assertIn("a", results)
+        self.assertIn("b", results)
         samples_a = [line for line in results["a"].splitlines() if line.startswith("requests_total{")]
         samples_b = [line for line in results["b"].splitlines() if line.startswith("requests_total{")]
         self.assertEqual(len(samples_a), 1, samples_a)
