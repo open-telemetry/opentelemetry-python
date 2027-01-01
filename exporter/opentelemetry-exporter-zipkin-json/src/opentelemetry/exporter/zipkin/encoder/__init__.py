@@ -7,6 +7,7 @@ Base module and abstract class for concrete transport encoders to extend.
 """
 
 import abc
+import base64
 import json
 import logging
 from collections.abc import Sequence
@@ -32,6 +33,13 @@ _SCOPE_NAME_KEY = "otel.scope.name"
 _SCOPE_VERSION_KEY = "otel.scope.version"
 
 logger = logging.getLogger(__name__)
+
+
+def _encode_bytes(value: object) -> str:
+    """Base64 encode bytes, which have no JSON representation."""
+    if not isinstance(value, bytes):
+        raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+    return base64.b64encode(value).decode("ascii")
 
 
 class Protocol(Enum):
@@ -116,6 +124,8 @@ class Encoder(abc.ABC):
                 value = str(attribute_value).lower()
             elif isinstance(attribute_value, (int, float, str)):
                 value = str(attribute_value)
+            elif isinstance(attribute_value, bytes):
+                value = _encode_bytes(attribute_value)
             elif isinstance(attribute_value, Sequence):
                 value = self._extract_tag_value_string_from_sequence(attribute_value)
                 if not value:
@@ -210,7 +220,11 @@ class Encoder(abc.ABC):
             annotations.append(
                 {
                     "timestamp": self._nsec_to_usec_round(event.timestamp),
-                    "value": json.dumps({event.name: attrs}, sort_keys=True),
+                    "value": json.dumps(
+                        {event.name: attrs},
+                        sort_keys=True,
+                        default=_encode_bytes,
+                    ),
                 }
             )
         return annotations

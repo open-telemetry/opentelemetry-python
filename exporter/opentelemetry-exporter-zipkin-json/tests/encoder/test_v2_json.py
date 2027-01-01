@@ -182,6 +182,27 @@ class TestV2JsonEncoder(CommonEncoderTestCases.CommonJsonEncoderTest):
             JsonV2Encoder(max_tag_value_length).serialize([otel_span], NodeEndpoint()),
         )
 
+    def test_encode_bytes_attributes(self):
+        span_context = trace_api.SpanContext(
+            trace_id=1,
+            span_id=2,
+            is_remote=False,
+            trace_flags=TraceFlags(TraceFlags.SAMPLED),
+        )
+        otel_span = trace._Span(name="test", context=span_context)
+        otel_span.start(start_time=1000)
+        otel_span.set_attribute("key", b"\xff\x00")
+        otel_span.add_event("event", {"key": b"ab", "keys": [b"ab"]})
+        otel_span.end(end_time=2000)
+
+        encoded = json.loads(JsonV2Encoder().serialize([otel_span], NodeEndpoint()))[0]
+
+        self.assertEqual("/wA=", encoded["tags"]["key"])
+        self.assertEqual(
+            {"event": {"key": "YWI=", "keys": ["YWI="]}},
+            json.loads(encoded["annotations"][0]["value"]),
+        )
+
     def test_dropped_span_attributes(self):
         otel_span = get_span_with_dropped_attributes_events_links()
         tags = JsonV2Encoder()._encode_span(otel_span, "test")["tags"]
