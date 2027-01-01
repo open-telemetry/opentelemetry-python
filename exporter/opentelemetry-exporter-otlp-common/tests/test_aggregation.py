@@ -27,7 +27,7 @@ from opentelemetry.sdk.metrics.view import (
     ExponentialBucketHistogramAggregation,
 )
 
-_AGGREGATION_LOGGER_NAME = "opentelemetry.exporter.otlp.common._aggregation"
+_ENV_LOGGER_NAME = "opentelemetry.sdk.environment_variables._internal"
 
 
 class TestGetTemporality(unittest.TestCase):
@@ -89,13 +89,26 @@ class TestGetTemporality(unittest.TestCase):
                 "os.environ",
                 {OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: "INVALID"},
             ),
-            self.assertLogs(_AGGREGATION_LOGGER_NAME, level="WARNING"),
+            self.assertLogs(_ENV_LOGGER_NAME, level="WARNING"),
         ):
             result = _get_temporality(None)
         self.assertEqual(
             result[Counter],
             AggregationTemporality.CUMULATIVE,
         )
+
+    def test_temporality_env_is_case_insensitive(self):
+        for value, expected in (
+            ("delta", AggregationTemporality.DELTA),
+            (" LowMemory ", AggregationTemporality.DELTA),
+            ("cumulative", AggregationTemporality.CUMULATIVE),
+        ):
+            with (
+                self.subTest(value=value),
+                patch.dict("os.environ", {OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: value}),
+                self.assertNoLogs(_ENV_LOGGER_NAME, level="WARNING"),
+            ):
+                self.assertEqual(_get_temporality(None)[Counter], expected)
 
     def test_temporality_override_takes_precedence(self):
         with patch.dict(
@@ -130,12 +143,24 @@ class TestGetAggregation(unittest.TestCase):
             "os.environ",
             {OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION: "unknown_aggregation"},
         ):
-            with self.assertLogs(_AGGREGATION_LOGGER_NAME, level="WARNING"):
+            with self.assertLogs(_ENV_LOGGER_NAME, level="WARNING"):
                 result = _get_aggregation(None)
         self.assertIsInstance(
             result[Histogram],
             ExplicitBucketHistogramAggregation,
         )
+
+    def test_aggregation_env_is_case_insensitive(self):
+        for value, expected in (
+            (" BASE2_Exponential_Bucket_Histogram ", ExponentialBucketHistogramAggregation),
+            ("EXPLICIT_BUCKET_HISTOGRAM", ExplicitBucketHistogramAggregation),
+        ):
+            with (
+                self.subTest(value=value),
+                patch.dict("os.environ", {OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION: value}),
+                self.assertNoLogs(_ENV_LOGGER_NAME, level="WARNING"),
+            ):
+                self.assertIsInstance(_get_aggregation(None)[Histogram], expected)
 
     def test_aggregation_override_takes_precedence(self):
         custom_aggregation = ExponentialBucketHistogramAggregation()

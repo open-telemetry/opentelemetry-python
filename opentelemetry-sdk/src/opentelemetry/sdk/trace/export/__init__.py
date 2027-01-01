@@ -154,7 +154,7 @@ class BatchSpanProcessor(SpanProcessor):
 
     An ``export_timeout_millis`` value of zero means no time limit.
 
-    All the logic for emitting spans, shutting down etc. resides in the `BatchProcessor` class.
+    All the logic for emitting spans, shutting down etc. resides in the ``BatchProcessor`` class.
     """
 
     def __init__(

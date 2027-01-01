@@ -1,0 +1,1 @@
+`opentelemetry-exporter-zipkin-json`, `opentelemetry-exporter-zipkin-proto-http`, `opentelemetry-exporter-http-transport`: do not follow HTTP redirects

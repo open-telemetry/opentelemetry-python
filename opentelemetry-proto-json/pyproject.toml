@@ -31,6 +31,12 @@ dependencies = []
 Homepage = "https://github.com/open-telemetry/opentelemetry-python/tree/main/opentelemetry-proto-json"
 Repository = "https://github.com/open-telemetry/opentelemetry-python"
 
+[dependency-groups]
+lint = [
+  "pylint",
+  "pytest",
+]
+
 [tool.hatch.version]
 path = "src/opentelemetry/proto_json/version/__init__.py"
 

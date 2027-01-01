@@ -735,11 +735,7 @@ class TestOTLPMetricExporter(TestCase):
                 "invalid_falls_back_to_explicit_bucket",
                 "abc",
                 ExplicitBucketHistogramAggregation,
-                (
-                    "Invalid value for OTEL_EXPORTER_OTLP_METRICS_DEFAULT_"
-                    "HISTOGRAM_AGGREGATION: ABC, using explicit bucket "
-                    "histogram aggregation"
-                ),
+                "Invalid value 'abc' for environment variable OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION",
             ),
             (
                 "explicit_bucket_histogram",
