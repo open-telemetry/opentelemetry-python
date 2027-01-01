@@ -63,7 +63,9 @@ class Buckets:
 
     def get_offset_counts(self):
         bias = self.__index_base - self.__index_start
-        return self._counts[-bias:] + self._counts[:-bias]
+        counts = self._counts[-bias:] + self._counts[:-bias]
+        # The backing array can be larger than the populated index range.
+        return counts[: len(self)]
 
     def grow(self, needed: int, max_size: int) -> None:
         size = len(self._counts)
