@@ -213,6 +213,38 @@ class TestMeterProvider(ConcurrencyTestBase, TestCase):
             ["cached_counter", "new_counter"],
         )
 
+    @unittest.skipUnless(
+        hasattr(os, "fork") and hasattr(os, "register_at_fork"),
+        "requires os.fork and os.register_at_fork",
+    )
+    def test_meter_and_mapping_locks_reset_after_fork(self):
+        script_path = Path(__file__).parent / "scripts" / "meter_and_mapping_locks_after_fork.py"
+        for case in ("registration", "api_ids", "exponent", "logarithm"):
+            with self.subTest(case=case):
+                result = subprocess.run(
+                    [sys.executable, str(script_path), case],
+                    capture_output=True,
+                    check=False,
+                    text=True,
+                    timeout=15,
+                    env={
+                        **os.environ,
+                        "PYTHONPATH": os.pathsep.join(
+                            [
+                                str(Path(__file__).resolve().parents[3] / "opentelemetry-api" / "src"),
+                                str(Path(__file__).resolve().parents[2] / "src"),
+                            ]
+                        ),
+                    },
+                )
+                self.assertEqual(
+                    result.returncode,
+                    0,
+                    f"case={case} stdout: {result.stdout}\nstderr: {result.stderr}",
+                )
+                payload = json.loads(result.stdout.strip())
+                self.assertEqual(payload["exit_code"], 0)
+
     def test_get_meter(self):
         """
         `MeterProvider.get_meter` arguments are used to create an

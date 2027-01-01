@@ -118,6 +118,18 @@ class Meter(APIMeter):
         self._instrument_id_instrument = {}
         self._instrument_registration_lock = Lock()
         self._meter_config = _ProxyMeterConfig(_meter_config or _MeterConfig.default())
+        if hasattr(os, "register_at_fork"):
+            weak_at_fork = weakref.WeakMethod(self._handle_fork)
+
+            def _after_in_child() -> None:
+                if at_fork := weak_at_fork():
+                    at_fork()
+
+            os.register_at_fork(after_in_child=_after_in_child)
+
+    def _handle_fork(self) -> None:
+        self._instrument_registration_lock = Lock()
+        self._instrument_ids_lock = Lock()
 
     def _is_enabled(self) -> bool:
         return self._meter_config.is_enabled
