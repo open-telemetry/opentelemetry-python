@@ -38,6 +38,7 @@ Getting Started
     exporter/index
     shim/index
     examples/index
+    faq
 
 
 * :ref:`genindex`
