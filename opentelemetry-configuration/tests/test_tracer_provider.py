@@ -704,9 +704,10 @@ class TestCreateSpanExporterAndProcessor(unittest.TestCase):  # pylint: disable=
             timeout=10.0,
             compression=mock_compression_cls.NoCompression,
             max_request_size=None,
+            max_response_size=None,
         )
 
-    def test_otlp_http_max_request_size_passed_through(self):
+    def test_otlp_http_size_limits_passed_through(self):
         mock_exporter_cls = MagicMock()
         mock_module = MagicMock()
         mock_module.OTLPSpanExporter = mock_exporter_cls
@@ -719,10 +720,31 @@ class TestCreateSpanExporterAndProcessor(unittest.TestCase):  # pylint: disable=
             },
         ):
             create_tracer_provider(
-                self._make_batch_config(SpanExporterConfig(otlp_http=OtlpHttpExporterConfig(max_request_size=1024)))
+                self._make_batch_config(
+                    SpanExporterConfig(otlp_http=OtlpHttpExporterConfig(max_request_size=1024, max_response_size=2048))
+                )
             )
 
         self.assertEqual(mock_exporter_cls.call_args.kwargs["max_request_size"], 1024)
+        self.assertEqual(mock_exporter_cls.call_args.kwargs["max_response_size"], 2048)
+
+    def test_otlp_http_json_max_response_size_passed_through(self):
+        mock_exporter_cls = MagicMock()
+        with patch.dict(
+            sys.modules,
+            {
+                "opentelemetry.exporter.otlp.common.http": MagicMock(),
+                "opentelemetry.exporter.otlp.json.http.trace_exporter": MagicMock(OTLPSpanExporter=mock_exporter_cls),
+            },
+        ):
+            create_tracer_provider(
+                self._make_batch_config(
+                    SpanExporterConfig(
+                        otlp_http=OtlpHttpExporterConfig(max_response_size=2048, encoding=OtlpHttpEncoding.json)
+                    )
+                )
+            )
+        self.assertEqual(mock_exporter_cls.call_args.kwargs["max_response_size"], 2048)
 
     def test_otlp_unsupported_size_limits_warn(self):
         modules = {
@@ -743,11 +765,6 @@ class TestCreateSpanExporterAndProcessor(unittest.TestCase):  # pylint: disable=
                 "grpc max_response_size",
                 SpanExporterConfig(otlp_grpc=OtlpGrpcExporterConfig(max_response_size=1024)),
                 "max_response_size is not yet supported for otlp_grpc exporter for spans",
-            ),
-            (
-                "http max_response_size",
-                SpanExporterConfig(otlp_http=OtlpHttpExporterConfig(max_response_size=1024)),
-                "max_response_size is not yet supported for otlp_http exporter for spans",
             ),
             (
                 "http json max_request_size",
@@ -836,6 +853,7 @@ class TestCreateSpanExporterAndProcessor(unittest.TestCase):  # pylint: disable=
             headers={"x-api-key": "secret"},
             timeout=5.0,
             compression="json_deflate",
+            max_response_size=None,
         )
 
     def test_otlp_http_created_with_deflate_compression(self):
@@ -1254,6 +1272,7 @@ class TestSpanExporterAndProcessorSchemaDefaults(unittest.TestCase):
             timeout=10.0,
             compression=mock_compression_cls.NoCompression,
             max_request_size=None,
+            max_response_size=None,
         )
 
     def test_otlp_grpc_absent_fields_use_schema_defaults(self):

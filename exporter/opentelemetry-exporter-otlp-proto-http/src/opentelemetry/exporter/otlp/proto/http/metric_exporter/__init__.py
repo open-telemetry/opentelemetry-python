@@ -119,6 +119,7 @@ class OTLPMetricExporter(MetricExporter):
         max_export_batch_size: int | None = None,
         *,
         max_request_size: int | None = None,
+        max_response_size: int | None = None,
         meter_provider: MeterProvider | None = None,
     ) -> None: ...
 
@@ -138,6 +139,7 @@ class OTLPMetricExporter(MetricExporter):
         max_export_batch_size: int | None = None,
         *,
         max_request_size: int | None = None,
+        max_response_size: int | None = None,
         meter_provider: MeterProvider | None = None,
         _transport: BaseHTTPTransport,
     ) -> None: ...
@@ -157,6 +159,7 @@ class OTLPMetricExporter(MetricExporter):
         max_export_batch_size: int | None = None,
         *,
         max_request_size: int | None = None,
+        max_response_size: int | None = None,
         meter_provider: MeterProvider | None = None,
         _transport: BaseHTTPTransport | None = None,
     ) -> None:
@@ -189,6 +192,9 @@ class OTLPMetricExporter(MetricExporter):
                 request still exceeds this limit is dropped as a whole and recorded as a failed
                 export. Reduce ``max_export_batch_size`` (or raise/disable this limit) if batches
                 may approach it.
+            max_response_size: Maximum size in bytes of a response body, measured
+                after decompression. A larger response is discarded and the export
+                fails without being retried. Must be positive. Defaults to 4 MiB.
             meter_provider: MeterProvider used for the exporter's own metrics.
         """
         MetricExporter.__init__(
@@ -208,6 +214,7 @@ class OTLPMetricExporter(MetricExporter):
             OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY,
             OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE,
             session=session or _load_session_from_envvar(_OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER),
+            max_response_size=max_response_size,
         )
         self._client = _http._OTLPHTTPClient(
             transport=transport,

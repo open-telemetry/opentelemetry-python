@@ -1,6 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+import gzip
 import os
 import sys
 import unittest
@@ -14,6 +15,9 @@ import urllib3.exceptions
 from mocket import Mocket, Mocketizer, mocketize
 from mocket.mocks.mockhttp import Entry
 from urllib3._collections import HTTPHeaderDict
+
+# pylint: disable-next=import-error
+from opentelemetry.exporter.http.transport._base import ResponseTooLargeError
 
 # pylint: disable-next=import-error
 from opentelemetry.exporter.http.transport._proxy import _get_environ_proxy
@@ -65,9 +69,7 @@ class TestUrllib3HTTPResult(unittest.TestCase):
         self.assertEqual(result.text(), "")
 
     def test_text_raises_for_non_utf8_content(self):
-        mock_response = MagicMock()
-        mock_response.data = b"\xff\xfe"
-        result = Urllib3HTTPResult(status_code=200, reason="OK", response=mock_response)
+        result = Urllib3HTTPResult(status_code=200, reason="OK", response=MagicMock(), body=b"\xff\xfe")
         self.assertRaises(UnicodeDecodeError, result.text)
 
     @mocketize
@@ -244,6 +246,40 @@ class TestUrllib3HTTPTransport(unittest.TestCase):
                     self.assertEqual(timeout_kwarg.total, timeout)
                 else:
                     self.assertIsNone(timeout_kwarg)
+
+    def test_response_size_limit(self):
+        limit = 10_000
+        redirect = {"Location": "/next"}
+        gzipped = {"Content-Encoding": "gzip"}
+        chunked = {"Transfer-Encoding": "chunked"}
+        gzip_body = gzip.compress(b"a" * limit)
+        chunked_body = b"%x\r\n%b\r\n0\r\n\r\n" % (len(gzip_body), gzip_body)
+        cases = [
+            ("at limit", 200, {}, b"a" * limit, False),
+            ("over limit", 200, {}, b"a" * (limit + 1), True),
+            ("gzip at limit", 200, gzipped, gzip_body, False),
+            ("gzip over limit", 200, gzipped, gzip.compress(b"a" * (limit + 1)), True),
+            ("chunked gzip at limit", 200, {**gzipped, **chunked}, chunked_body, False),
+            ("redirect over limit", 302, {**gzipped, **redirect}, gzip.compress(b"a" * (limit + 1)), True),
+        ]
+        for name, status, headers, body, too_large in cases:
+            with self.subTest(name), Mocketizer():
+                Entry.single_register(Entry.POST, _TEST_URL, status=status, headers=headers, body=body)
+                transport = Urllib3HTTPTransport(max_response_size=limit)
+                result = transport.request("POST", _TEST_URL)
+                if too_large:
+                    self.assertIsInstance(result.error, ResponseTooLargeError)
+                    self.assertIsNone(result.status_code)
+                    self.assertFalse(transport.is_connection_error(result.error))
+                else:
+                    self.assertIsNone(result.error)
+                    self.assertEqual(result.content(), b"a" * limit)
+
+    def test_max_response_size_validation(self):
+        self.assertEqual(Urllib3HTTPTransport()._max_response_size, 4 * 1024 * 1024)
+        for value in (0, -1):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                Urllib3HTTPTransport(max_response_size=value)
 
     def test_verify_sets_pool_manager_kwargs(self):
         cases = [

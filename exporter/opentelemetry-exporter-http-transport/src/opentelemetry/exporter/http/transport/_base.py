@@ -6,11 +6,41 @@ from __future__ import annotations
 import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
     from typing import Any
+
+    from urllib3 import BaseHTTPResponse
+
+_DEFAULT_MAX_RESPONSE_SIZE: Final[int] = 4 * 1024 * 1024
+# urllib3 < 2.6 decompresses each chunk in full, so keep chunks small.
+_READ_CHUNK_SIZE: Final[int] = 4096
+
+
+class ResponseTooLargeError(Exception):
+    """A response body exceeded the configured ``max_response_size``."""
+
+
+def _resolve_max_response_size(max_response_size: int | None) -> int:
+    if max_response_size is None:
+        return _DEFAULT_MAX_RESPONSE_SIZE
+    if max_response_size < 1:
+        raise ValueError(f"max_response_size must be positive, got {max_response_size}.")
+    return max_response_size
+
+
+def _read_body_with_limit(close_on_overflow: BaseHTTPResponse | None, chunks: Iterable[bytes], max_size: int) -> bytes:
+    """Join decoded chunks, closing the optional response if the limit is exceeded."""
+    body = bytearray()
+    for chunk in chunks:
+        if len(body) + len(chunk) > max_size:
+            if close_on_overflow is not None:
+                close_on_overflow.close()
+            raise ResponseTooLargeError(f"Response body exceeds max_response_size of {max_size} bytes.")
+        body += chunk
+    return bytes(body)
 
 
 @dataclass(frozen=True, slots=True)

@@ -26,6 +26,14 @@ With the ``urllib3`` backend::
 
     pip install opentelemetry-exporter-http-transport[urllib3]
 
+Response size
+-------------
+
+The Requests transport limits the decoded response body to 4 MiB by default.
+The limit applies to the bytes accepted by the exporter. Older versions of
+urllib3 can decompress an entire chunk before yielding it, so peak memory use
+during decompression can exceed the limit.
+
 Proxies
 -------
 

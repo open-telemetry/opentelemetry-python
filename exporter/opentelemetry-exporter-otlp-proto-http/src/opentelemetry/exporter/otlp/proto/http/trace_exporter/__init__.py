@@ -77,6 +77,7 @@ class OTLPSpanExporter(SpanExporter):
         session: requests.Session | None = None,
         *,
         max_request_size: int | None = None,
+        max_response_size: int | None = None,
         meter_provider: MeterProvider | None = None,
     ) -> None: ...
 
@@ -93,6 +94,7 @@ class OTLPSpanExporter(SpanExporter):
         session: requests.Session | None = None,
         *,
         max_request_size: int | None = None,
+        max_response_size: int | None = None,
         meter_provider: MeterProvider | None = None,
         _transport: BaseHTTPTransport,
     ) -> None: ...
@@ -109,6 +111,7 @@ class OTLPSpanExporter(SpanExporter):
         session: requests.Session | None = None,
         *,
         max_request_size: int | None = None,
+        max_response_size: int | None = None,
         meter_provider: MeterProvider | None = None,
         _transport: BaseHTTPTransport | None = None,
     ) -> None:
@@ -134,6 +137,9 @@ class OTLPSpanExporter(SpanExporter):
                 whole and recorded as a failed export; reduce the processor's
                 ``max_export_batch_size`` (or raise/disable this limit) if
                 batches may approach it.
+            max_response_size: Maximum size in bytes of a response body, measured
+                after decompression. A larger response is discarded and the export
+                fails without being retried. Must be positive. Defaults to 4 MiB.
             meter_provider: MeterProvider used for the exporter's own metrics.
         """
         self._endpoint = endpoint or _resolve_endpoint(OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, DEFAULT_TRACES_EXPORT_PATH)
@@ -148,6 +154,7 @@ class OTLPSpanExporter(SpanExporter):
             OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY,
             OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE,
             session=session or _load_session_from_envvar(_OTEL_PYTHON_EXPORTER_OTLP_HTTP_TRACES_CREDENTIAL_PROVIDER),
+            max_response_size=max_response_size,
         )
         self._max_request_size = _DEFAULT_MAX_REQUEST_SIZE if max_request_size is None else max_request_size
         self._client = _http._OTLPHTTPClient(

@@ -65,6 +65,7 @@ from collections.abc import Sequence
 
 import requests
 
+from opentelemetry.exporter.zipkin._response import _streaming_options
 from opentelemetry.exporter.zipkin.node_endpoint import IpInput, NodeEndpoint
 from opentelemetry.exporter.zipkin.proto.http.v2 import ProtobufEncoder
 from opentelemetry.sdk.environment_variables import (
@@ -120,7 +121,7 @@ class ZipkinExporter(SpanExporter):
 
         self.encoder = ProtobufEncoder(max_tag_value_length)
 
-        self.session = session or requests.Session()
+        self.session = session if session is not None else requests.Session()
         self.session.headers.update({"Content-Type": self.encoder.content_type()})
         self._closed = False
         self.timeout = timeout or parse_integer_env_var(OTEL_EXPORTER_ZIPKIN_TIMEOUT, default=_DEFAULT_TIMEOUT)
@@ -145,6 +146,8 @@ class ZipkinExporter(SpanExporter):
             data=self.encoder.serialize(spans, self.local_node),
             timeout=self.timeout,
             allow_redirects=False,
+            stream=True,
+            **_streaming_options(self.session),
         )
 
         if result.status_code not in REQUESTS_SUCCESS_STATUS_CODES:

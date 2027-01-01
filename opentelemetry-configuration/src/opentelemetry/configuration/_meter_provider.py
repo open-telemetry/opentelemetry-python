@@ -309,13 +309,6 @@ def _create_otlp_http_metric_exporter(
 
     match config.encoding:
         case None | OtlpHttpEncoding.protobuf:
-            _warn_unsupported_otlp_size_limits(
-                "otlp_http",
-                "metrics",
-                config.max_request_size,
-                config.max_response_size,
-                max_request_size_supported=True,
-            )
             try:
                 # pylint: disable=import-outside-toplevel,no-name-in-module
                 from opentelemetry.exporter.otlp.proto.http import (  # noqa: PLC0415
@@ -342,15 +335,10 @@ def _create_otlp_http_metric_exporter(
                 preferred_temporality=preferred_temporality,
                 preferred_aggregation=preferred_aggregation,
                 max_request_size=config.max_request_size,
+                max_response_size=config.max_response_size,
             )
         case OtlpHttpEncoding.json:
-            _warn_unsupported_otlp_size_limits(
-                "otlp_http JSON",
-                "metrics",
-                config.max_request_size,
-                config.max_response_size,
-                max_request_size_supported=False,
-            )
+            _warn_unsupported_otlp_size_limits("otlp_http JSON", "metrics", max_request_size=config.max_request_size)
             try:
                 # pylint: disable=import-outside-toplevel,no-name-in-module
                 from opentelemetry.exporter.otlp.common.http import (  # noqa: PLC0415
@@ -376,6 +364,7 @@ def _create_otlp_http_metric_exporter(
                 compression=compression,
                 preferred_temporality=preferred_temporality,
                 preferred_aggregation=preferred_aggregation,
+                max_response_size=config.max_response_size,
             )
         case _:
             raise ConfigurationError(
@@ -401,7 +390,10 @@ def _create_otlp_grpc_metric_exporter(
         ) from exc
 
     _warn_unsupported_otlp_size_limits(
-        "otlp_grpc", "metrics", config.max_request_size, config.max_response_size, max_request_size_supported=False
+        "otlp_grpc",
+        "metrics",
+        max_request_size=config.max_request_size,
+        max_response_size=config.max_response_size,
     )
     compression = _map_compression(config.compression, grpc.Compression)
     headers = _parse_headers(config.headers, config.headers_list)

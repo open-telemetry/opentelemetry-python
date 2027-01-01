@@ -320,6 +320,7 @@ class TestOTLPLogExporter(unittest.TestCase):
             OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE,
             OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY,
             OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE,
+            max_response_size=None,
         )
 
         result = exporter.export(self._make_log())

@@ -147,9 +147,6 @@ def _create_otlp_http_span_exporter(
 
     match config.encoding:
         case None | OtlpHttpEncoding.protobuf:
-            _warn_unsupported_otlp_size_limits(
-                "otlp_http", "spans", config.max_request_size, config.max_response_size, max_request_size_supported=True
-            )
             try:
                 # pylint: disable=import-outside-toplevel,no-name-in-module
                 from opentelemetry.exporter.otlp.proto.http import (  # noqa: PLC0415
@@ -174,15 +171,10 @@ def _create_otlp_http_span_exporter(
                 timeout=timeout,
                 compression=compression,
                 max_request_size=config.max_request_size,
+                max_response_size=config.max_response_size,
             )
         case OtlpHttpEncoding.json:
-            _warn_unsupported_otlp_size_limits(
-                "otlp_http JSON",
-                "spans",
-                config.max_request_size,
-                config.max_response_size,
-                max_request_size_supported=False,
-            )
+            _warn_unsupported_otlp_size_limits("otlp_http JSON", "spans", max_request_size=config.max_request_size)
             try:
                 # pylint: disable=import-outside-toplevel,no-name-in-module
                 from opentelemetry.exporter.otlp.common.http import (  # noqa: PLC0415
@@ -206,6 +198,7 @@ def _create_otlp_http_span_exporter(
                 headers=headers,
                 timeout=timeout,
                 compression=compression,
+                max_response_size=config.max_response_size,
             )
         case _:
             raise ConfigurationError(
@@ -231,7 +224,10 @@ def _create_otlp_grpc_span_exporter(
         ) from exc
 
     _warn_unsupported_otlp_size_limits(
-        "otlp_grpc", "spans", config.max_request_size, config.max_response_size, max_request_size_supported=False
+        "otlp_grpc",
+        "spans",
+        max_request_size=config.max_request_size,
+        max_response_size=config.max_response_size,
     )
     compression = _map_compression(config.compression, grpc.Compression)
     headers = _parse_headers(config.headers, config.headers_list)

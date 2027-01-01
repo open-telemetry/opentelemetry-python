@@ -428,6 +428,7 @@ class TestOTLPHTTPLogExporter(unittest.TestCase):
             OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY,
             OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE,
             session=None,
+            max_response_size=None,
         )
 
         transport_session = exporter._client._transport._session

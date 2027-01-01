@@ -499,6 +499,7 @@ class TestOTLPSpanExporter(unittest.TestCase):
             OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY,
             OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE,
             session=None,
+            max_response_size=None,
         )
 
         transport_session = exporter._client._transport._session
@@ -560,6 +561,18 @@ class TestOTLPSpanExporter(unittest.TestCase):
             with self.subTest(status_code=status_code), Mocketizer():
                 Entry.single_register(Entry.POST, _TEST_ENDPOINT, status=status_code)
                 exporter = OTLPSpanExporter(endpoint=_TEST_ENDPOINT)
+                self._in_memory.clear()
+
+                result = exporter.export(self._make_span())
+
+                self.assertEqual(result, SpanExportResult.FAILURE)
+                self.assertEqual(len(Mocket.request_list()), 1)
+
+    def test_export_oversized_response_is_not_retried(self):
+        for status_code in (200, 503):
+            with self.subTest(status_code=status_code), Mocketizer():
+                Entry.single_register(Entry.POST, _TEST_ENDPOINT, status=status_code, body="too large")
+                exporter = OTLPSpanExporter(endpoint=_TEST_ENDPOINT, max_response_size=1)
                 self._in_memory.clear()
 
                 result = exporter.export(self._make_span())

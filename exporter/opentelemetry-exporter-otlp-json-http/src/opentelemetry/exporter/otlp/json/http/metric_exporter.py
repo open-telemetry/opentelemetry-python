@@ -61,6 +61,8 @@ class OTLPMetricExporter(MetricExporter):
         preferred_temporality: dict[type, AggregationTemporality] | None = None,
         preferred_aggregation: dict[type, Aggregation] | None = None,
         max_export_batch_size: int | None = None,
+        *,
+        max_response_size: int | None = None,
     ) -> None: ...
 
     @overload
@@ -77,6 +79,7 @@ class OTLPMetricExporter(MetricExporter):
         preferred_aggregation: dict[type, Aggregation] | None = None,
         max_export_batch_size: int | None = None,
         *,
+        max_response_size: int | None = None,
         _transport: BaseHTTPTransport,
     ) -> None: ...
 
@@ -93,6 +96,7 @@ class OTLPMetricExporter(MetricExporter):
         preferred_aggregation: dict[type, Aggregation] | None = None,
         max_export_batch_size: int | None = None,
         *,
+        max_response_size: int | None = None,
         _transport: BaseHTTPTransport | None = None,
     ) -> None:
         """OTLP HTTP JSON metric exporter.
@@ -101,6 +105,9 @@ class OTLPMetricExporter(MetricExporter):
             endpoint: Full URL of the OTLP/HTTP signal endpoint, including the signal
                 path. Example: ``http://collector:4318/v1/metrics``. For a base URL without a
                 signal path, set the ``OTEL_EXPORTER_OTLP_ENDPOINT`` environment variable.
+            max_response_size: Maximum size in bytes of a response body, measured
+                after decompression. A larger response is discarded and the export
+                fails without being retried. Must be positive. Defaults to 4 MiB.
         """
         MetricExporter.__init__(
             self,
@@ -114,6 +121,7 @@ class OTLPMetricExporter(MetricExporter):
             OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE,
             OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY,
             OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE,
+            max_response_size=max_response_size,
         )
         self._client = _OTLPHTTPClient(
             transport=transport,
