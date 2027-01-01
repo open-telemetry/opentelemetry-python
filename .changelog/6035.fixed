@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: avoid retaining async metric observations when `collect()` times out

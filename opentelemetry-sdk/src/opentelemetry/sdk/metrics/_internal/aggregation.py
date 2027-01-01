@@ -105,6 +105,10 @@ class _Aggregation(ABC, Generic[_DataPointVarT]):
     ) -> _DataPointVarT | None:
         pass
 
+    @abstractmethod
+    def discard(self) -> None:
+        """Discard pending uncollected measurements without affecting previously collected state."""
+
     def _collect_exemplars(self) -> Sequence[Exemplar]:
         """Returns the collected exemplars.
 
@@ -112,6 +116,13 @@ class _Aggregation(ABC, Generic[_DataPointVarT]):
             The exemplars collected by the reservoir
         """
         return self._reservoir.collect(self._attributes)
+
+    def _discard_exemplars(self) -> None:
+        """Reset pending exemplars during rollback without masking the triggering failure."""
+        try:
+            self._collect_exemplars()
+        except Exception:  # pylint: disable=broad-exception-caught
+            _logger.exception("Exception while discarding exemplars")
 
     def _sample_exemplar(self, measurement: Measurement, should_sample_exemplar: bool) -> None:
         """Offer the measurement to the exemplar reservoir for sampling.
@@ -140,6 +151,9 @@ class _DropAggregation(_Aggregation):
         collection_aggregation_temporality: AggregationTemporality,
         collection_start_nano: int,
     ) -> _DataPointVarT | None:
+        pass
+
+    def discard(self) -> None:
         pass
 
 
@@ -171,6 +185,13 @@ class _SumAggregation(_Aggregation[NumberDataPoint]):
             self._value = self._value + measurement.value
 
         self._sample_exemplar(measurement, should_sample_exemplar)
+
+    def discard(self) -> None:
+        with self._lock:
+            if self._value is None:
+                return
+            self._value = None
+            self._discard_exemplars()
 
     def collect(
         self,
@@ -386,6 +407,13 @@ class _LastValueAggregation(_Aggregation[NumberDataPoint]):
 
         self._sample_exemplar(measurement, should_sample_exemplar)
 
+    def discard(self) -> None:
+        with self._lock:
+            if self._value is None:
+                return
+            self._value = None
+        self._discard_exemplars()
+
     def collect(
         self,
         collection_aggregation_temporality: AggregationTemporality,
@@ -506,6 +534,16 @@ class _ExplicitBucketHistogramAggregation(_Aggregation[HistogramDataPoint]):
             self._value[bisect_left(self._boundaries, measurement_value)] += 1
 
         self._sample_exemplar(measurement, should_sample_exemplar)
+
+    def discard(self) -> None:
+        with self._lock:
+            if self._value is None:
+                return
+            self._value = None
+            self._sum = 0
+            self._min = math.inf
+            self._max = -math.inf
+            self._discard_exemplars()
 
     def collect(
         self,
@@ -773,6 +811,20 @@ class _ExponentialBucketHistogramAggregation(_Aggregation[ExponentialHistogramDa
             value.increment_bucket(bucket_index)
 
         self._sample_exemplar(measurement, should_sample_exemplar)
+
+    def discard(self) -> None:
+        with self._lock:
+            if self._value_positive is None and self._value_negative is None:
+                return
+            self._value_positive = None
+            self._value_negative = None
+            self._sum = 0
+            self._min = math.inf
+            self._max = -math.inf
+            self._count = 0
+            self._zero_count = 0
+            self._scale = None
+            self._discard_exemplars()
 
     def collect(
         self,

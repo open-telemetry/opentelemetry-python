@@ -97,36 +97,51 @@ class SynchronousMeasurementConsumer(MeasurementConsumer):
     ) -> MetricsData | None:
         with self._lock:
             metric_reader_storage = self._reader_storages[metric_reader]
-            # for now, just use the defaults
-            callback_options = CallbackOptions()
             deadline_ns = time_ns() + (timeout_millis * 1e6)
 
             default_timeout_ns = 10000 * 1e6
+            touched_instruments: list[opentelemetry.sdk.metrics._internal.instrument._Asynchronous] = []
 
-            for async_instrument in self._async_instruments:
-                remaining_time = deadline_ns - time_ns()
+            try:
+                for async_instrument in self._async_instruments:
+                    remaining_time = deadline_ns - time_ns()
+                    if remaining_time <= 0:
+                        raise MetricsTimeoutError(
+                            f"Timed out before executing callback for instrument {async_instrument.name}"
+                        )
 
-                if remaining_time < default_timeout_ns:
-                    callback_options = CallbackOptions(timeout_millis=remaining_time / 1e6)
+                    if remaining_time < default_timeout_ns:
+                        callback_options = CallbackOptions(timeout_millis=remaining_time / 1e6)
+                    else:
+                        # for now, just use the defaults
+                        callback_options = CallbackOptions()
 
-                # callback() is a generator function: the user callback
-                # only runs while the loop below iterates it, so the
-                # deadline can only be observed after iteration completes.
-                for measurement in async_instrument.callback(callback_options):
-                    should_sample_exemplar = self._sdk_config.exemplar_filter.should_sample(
-                        measurement.value,
-                        measurement.time_unix_nano,
-                        measurement.attributes,
-                        measurement.context,
-                    )
-                    metric_reader_storage.consume_measurement(measurement, should_sample_exemplar)
+                    consumed = False
+                    # callback() is a generator function: the user callback
+                    # only runs while the loop below iterates it, so the
+                    # deadline can only be observed after iteration completes.
+                    for measurement in async_instrument.callback(callback_options):
+                        should_sample_exemplar = self._sdk_config.exemplar_filter.should_sample(
+                            measurement.value,
+                            measurement.time_unix_nano,
+                            measurement.attributes,
+                            measurement.context,
+                        )
+                        if not consumed:
+                            touched_instruments.append(async_instrument)
+                            consumed = True
+                        metric_reader_storage.consume_measurement(measurement, should_sample_exemplar)
 
-                if time_ns() >= deadline_ns:
-                    raise MetricsTimeoutError(
-                        f"Timed out while executing callback for instrument {async_instrument.name}"
-                    )
+                    if time_ns() >= deadline_ns:
+                        raise MetricsTimeoutError(
+                            f"Timed out while executing callback for instrument {async_instrument.name}"
+                        )
+            except BaseException:
+                if touched_instruments:
+                    metric_reader_storage.discard_async_measurements(touched_instruments)
+                raise
 
-            result = self._reader_storages[metric_reader].collect()
+            result = metric_reader_storage.collect()
 
             if producer_scope_metrics := self._collect_from_producers(metric_reader, deadline_ns):
                 result = self._merge_producer_metrics(result, producer_scope_metrics, self._sdk_config.resource)

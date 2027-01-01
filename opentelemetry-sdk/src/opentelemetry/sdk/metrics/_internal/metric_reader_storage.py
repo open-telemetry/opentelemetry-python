@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections import defaultdict
-from collections.abc import Sequence  # pylint: disable=unused-import
+from collections.abc import Iterable, Sequence  # pylint: disable=unused-import
 from logging import getLogger
 from threading import RLock
 from time import time_ns
@@ -136,6 +136,15 @@ class MetricReaderStorage:
     def consume_measurement(self, measurement: Measurement, should_sample_exemplar: bool = True) -> None:
         for view_instrument_match in self._get_or_init_view_instrument_match(measurement.instrument):
             view_instrument_match.consume_measurement(measurement, should_sample_exemplar)
+
+    def discard_async_measurements(self, instruments: Iterable[_Asynchronous]) -> None:
+        with self._lock:
+            for instrument in instruments:
+                view_instrument_matches = self._instrument_view_instrument_matches.get(instrument)
+                if view_instrument_matches is None:
+                    continue
+                for view_instrument_match in view_instrument_matches:
+                    view_instrument_match.discard_pending()
 
     def collect(self) -> MetricsData | None:
         # Use a list instead of yielding to prevent a slow reader from holding
