@@ -9,19 +9,20 @@ The layout follows the conventions used by
 
 ## Running
 
-On Linux, from the repository root:
+On Linux x86_64, the only platform with atheris wheels, from the repository root:
 
 ```sh
 uv run tox -e fuzz
 ```
 
-This runs every target for a fixed number of iterations. Extra libFuzzer flags can be passed
-through, e.g. `uv run tox -e fuzz -- -max_total_time=300`.
+This runs every target for 30 seconds. Extra libFuzzer flags can be passed through and override the
+defaults, e.g. `uv run tox -e fuzz -- -max_total_time=300`. In CI, this environment only runs in the
+merge queue.
 
-A target can also be run directly once `requirements.txt` is installed:
+A target can also be run directly with the `fuzz` dependency group:
 
 ```sh
-python fuzz/targets/fuzz_tracestate.py
+uv run --python 3.14 --only-group fuzz python fuzz/targets/fuzz_tracestate.py
 ```
 
 ### Reproducing a crash
@@ -30,7 +31,7 @@ libFuzzer writes a `crash-<sha1>` file containing the failing input. Pass it as 
 to replay it:
 
 ```sh
-python fuzz/targets/fuzz_tracestate.py crash-<sha1>
+uv run --python 3.14 --only-group fuzz python fuzz/targets/fuzz_tracestate.py crash-<sha1>
 ```
 
 ## Grammars and oracles
@@ -38,6 +39,8 @@ python fuzz/targets/fuzz_tracestate.py crash-<sha1>
 `fuzz_tracestate` is built from `grammars/tracestate.lark`, a translation of the
 [W3C tracestate ABNF](https://www.w3.org/TR/trace-context/#tracestate-header-field-values) into
 [Lark](https://lark-parser.readthedocs.io/). The length limits on keys and values, and the limit
+of 32 list-members, are part of the grammar. The limit on the total length and the rejection of
+duplicate keys are handled by the oracle in the target.
 
 `fuzz_baggage` is built from `grammars/baggage.lark`, a translation of the
 [W3C Baggage ABNF](https://www.w3.org/TR/baggage/#definition) for a single list-member. Since
@@ -59,4 +62,4 @@ uv run tox -e test-fuzz
    shared between targets live in `targets/_strategies.py`.
 2. If the input has a grammar, add it under `grammars/` with tests under `tests/`.
 3. Add a command for the target to the `fuzz` environment in `tox.ini`.
-4. Add any new dependencies to `requirements.in` and regenerate `requirements.txt`.
+4. Add any new dependencies to the `fuzz` group in the root `pyproject.toml` and run `uv lock`.

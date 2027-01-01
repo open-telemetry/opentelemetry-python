@@ -30,6 +30,7 @@ env:
 
 jobs:
   {%- for job_data in job_datas %}
+  {%- set python_version = "3.14" if job_data in ("fuzz", "test-fuzz") else "3.11" %}
 
   {{ job_data }}:
     name: {{ job_data }}
@@ -44,6 +45,9 @@ jobs:
     if: |
       !contains(github.event.pull_request.labels.*.name, 'Approve Public API check')
       && github.actor != 'otelbot[bot]' && github.event_name == 'pull_request'
+    {%- endif %}
+    {%- if job_data == "fuzz" %}
+    if: github.event_name == 'merge_group'
     {%- endif %}
     {%- if job_data == "docs" %}
     if: |
@@ -78,10 +82,10 @@ jobs:
         run: git checkout ${% raw %}{{ github.event.pull_request.head.sha }}{% endraw %}
       {%- endif %}
 
-      - name: Set up Python 3.11
+      - name: Set up Python {{ python_version }}
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "{{ python_version }}"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
