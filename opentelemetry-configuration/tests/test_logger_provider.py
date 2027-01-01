@@ -283,7 +283,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
             patch.dict(
                 sys.modules,
                 {
-                    "grpc": None,
+                    "opentelemetry.exporter.otlp.proto.grpc.exporter": None,
                     "opentelemetry.exporter.otlp.proto.grpc.log_exporter": None,
                 },
             ),
@@ -484,7 +484,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
         with patch.dict(
             sys.modules,
             {
-                "grpc": mock_grpc,
+                "opentelemetry.exporter.otlp.proto.grpc.exporter": mock_grpc,
                 "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_grpc_log_module,
             },
         ):
@@ -492,6 +492,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
                 otlp_grpc=OtlpGrpcExporterConfig(
                     endpoint="http://collector:4317",
                     timeout=10000,
+                    compression="gzip",
                 )
             )
             _create_log_record_exporter(config)
@@ -500,6 +501,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
         call_kwargs = mock_exporter_cls.call_args.kwargs
         self.assertEqual(call_kwargs["endpoint"], "http://collector:4317")
         self.assertAlmostEqual(call_kwargs["timeout"], 10.0)
+        self.assertIs(call_kwargs["compression"], mock_grpc.Compression.Gzip)
 
     def test_otlp_http_exporter_tls(self):
         for encoding in (None, OtlpHttpEncoding.protobuf, OtlpHttpEncoding.json):
@@ -570,7 +572,10 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
 
         with patch.dict(
             sys.modules,
-            {"grpc": MagicMock(), "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_grpc_log_module},
+            {
+                "opentelemetry.exporter.otlp.proto.grpc.exporter": MagicMock(),
+                "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_grpc_log_module,
+            },
         ):
             config = LogRecordExporterConfig(
                 otlp_grpc=OtlpGrpcExporterConfig(endpoint="http://collector:4317", tls=GrpcTlsConfig(insecure=False))
@@ -588,7 +593,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
                 patch.dict(
                     sys.modules,
                     {
-                        "grpc": MagicMock(),
+                        "opentelemetry.exporter.otlp.proto.grpc.exporter": MagicMock(),
                         "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_module,
                     },
                 ),
@@ -612,7 +617,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
             patch.dict(
                 sys.modules,
                 {
-                    "grpc": mock_grpc,
+                    "opentelemetry.exporter.otlp.proto.grpc.exporter": mock_grpc,
                     "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_grpc_log_module,
                 },
             ),
@@ -651,7 +656,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
             (
                 LogRecordExporterConfig(otlp_grpc=OtlpGrpcExporterConfig(timeout=0)),
                 {
-                    "grpc": MagicMock(),
+                    "opentelemetry.exporter.otlp.proto.grpc.exporter": MagicMock(),
                     "opentelemetry.exporter.otlp.proto.grpc.log_exporter": mock_exporter_module,
                 },
             ),
@@ -680,7 +685,7 @@ class TestCreateLogRecordExporters(unittest.TestCase):  # pylint: disable=too-ma
 
     def test_otlp_unsupported_size_limits_warn(self):
         modules = {
-            "grpc": MagicMock(),
+            "opentelemetry.exporter.otlp.proto.grpc.exporter": MagicMock(),
             "opentelemetry.exporter.otlp.proto.grpc.log_exporter": MagicMock(),
             "opentelemetry.exporter.otlp.proto.http": MagicMock(),
             "opentelemetry.exporter.otlp.proto.http.log_exporter": MagicMock(),
