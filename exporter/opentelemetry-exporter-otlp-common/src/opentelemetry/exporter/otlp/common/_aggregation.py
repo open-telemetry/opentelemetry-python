@@ -3,12 +3,10 @@
 
 from __future__ import annotations
 
-import logging
-import os
-
 from opentelemetry.sdk.environment_variables import (
     OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION,
     OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE,
+    parse_enum_env_var,
 )
 from opentelemetry.sdk.metrics import (
     Counter,
@@ -25,19 +23,14 @@ from opentelemetry.sdk.metrics.view import (
     ExponentialBucketHistogramAggregation,
 )
 
-_logger = logging.getLogger(__name__)
-
 
 def _get_temporality(
     preferred_temporality: dict[type, AggregationTemporality] | None,
 ) -> dict[type, AggregationTemporality]:
-    temporality_preference = (
-        os.environ.get(
-            OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE,
-            "CUMULATIVE",
-        )
-        .upper()
-        .strip()
+    temporality_preference = parse_enum_env_var(
+        OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE,
+        choices=("CUMULATIVE", "DELTA", "LOWMEMORY"),
+        default="CUMULATIVE",
     )
 
     instrument_class_temporality: dict[type, AggregationTemporality]
@@ -61,12 +54,6 @@ def _get_temporality(
                 ObservableGauge: AggregationTemporality.CUMULATIVE,
             }
         case _:
-            if temporality_preference != "CUMULATIVE":
-                _logger.warning(
-                    ("Invalid value for %s: %s, using cumulative temporality aggregation"),
-                    OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE,
-                    temporality_preference,
-                )
             instrument_class_temporality = {
                 Counter: AggregationTemporality.CUMULATIVE,
                 UpDownCounter: AggregationTemporality.CUMULATIVE,
@@ -82,29 +69,19 @@ def _get_temporality(
 def _get_aggregation(
     preferred_aggregation: dict[type, Aggregation] | None,
 ) -> dict[type, Aggregation]:
-    default_histogram_aggregation = (
-        os.environ.get(
-            OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION,
-            "explicit_bucket_histogram",
-        )
-        .upper()
-        .strip()
+    default_histogram_aggregation = parse_enum_env_var(
+        OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION,
+        choices=("explicit_bucket_histogram", "base2_exponential_bucket_histogram"),
+        default="explicit_bucket_histogram",
     )
 
     instrument_class_aggregation: dict[type, Aggregation]
     match default_histogram_aggregation:
-        case "BASE2_EXPONENTIAL_BUCKET_HISTOGRAM":
+        case "base2_exponential_bucket_histogram":
             instrument_class_aggregation = {
                 Histogram: ExponentialBucketHistogramAggregation(),
             }
         case _:
-            if default_histogram_aggregation != "EXPLICIT_BUCKET_HISTOGRAM":
-                _logger.warning(
-                    ("Invalid value for %s: %s, using explicit bucket histogram aggregation"),
-                    OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION,
-                    default_histogram_aggregation,
-                )
-
             instrument_class_aggregation = {
                 Histogram: ExplicitBucketHistogramAggregation(),
             }

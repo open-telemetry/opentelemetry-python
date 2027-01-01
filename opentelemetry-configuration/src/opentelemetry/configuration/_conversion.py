@@ -135,3 +135,34 @@ def _dict_to_dataclass(data: Mapping[str, Any], cls: type[_T]) -> _T:
             kwargs[key] = value
 
     return cls(**kwargs)
+
+
+def _asdict_exclude_unset(model: Any) -> dict[str, Any]:
+    """Return a generated model's explicitly set fields, using Python names.
+
+    An absent root yields an empty mapping. Nested nulls are preserved.
+    This reflects the current model, including any loader coercions.
+    """
+    if model is None:
+        return {}
+
+    values = vars(model)
+    result = {}
+    for field in fields(model):
+        if field.init and field.name in values:
+            result[field.name] = _to_config_value(values[field.name])
+        elif not field.init and field.name == "additional_properties":
+            result.update(_to_config_value(values[field.name]))
+    return result
+
+
+def _to_config_value(value: Any) -> Any:
+    if is_dataclass(value):
+        return _asdict_exclude_unset(value)
+    if isinstance(value, Mapping):
+        return {key: _to_config_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_to_config_value(item) for item in value]
+    if isinstance(value, Enum):
+        return value.value
+    return value

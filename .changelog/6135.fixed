@@ -1,0 +1,1 @@
+`opentelemetry-exporter-otlp-proto-common`: declare missing `opentelemetry-sdk` dependency; `opentelemetry-proto-json`: remove undeclared runtime dependency on `typing-extensions`

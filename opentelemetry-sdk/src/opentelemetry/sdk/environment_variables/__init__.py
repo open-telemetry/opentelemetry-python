@@ -1,6 +1,26 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 
+# Explicit re-exports of the public parsing helpers.
+# pylint: disable=useless-import-alias
+from opentelemetry.sdk.environment_variables._internal import (
+    parse_boolean_env_var as parse_boolean_env_var,
+)
+from opentelemetry.sdk.environment_variables._internal import (
+    parse_enum_env_var as parse_enum_env_var,
+)
+from opentelemetry.sdk.environment_variables._internal import (
+    parse_float_env_var as parse_float_env_var,
+)
+from opentelemetry.sdk.environment_variables._internal import (
+    parse_integer_env_var as parse_integer_env_var,
+)
+from opentelemetry.sdk.environment_variables._internal import (
+    parse_string_env_var as parse_string_env_var,
+)
+
+# pylint: enable=useless-import-alias
+
 OTEL_SDK_DISABLED = "OTEL_SDK_DISABLED"
 """
 .. envvar:: OTEL_SDK_DISABLED
@@ -749,6 +769,7 @@ OTEL_METRIC_EXPORT_TIMEOUT = "OTEL_METRIC_EXPORT_TIMEOUT"
 .. envvar:: OTEL_METRIC_EXPORT_TIMEOUT
 
 The :envvar:`OTEL_METRIC_EXPORT_TIMEOUT` is the maximum allowed time (in milliseconds) to export data.
+A value of 0 means no time limit.
 """
 
 OTEL_METRICS_EXEMPLAR_FILTER = "OTEL_METRICS_EXEMPLAR_FILTER"

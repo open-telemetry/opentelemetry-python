@@ -52,15 +52,15 @@ from opentelemetry.sdk.metrics._internal.point import (
     ExponentialHistogramDataPoint,
     HistogramDataPoint,
     NumberDataPoint,
-    Sum,
-)
-from opentelemetry.sdk.metrics._internal.point import Gauge as GaugePoint
-from opentelemetry.sdk.metrics._internal.point import (
-    Histogram as HistogramPoint,
 )
 from opentelemetry.util.types import Attributes
 
-_DataPointVarT = TypeVar("_DataPointVarT", NumberDataPoint, HistogramDataPoint)
+_DataPointVarT = TypeVar(
+    "_DataPointVarT",
+    NumberDataPoint,
+    HistogramDataPoint,
+    ExponentialHistogramDataPoint,
+)
 
 _logger = getLogger(__name__)
 
@@ -143,7 +143,7 @@ class _DropAggregation(_Aggregation):
         pass
 
 
-class _SumAggregation(_Aggregation[Sum]):
+class _SumAggregation(_Aggregation[NumberDataPoint]):
     def __init__(
         self,
         attributes: Attributes,
@@ -367,7 +367,7 @@ class _SumAggregation(_Aggregation[Sum]):
             )
 
 
-class _LastValueAggregation(_Aggregation[GaugePoint]):
+class _LastValueAggregation(_Aggregation[NumberDataPoint]):
     def __init__(
         self,
         attributes: Attributes,
@@ -390,7 +390,7 @@ class _LastValueAggregation(_Aggregation[GaugePoint]):
         self,
         collection_aggregation_temporality: AggregationTemporality,
         collection_start_nano: int,
-    ) -> _DataPointVarT | None:
+    ) -> NumberDataPoint | None:
         """
         Atomically return a point for the current value of the metric.
         """
@@ -447,7 +447,7 @@ def _explicit_bucket_boundaries_from_advisory(
     return advisory.explicit_bucket_boundaries if isinstance(advisory, _HistogramAdvisory) else None
 
 
-class _ExplicitBucketHistogramAggregation(_Aggregation[HistogramPoint]):
+class _ExplicitBucketHistogramAggregation(_Aggregation[HistogramDataPoint]):
     def __init__(
         self,
         attributes: Attributes,
@@ -511,7 +511,7 @@ class _ExplicitBucketHistogramAggregation(_Aggregation[HistogramPoint]):
         self,
         collection_aggregation_temporality: AggregationTemporality,
         collection_start_nano: int,
-    ) -> _DataPointVarT | None:
+    ) -> HistogramDataPoint | None:
         """
         Atomically return a point for the current value of the metric.
         """
@@ -584,7 +584,7 @@ class _ExplicitBucketHistogramAggregation(_Aggregation[HistogramPoint]):
 
 
 # pylint: disable=protected-access
-class _ExponentialBucketHistogramAggregation(_Aggregation[HistogramPoint]):
+class _ExponentialBucketHistogramAggregation(_Aggregation[ExponentialHistogramDataPoint]):
     # _min_max_size and _max_max_size are the smallest and largest values
     # the max_size parameter may have, respectively.
 
@@ -778,7 +778,7 @@ class _ExponentialBucketHistogramAggregation(_Aggregation[HistogramPoint]):
         self,
         collection_aggregation_temporality: AggregationTemporality,
         collection_start_nano: int,
-    ) -> _DataPointVarT | None:
+    ) -> ExponentialHistogramDataPoint | None:
         """
         Atomically return a point for the current value of the metric.
         """
@@ -810,9 +810,10 @@ class _ExponentialBucketHistogramAggregation(_Aggregation[HistogramPoint]):
                     previous_collection_start_nano = self._previous_collection_start_nano
                     self._previous_collection_start_nano = collection_start_nano
 
-                    if value_positive is None and value_negative is None:
+                    if value_positive is None or value_negative is None:
                         return None
 
+                    assert scale is not None
                     return ExponentialHistogramDataPoint(
                         attributes=self._attributes,
                         exemplars=self._collect_exemplars(),
@@ -896,6 +897,10 @@ class _ExponentialBucketHistogramAggregation(_Aggregation[HistogramPoint]):
                 # here self._previous_value_negative and self._previous_value_positive are not Optional anymore
                 self._previous_value_negative = cast(Buckets, self._previous_value_negative)
                 self._previous_value_positive = cast(Buckets, self._previous_value_positive)
+                value_negative = cast(Buckets, value_negative)
+                value_positive = cast(Buckets, value_positive)
+                scale = cast(int, scale)
+                self._previous_scale = cast(int, self._previous_scale)
 
                 min_scale = min(self._previous_scale, scale)
 
@@ -1058,17 +1063,22 @@ class _ExponentialBucketHistogramAggregation(_Aggregation[HistogramPoint]):
             if current_bucket == 0:
                 continue
 
-            # Not considering the case where len(previous_buckets) == 0. This
-            # would not happen because self._previous_point is only assigned to
-            # an ExponentialHistogramDataPoint object if self._count != 0.
-
             current_index = current_buckets.index_base + current_bucket_index
             if current_index > current_buckets.index_end:
                 current_index -= len(current_buckets.counts)
 
             index = current_index >> current_change
 
-            if index < previous_buckets.index_start:
+            # The previous buckets can be empty even if earlier collections
+            # had measurements, for example when they only recorded zeros or
+            # only values of the other sign. Start them at the incoming index,
+            # the same way aggregate does for empty buckets.
+            if not previous_buckets:
+                previous_buckets.index_start = index
+                previous_buckets.index_end = index
+                previous_buckets.index_base = index
+
+            elif index < previous_buckets.index_start:
                 span = previous_buckets.index_end - index
 
                 if span >= self._max_size:

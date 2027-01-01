@@ -7,8 +7,11 @@ import dataclasses
 import inspect
 import logging
 import math
+import os
+import re
 from collections.abc import Callable
 from fnmatch import fnmatchcase
+from functools import wraps
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 from urllib.parse import unquote, urlparse
 
@@ -68,6 +71,27 @@ def _scope_name_matches_glob(pattern: str) -> Callable[[InstrumentationScope], b
         return _matches_glob(scope.name, pattern)
 
     return matches
+
+
+def _track_set_fields(cls):
+    """Keep only explicitly supplied optional fields in the instance dict.
+
+    Generated dataclasses have a class-level None default for each optional
+    field. Removing the redundant instance default preserves attribute access
+    and makes later assignments (including None) visible in vars(instance).
+    """
+    original_init = cls.__init__
+    init_fields = tuple(f for f in dataclasses.fields(cls) if f.init)
+
+    @wraps(original_init)
+    def _init(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        for field in init_fields[len(args) :]:
+            if field.default is None and field.name not in kwargs:
+                delattr(self, field.name)
+
+    cls.__init__ = _init
+    return cls
 
 
 def _additional_properties(cls):
@@ -422,11 +446,24 @@ def _parse_otlp_file_output_stream(output_stream: str | None) -> str | None:
     is_local_file_uri = parsed.scheme == "file" and parsed.netloc in ("", "localhost") and bool(parsed.path)
     has_extra_components = parsed.params or parsed.query or parsed.fragment
     if is_local_file_uri and not has_extra_components:
-        path = parsed.path
-        if not path.startswith("/"):
+        if not parsed.path.startswith("/"):
             raise ConfigurationError(
                 f"Unsupported output_stream '{output_stream}' for "
                 "otlp_file_development exporter. Path must be absolute."
+            )
+        try:
+            path = unquote(parsed.path, errors="strict")
+        except UnicodeDecodeError as exc:
+            raise ConfigurationError(
+                f"Unsupported output_stream '{output_stream}' for "
+                "otlp_file_development exporter. Percent-encoded path must "
+                "be valid UTF-8."
+            ) from exc
+        if "\x00" in path:
+            raise ConfigurationError(
+                f"Unsupported output_stream '{output_stream}' for "
+                "otlp_file_development exporter. Path must not contain NUL "
+                "characters."
             )
         if path.endswith("/"):
             raise ConfigurationError(
@@ -434,6 +471,10 @@ def _parse_otlp_file_output_stream(output_stream: str | None) -> str | None:
                 "otlp_file_development exporter. Path must be a file, "
                 "not a directory."
             )
+        if os.name == "nt" and re.match(r"/[A-Za-z]:/", path):
+            # Windows drive-letter file URIs have a leading slash that is
+            # not part of the filesystem path.
+            path = path[1:]
         return path
     raise ConfigurationError(
         f"Unsupported output_stream '{output_stream}' for otlp_file_development "
