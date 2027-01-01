@@ -260,6 +260,35 @@ class TestTraceContextFormat(unittest.TestCase):
                     self.assertEqual(span_context.span_id, self.SPAN_ID)
                     self.assertEqual(span_context.trace_flags, trace.TraceFlags.SAMPLED)
 
+    def test_traceparent_trailing_newline_rejected(self):
+        """A traceparent with a trailing newline is malformed and must be ignored."""
+        traceparent_headers = [
+            "00-12345678901234567890123456789012-1234567890123456-01\n",
+            "00-12345678901234567890123456789012-1234567890123456-01 \t\n",
+            "01-12345678901234567890123456789012-1234567890123456-01-future\n",
+        ]
+        for traceparent in traceparent_headers:
+            with self.subTest(traceparent=traceparent):
+                span = trace.get_current_span(FORMAT.extract({"traceparent": [traceparent]}))
+                self.assertFalse(span.get_span_context().is_valid)
+
+    def test_traceparent_valid_headers_accepted(self):
+        """Valid traceparent headers with surrounding whitespace or a suffix are accepted."""
+        base = "-12345678901234567890123456789012-1234567890123456-01"
+        traceparent_headers = [
+            "00" + base,
+            " \t00" + base + " \t",
+            "01" + base + "-future",
+        ]
+        for traceparent in traceparent_headers:
+            with self.subTest(traceparent=traceparent):
+                span = trace.get_current_span(FORMAT.extract({"traceparent": [traceparent]}))
+                span_context = span.get_span_context()
+                self.assertTrue(span_context.is_valid)
+                self.assertEqual(span_context.trace_id, self.TRACE_ID)
+                self.assertEqual(span_context.span_id, self.SPAN_ID)
+                self.assertEqual(span_context.trace_flags, trace.TraceFlags.SAMPLED)
+
     def test_tracestate_keys(self):
         """Test for valid key patterns in the tracestate"""
         tracestate_value = ",".join(

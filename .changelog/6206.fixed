@@ -1,0 +1,1 @@
+`opentelemetry-api`: reject `traceparent` headers with a trailing newline
