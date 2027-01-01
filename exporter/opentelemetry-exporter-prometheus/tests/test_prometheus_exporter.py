@@ -1,6 +1,7 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 # pylint: disable=too-many-lines
+import threading
 from collections.abc import Callable
 from textwrap import dedent
 from unittest import TestCase
@@ -1159,3 +1160,71 @@ class TestPrometheusMetricReader(TestCase):  # pylint: disable=too-many-public-m
         self.assertIn("5.0", bucket_bounds)
         self.assertIn("10.0", bucket_bounds)
         reader.shutdown()
+
+    def test_overlapping_scrapes_do_not_drop_snapshot(self):  # pylint: disable=too-many-locals
+        """Overlapping scrapes must not return an empty scrape or duplicate samples."""
+        registry = CollectorRegistry()
+        reader = PrometheusMetricReader(registry=registry)
+        provider = MeterProvider(metric_readers=[reader], shutdown_on_exit=False)
+        counter = provider.get_meter("issue-6172").create_counter("requests")
+        counter.add(1)
+
+        collector = reader._collector
+        original_callback = collector._callback
+        a_paused = threading.Event()
+        release_a = threading.Event()
+        b_waiting = threading.Event()
+        results: dict[str, str] = {}
+
+        def callback():
+            original_callback()
+            if threading.current_thread().name == "scrape-a":
+                a_paused.set()
+                release_a.wait(5)
+
+        class ObservedLock:
+            def __init__(self, lock):
+                self._lock = lock
+
+            def __enter__(self):
+                if threading.current_thread().name == "scrape-b":
+                    b_waiting.set()
+                return self._lock.__enter__()
+
+            def __exit__(self, *args):
+                return self._lock.__exit__(*args)
+
+        collector._callback = callback
+        collector._collect_lock = ObservedLock(collector._collect_lock)
+
+        def scrape(label: str) -> None:
+            try:
+                results[label] = generate_latest(registry).decode("utf-8")
+            finally:
+                if label == "b":
+                    b_waiting.set()
+
+        thread_a = threading.Thread(target=scrape, args=("a",), name="scrape-a")
+        thread_b = threading.Thread(target=scrape, args=("b",), name="scrape-b")
+        try:
+            thread_a.start()
+            self.assertTrue(a_paused.wait(5))
+            counter.add(1)
+            thread_b.start()
+            self.assertTrue(b_waiting.wait(5), "scrape B neither finished nor blocked")
+        finally:
+            release_a.set()
+            thread_a.join(5)
+            if thread_b.ident is not None:
+                thread_b.join(5)
+            provider.shutdown()
+
+        self.assertFalse(thread_a.is_alive())
+        self.assertFalse(thread_b.is_alive())
+        self.assertIn("a", results)
+        self.assertIn("b", results)
+        samples_a = [line for line in results["a"].splitlines() if line.startswith("requests_total{")]
+        samples_b = [line for line in results["b"].splitlines() if line.startswith("requests_total{")]
+        self.assertEqual(len(samples_a), 1, samples_a)
+        self.assertEqual(len(samples_b), 1, samples_b)
+        self.assertTrue(any(line.endswith(" 2.0") for line in samples_a + samples_b), samples_a + samples_b)
