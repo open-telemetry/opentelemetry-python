@@ -1137,3 +1137,59 @@ class TestOTLPMetricsEncoder(unittest.TestCase):
         )
         actual = encode_metrics(metrics_data)
         self.assertEqual(expected, actual)
+
+    def test_duplicate_resource_and_scope_metrics_are_merged(self):
+        resource = Resource.create({"service.name": "checkout"})
+        scope = SDKInstrumentationScope("scope-a")
+        other_scope = SDKInstrumentationScope("scope-b")
+
+        data = MetricsData(
+            resource_metrics=[
+                ResourceMetrics(
+                    resource=resource,
+                    scope_metrics=[
+                        ScopeMetrics(
+                            scope=scope,
+                            metrics=[_generate_gauge("first", 1)],
+                            schema_url="",
+                        ),
+                        ScopeMetrics(
+                            scope=scope,
+                            metrics=[_generate_gauge("second", 2)],
+                            schema_url="",
+                        ),
+                    ],
+                    schema_url="",
+                ),
+                ResourceMetrics(
+                    resource=resource,
+                    scope_metrics=[
+                        ScopeMetrics(
+                            scope=SDKInstrumentationScope("scope-a"),
+                            metrics=[_generate_gauge("fourth", 4)],
+                            schema_url="",
+                        ),
+                        ScopeMetrics(
+                            scope=other_scope,
+                            metrics=[_generate_gauge("third", 3)],
+                            schema_url="",
+                        ),
+                    ],
+                    schema_url="",
+                ),
+            ]
+        )
+
+        encoded = encode_metrics(data)
+        self.assertEqual(len(encoded.resource_metrics), 1)
+        encoded_scopes = encoded.resource_metrics[0].scope_metrics
+        self.assertEqual(
+            [scope_metrics.scope.name for scope_metrics in encoded_scopes],
+            ["scope-a", "scope-b"],
+        )
+        scopes = {
+            scope_metrics.scope.name: [metric.name for metric in scope_metrics.metrics]
+            for scope_metrics in encoded_scopes
+        }
+        self.assertEqual(scopes["scope-a"], ["first", "second", "fourth"])
+        self.assertEqual(scopes["scope-b"], ["third"])
