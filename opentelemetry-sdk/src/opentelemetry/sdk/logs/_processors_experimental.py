@@ -7,7 +7,10 @@ import logging
 
 from typing_extensions import Never
 
+from opentelemetry.context import Context
+from opentelemetry.logs import SeverityNumber
 from opentelemetry.sdk.logs import LogRecordProcessor, ReadWriteLogRecord
+from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.trace import get_current_span
 
 _logger = logging.getLogger(__name__)
@@ -18,6 +21,16 @@ class EventToSpanEventBridgeLogRecordProcessor(LogRecordProcessor):
 
     def __init__(self) -> None:
         self._shutdown = False
+
+    def enabled(
+        self,
+        *,
+        context: Context | None = None,
+        instrumentation_scope: InstrumentationScope | None = None,
+        severity_number: SeverityNumber | None = None,
+        event_name: str | None = None,
+    ) -> bool:
+        return not self._shutdown and bool(event_name)
 
     def on_emit(self, log_record: ReadWriteLogRecord) -> None:
         record = log_record.log_record

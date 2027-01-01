@@ -311,6 +311,11 @@ class TestEventToSpanEventBridgeLogRecordProcessor(unittest.TestCase):
         provider.add_log_record_processor(SimpleLogRecordProcessor(self.exporter))
         self.logger = provider.get_logger(__name__)
 
+    def test_enabled_requires_event_name(self):
+        self.assertFalse(self.bridge.enabled())
+        self.assertFalse(self.bridge.enabled(event_name=""))
+        self.assertTrue(self.bridge.enabled(event_name="order.created"))
+
     def test_event_and_original_log(self):
         attributes = {"order.id": 42, "items": ("a", "b")}
         with self.tracer.start_as_current_span("checkout") as span:
@@ -412,6 +417,7 @@ class TestEventToSpanEventBridgeLogRecordProcessor(unittest.TestCase):
         self.assertTrue(self.bridge.force_flush())
         self.bridge.shutdown()
         self.bridge.shutdown()
+        self.assertFalse(self.bridge.enabled(event_name="event"))
         with self.tracer.start_as_current_span("test") as span:
             self.logger.emit(event_name="event")
         self.assertFalse(span.events)
