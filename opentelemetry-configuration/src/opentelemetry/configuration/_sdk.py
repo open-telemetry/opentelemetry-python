@@ -12,6 +12,12 @@ from __future__ import annotations
 
 from logging import CRITICAL, DEBUG, ERROR, INFO, WARNING, getLogger
 
+from opentelemetry._configuration import (
+    ConfigProperties,
+    ConfigProvider,
+    set_config_provider,
+)
+from opentelemetry.configuration._conversion import _asdict_exclude_unset
 from opentelemetry.configuration._logger_provider import (
     configure_logger_provider,
 )
@@ -72,7 +78,12 @@ def configure_sdk(config: OpenTelemetryConfiguration) -> None:
     logger provider, and text map propagator from their respective config
     sections. Sections absent from the config (``None``) leave the
     corresponding global untouched — matching the spec's "noop default"
-    behavior.
+    behavior. When not disabled, the global
+    :class:`opentelemetry._configuration.ConfigProvider` is set,
+    exposing the ``instrumentation/development`` config node as a read view
+    (empty when absent) for instrumentation libraries to consume. That view
+    includes only fields explicitly set when this function is called,
+    including fields set to null.
 
     Honors the top-level ``disabled`` flag: when true, the function returns
     early without setting any globals. Otherwise the ``log_level`` field is
@@ -104,4 +115,6 @@ def configure_sdk(config: OpenTelemetryConfiguration) -> None:
     configure_meter_provider(config.meter_provider, resource)
     configure_logger_provider(config.logger_provider, resource, global_attribute_limits)
     configure_propagator(config.propagator)
+    instrumentation_config = _asdict_exclude_unset(config.instrumentation_development)
+    set_config_provider(ConfigProvider(ConfigProperties(instrumentation_config)))
     configure_instrumentation(config.instrumentation_development)
