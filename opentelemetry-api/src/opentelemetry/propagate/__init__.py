@@ -55,6 +55,7 @@ Example::
 
 from logging import getLogger
 from os import environ
+from threading import Lock
 
 from opentelemetry.context.context import Context
 from opentelemetry.environment_variables import OTEL_PROPAGATORS
@@ -149,6 +150,9 @@ def _load_propagators() -> textmap.TextMapPropagator:
     return composite.CompositePropagator(_propagators)
 
 
+_PROPAGATOR_LOCK = Lock()
+_LOADED_ENV_PROPAGATORS: str | None = environ.get(OTEL_PROPAGATORS)
+_TEXT_MAP_EXPLICITLY_SET: bool = False
 _HTTP_TEXT_FORMAT: textmap.TextMapPropagator = _load_propagators()
 
 # Deprecated: propagators, environ_propagators and propagator names were never intendended to be part of the public API.
@@ -161,11 +165,22 @@ for propagator in environ_propagators.split(","):  # type: ignore[assignment]
 
 
 def get_global_textmap() -> textmap.TextMapPropagator:
+    global _HTTP_TEXT_FORMAT, _LOADED_ENV_PROPAGATORS  # pylint: disable=global-statement
+    if not _TEXT_MAP_EXPLICITLY_SET:
+        configured = environ.get(OTEL_PROPAGATORS)
+        if configured != _LOADED_ENV_PROPAGATORS:
+            with _PROPAGATOR_LOCK:
+                configured = environ.get(OTEL_PROPAGATORS)
+                if not _TEXT_MAP_EXPLICITLY_SET and configured != _LOADED_ENV_PROPAGATORS:
+                    _HTTP_TEXT_FORMAT = _load_propagators()
+                    _LOADED_ENV_PROPAGATORS = configured
     return _HTTP_TEXT_FORMAT
 
 
 def set_global_textmap(
     http_text_format: textmap.TextMapPropagator,
 ) -> None:
-    global _HTTP_TEXT_FORMAT  # pylint:disable=global-statement
-    _HTTP_TEXT_FORMAT = http_text_format
+    global _HTTP_TEXT_FORMAT, _TEXT_MAP_EXPLICITLY_SET  # pylint: disable=global-statement
+    with _PROPAGATOR_LOCK:
+        _HTTP_TEXT_FORMAT = http_text_format
+        _TEXT_MAP_EXPLICITLY_SET = True
