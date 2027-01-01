@@ -1,0 +1,1 @@
+`opentelemetry-configuration`: track explicitly set attributes on the declarative configuration model so that we can discern them from the fields that got a default value
