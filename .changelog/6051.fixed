@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: aggregate callbacks when an observable instrument is registered multiple times
