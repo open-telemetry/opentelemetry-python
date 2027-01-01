@@ -546,6 +546,44 @@ class TestExplicitBucketHistogramAggregation(TestCase):
                 boundaries=[float("-inf"), 50, 100],
             )
 
+    def test_public_aggregation_invalid_boundaries_raises_value_error(self):
+        invalid_boundaries_list = [
+            [100, 10, 50],
+            [10, 50, 50, 100],
+            [10, float("nan"), 100],
+            [10, 50, float("inf")],
+            [float("-inf"), 50, 100],
+            [True, 10, 20],
+            [10, 10**400],
+            "invalid_string_boundaries",
+            b"invalid_bytes_boundaries",
+            123,
+        ]
+        for invalid_boundaries in invalid_boundaries_list:
+            with self.subTest(boundaries=invalid_boundaries):
+                with self.assertRaises(ValueError):
+                    ExplicitBucketHistogramAggregation(boundaries=invalid_boundaries)
+
+    def test_public_aggregation_valid_boundaries(self):
+        valid_boundaries_list = [
+            None,
+            [],
+            (),
+            [0.0, 10.0, 50.0],
+            (1, 2, 3),
+        ]
+        for valid_boundaries in valid_boundaries_list:
+            with self.subTest(boundaries=valid_boundaries):
+                aggregation = ExplicitBucketHistogramAggregation(boundaries=valid_boundaries)
+                expected = tuple(valid_boundaries) if valid_boundaries is not None else None
+                self.assertEqual(aggregation._boundaries, expected)
+
+        # Mutating the input list after construction must not affect stored boundaries
+        mutable_boundaries = [1.0, 2.0, 3.0]
+        aggregation = ExplicitBucketHistogramAggregation(boundaries=mutable_boundaries)
+        mutable_boundaries.append(4.0)
+        self.assertEqual(aggregation._boundaries, (1.0, 2.0, 3.0))
+
 
 class TestAggregationFactory(TestCase):
     def test_sum_factory(self):
