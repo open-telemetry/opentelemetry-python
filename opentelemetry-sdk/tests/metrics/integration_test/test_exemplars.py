@@ -1,16 +1,25 @@
 # Copyright The OpenTelemetry Authors
 # SPDX-License-Identifier: Apache-2.0
 import os
+from functools import partial
 from unittest import TestCase, mock
 
 from opentelemetry import trace as trace_api
-from opentelemetry.sdk.metrics import Exemplar, MeterProvider
+from opentelemetry.sdk.metrics import (
+    Exemplar,
+    MeterProvider,
+    SimpleFixedSizeExemplarReservoir,
+)
 from opentelemetry.sdk.metrics.export import (
     AggregationTemporality,
     InMemoryMetricReader,
     Metric,
     NumberDataPoint,
     Sum,
+)
+from opentelemetry.sdk.metrics.view import (
+    ExplicitBucketHistogramAggregation,
+    View,
 )
 from opentelemetry.trace import SpanContext, TraceFlags
 
@@ -300,3 +309,58 @@ class TestExemplars(TestCase):
                 )
             ],
         )
+
+    def test_histogram_with_simple_fixed_size_exemplar_reservoir(self):
+        span_context = SpanContext(
+            trace_id=self.TRACE_ID,
+            span_id=self.SPAN_ID,
+            is_remote=False,
+            trace_flags=TraceFlags(TraceFlags.SAMPLED),
+            trace_state={},
+        )
+        span = trace_api.NonRecordingSpan(span_context)
+
+        cases = (
+            (
+                "default_aggregation",
+                View(
+                    instrument_name="testhistogram",
+                    exemplar_reservoir_factory=lambda _: SimpleFixedSizeExemplarReservoir,
+                ),
+            ),
+            (
+                "explicit_bucket_aggregation",
+                View(
+                    instrument_name="testhistogram",
+                    aggregation=ExplicitBucketHistogramAggregation(),
+                    exemplar_reservoir_factory=lambda _: partial(SimpleFixedSizeExemplarReservoir, size=2),
+                ),
+            ),
+        )
+
+        for name, view in cases:
+            with self.subTest(case=name):
+                reader = InMemoryMetricReader()
+                meter_provider = MeterProvider(metric_readers=[reader], views=[view])
+                try:
+                    meter = meter_provider.get_meter("testmeter")
+                    histogram = meter.create_histogram("testhistogram")
+                    with trace_api.use_span(span):
+                        histogram.record(10, {"label": "value1"})
+
+                    data = reader.get_metrics_data()
+                    data_point = data.resource_metrics[0].scope_metrics[0].metrics[0].data.data_points[0]
+                    self.assertEqual(
+                        data_point.exemplars,
+                        [
+                            Exemplar(
+                                filtered_attributes={},
+                                value=10,
+                                time_unix_nano=mock.ANY,
+                                span_id=self.SPAN_ID,
+                                trace_id=self.TRACE_ID,
+                            ),
+                        ],
+                    )
+                finally:
+                    meter_provider.shutdown()

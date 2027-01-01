@@ -143,7 +143,7 @@ class FixedSizeExemplarReservoirABC(ExemplarReservoir):
     """Abstract class for a reservoir with fixed size."""
 
     def __init__(self, size: int, **kwargs) -> None:
-        super().__init__(**kwargs)
+        super().__init__()
         self._size: int = size
         self._reservoir_storage: Mapping[int, ExemplarBucket] = defaultdict(ExemplarBucket)
         self._lock = Lock()
