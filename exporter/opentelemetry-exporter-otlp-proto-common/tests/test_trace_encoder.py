@@ -482,3 +482,14 @@ class TestOTLPTraceEncoder(unittest.TestCase):
         self.assertEqual(len(encoded_links), 2)
         self.assertEqual(encoded_links[0].trace_state, "vendor=v1,congo=t61rcWkgMzE")
         self.assertEqual(encoded_links[1].trace_state, "")
+
+    def test_encode_span_with_none_context_and_status(self):
+        span = SDKSpan(name="no-context-span", context=None, resource=SDKResource({}))
+        encoded_span = encode_spans([span]).resource_spans[0].scope_spans[0].spans[0]
+        self.assertEqual(encoded_span.trace_id, _encode_trace_id(0))
+        self.assertEqual(encoded_span.span_id, _encode_span_id(0))
+        self.assertEqual(encoded_span.trace_state, "")
+        self.assertEqual(encoded_span.parent_span_id, b"")
+        self.assertEqual(encoded_span.start_time_unix_nano, 0)
+        self.assertEqual(encoded_span.end_time_unix_nano, 0)
+        self.assertIsNone(_encode_status(None))

@@ -25,24 +25,23 @@ from opentelemetry.proto.common.v1.common_pb2 import (
 from opentelemetry.proto.resource.v1.resource_pb2 import (
     Resource as PB2Resource,
 )
-from opentelemetry.sdk.trace import Resource
+from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.util.types import Attributes
 
 _logger = logging.getLogger(__name__)
 
 _TypingResourceT = TypeVar("_TypingResourceT")
-_ResourceDataT = TypeVar("_ResourceDataT")
 
 
 def _encode_instrumentation_scope(
-    instrumentation_scope: InstrumentationScope,
+    instrumentation_scope: InstrumentationScope | None,
 ) -> PB2InstrumentationScope:
     if instrumentation_scope is None:
         return PB2InstrumentationScope()
     return PB2InstrumentationScope(
         name=instrumentation_scope.name,
-        version=instrumentation_scope.version,
+        version=instrumentation_scope.version or "",
         attributes=_encode_attributes(instrumentation_scope.attributes),
     )
 
@@ -99,7 +98,7 @@ def _encode_attributes(attributes: Attributes) -> list[PB2KeyValue]:
 
 
 def _get_resource_data(
-    sdk_resource_scope_data: dict[Resource, _ResourceDataT],
+    sdk_resource_scope_data: Mapping[Resource, Any],
     resource_class: Callable[..., _TypingResourceT],
     name: str,
 ) -> list[_TypingResourceT]:

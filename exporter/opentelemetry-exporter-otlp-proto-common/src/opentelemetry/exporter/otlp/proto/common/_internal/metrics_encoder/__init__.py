@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
+from typing import cast
 
 from opentelemetry.exporter.otlp.proto.common._internal import (
     _encode_attributes,
@@ -34,8 +36,10 @@ from opentelemetry.sdk.metrics import (
 from opentelemetry.sdk.metrics.export import (
     AggregationTemporality,
     Gauge,
+    Metric,
     MetricExporter,
     MetricsData,
+    ResourceMetrics,
     Sum,
 )
 from opentelemetry.sdk.metrics.export import (
@@ -49,6 +53,8 @@ from opentelemetry.sdk.metrics.view import (
     ExplicitBucketHistogramAggregation,
     ExponentialBucketHistogramAggregation,
 )
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 
 _logger = logging.getLogger(__name__)
 
@@ -60,13 +66,13 @@ class OTLPMetricExporterMixin:
         preferred_aggregation: dict[type, Aggregation] | None = None,
     ) -> None:
         MetricExporter.__init__(
-            self,
+            cast(MetricExporter, self),
             preferred_temporality=self._get_temporality(preferred_temporality),
             preferred_aggregation=self._get_aggregation(preferred_aggregation),
         )
 
     def _get_temporality(
-        self, preferred_temporality: dict[type, AggregationTemporality]
+        self, preferred_temporality: dict[type, AggregationTemporality] | None
     ) -> dict[type, AggregationTemporality]:
         otel_exporter_otlp_metrics_temporality_preference = parse_enum_env_var(
             OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE,
@@ -74,6 +80,7 @@ class OTLPMetricExporterMixin:
             default="CUMULATIVE",
         )
 
+        instrument_class_temporality: dict[type, AggregationTemporality]
         if otel_exporter_otlp_metrics_temporality_preference == "DELTA":
             instrument_class_temporality = {
                 Counter: AggregationTemporality.DELTA,
@@ -110,7 +117,7 @@ class OTLPMetricExporterMixin:
 
     def _get_aggregation(
         self,
-        preferred_aggregation: dict[type, Aggregation],
+        preferred_aggregation: dict[type, Aggregation] | None,
     ) -> dict[type, Aggregation]:
         otel_exporter_otlp_metrics_default_histogram_aggregation = parse_enum_env_var(
             OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION,
@@ -118,6 +125,7 @@ class OTLPMetricExporterMixin:
             default="explicit_bucket_histogram",
         )
 
+        instrument_class_aggregation: dict[type, Aggregation]
         if otel_exporter_otlp_metrics_default_histogram_aggregation == ("base2_exponential_bucket_histogram"):
             instrument_class_aggregation = {
                 Histogram: ExponentialBucketHistogramAggregation(),
@@ -139,17 +147,17 @@ class EncodingException(Exception):
     the misbehaving metric name and details can be logged during exception handling.
     """
 
-    def __init__(self, original_exception, metric):
+    def __init__(self, original_exception: Exception, metric: Metric) -> None:
         super().__init__()
         self.original_exception = original_exception
         self.metric = metric
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.metric}\n{self.original_exception}"
 
 
 def encode_metrics(data: MetricsData) -> ExportMetricsServiceRequest:
-    resource_metrics_dict = {}
+    resource_metrics_dict: dict[Resource, dict[InstrumentationScope, pb2.ScopeMetrics]] = {}
 
     for resource_metrics in data.resource_metrics:
         _encode_resource_metrics(resource_metrics, resource_metrics_dict)
@@ -169,11 +177,14 @@ def encode_metrics(data: MetricsData) -> ExportMetricsServiceRequest:
     return ExportMetricsServiceRequest(resource_metrics=resource_data)
 
 
-def _encode_resource_metrics(resource_metrics, resource_metrics_dict):
+def _encode_resource_metrics(
+    resource_metrics: ResourceMetrics,
+    resource_metrics_dict: dict[Resource, dict[InstrumentationScope, pb2.ScopeMetrics]],
+) -> None:
     resource = resource_metrics.resource
     # It is safe to assume that each entry in data.resource_metrics is
     # associated with an unique resource.
-    scope_metrics_dict = {}
+    scope_metrics_dict: dict[InstrumentationScope, pb2.ScopeMetrics] = {}
     resource_metrics_dict[resource] = scope_metrics_dict
     for scope_metrics in resource_metrics.scope_metrics:
         instrumentation_scope = scope_metrics.scope
@@ -183,7 +194,7 @@ def _encode_resource_metrics(resource_metrics, resource_metrics_dict):
         # here.
         pb2_scope_metrics = pb2.ScopeMetrics(
             scope=_encode_instrumentation_scope(instrumentation_scope),
-            schema_url=instrumentation_scope.schema_url,
+            schema_url=instrumentation_scope.schema_url or "",
         )
 
         scope_metrics_dict[instrumentation_scope] = pb2_scope_metrics
@@ -191,8 +202,8 @@ def _encode_resource_metrics(resource_metrics, resource_metrics_dict):
         for metric in scope_metrics.metrics:
             pb2_metric = pb2.Metric(
                 name=metric.name,
-                description=metric.description,
-                unit=metric.unit,
+                description=metric.description or "",
+                unit=metric.unit or "",
             )
 
             try:
@@ -204,12 +215,12 @@ def _encode_resource_metrics(resource_metrics, resource_metrics_dict):
             pb2_scope_metrics.metrics.append(pb2_metric)
 
 
-def _encode_metric(metric, pb2_metric):
+def _encode_metric(metric: Metric, pb2_metric: pb2.Metric) -> None:
     if isinstance(metric.data, Gauge):
         for data_point in metric.data.data_points:
             pt = pb2.NumberDataPoint(
                 attributes=_encode_attributes(data_point.attributes),
-                start_time_unix_nano=data_point.start_time_unix_nano,
+                start_time_unix_nano=data_point.start_time_unix_nano or 0,
                 time_unix_nano=data_point.time_unix_nano,
                 exemplars=_encode_exemplars(data_point.exemplars),
             )
@@ -233,7 +244,10 @@ def _encode_metric(metric, pb2_metric):
                 max=data_point.max,
                 min=data_point.min,
             )
-            pb2_metric.histogram.aggregation_temporality = metric.data.aggregation_temporality
+            pb2_metric.histogram.aggregation_temporality = cast(
+                "pb2.AggregationTemporality.ValueType",
+                metric.data.aggregation_temporality,
+            )
             pb2_metric.histogram.data_points.append(pt)
 
     elif isinstance(metric.data, Sum):
@@ -251,7 +265,10 @@ def _encode_metric(metric, pb2_metric):
             # note that because sum is a message type, the
             # fields must be set individually rather than
             # instantiating a pb2.Sum and setting it once
-            pb2_metric.sum.aggregation_temporality = metric.data.aggregation_temporality
+            pb2_metric.sum.aggregation_temporality = cast(
+                "pb2.AggregationTemporality.ValueType",
+                metric.data.aggregation_temporality,
+            )
             pb2_metric.sum.is_monotonic = metric.data.is_monotonic
             pb2_metric.sum.data_points.append(pt)
 
@@ -288,7 +305,10 @@ def _encode_metric(metric, pb2_metric):
                 max=data_point.max,
                 min=data_point.min,
             )
-            pb2_metric.exponential_histogram.aggregation_temporality = metric.data.aggregation_temporality
+            pb2_metric.exponential_histogram.aggregation_temporality = cast(
+                "pb2.AggregationTemporality.ValueType",
+                metric.data.aggregation_temporality,
+            )
             pb2_metric.exponential_histogram.data_points.append(pt)
 
     else:
@@ -298,7 +318,7 @@ def _encode_metric(metric, pb2_metric):
         )
 
 
-def _encode_exemplars(sdk_exemplars: list[Exemplar]) -> list[pb2.Exemplar]:
+def _encode_exemplars(sdk_exemplars: Sequence[Exemplar]) -> list[pb2.Exemplar]:
     """
     Converts a list of SDK Exemplars into a list of protobuf Exemplars.
 
