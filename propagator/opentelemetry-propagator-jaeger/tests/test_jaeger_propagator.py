@@ -330,6 +330,13 @@ class TestJaegerPropagator(TestCase):
             f"1:{(1 << 64):x}:0:01",
             "+1:1:0:01",
             " 1:1:0:01",
+            "000000000000000000000000deadbeef:00000000deadbef0:00:-1",
+            "000000000000000000000000deadbeef:00000000deadbef0:00:+1",
+            "000000000000000000000000deadbeef:00000000deadbef0:00:0x1",
+            "000000000000000000000000deadbeef:00000000deadbef0:00:1_0",
+            "000000000000000000000000deadbeef:00000000deadbef0:00: 1",
+            "000000000000000000000000deadbeef:00000000deadbef0:00:1 ",
+            "000000000000000000000000deadbeef:00000000deadbef0:00:",
         ]
         for trace_id_header in trace_id_headers:
             with self.subTest(trace_id_header=trace_id_header):
