@@ -198,7 +198,9 @@ class TestComposableViews(TestCase):
         )
         meter.create_counter("counter").add(1, {"a": "1", "b": "2"})
 
-        metrics = {metric.name: metric for metric in _collect_metrics(reader)}
+        collected = _collect_metrics(reader)
+        self.assertEqual(len(collected), 2)
+        metrics = {metric.name: metric for metric in collected}
         self.assertEqual(set(metrics), {"first", "second"})
         self.assertIsInstance(metrics["first"].data, Gauge)
         self.assertEqual(metrics["first"].description, "first")
