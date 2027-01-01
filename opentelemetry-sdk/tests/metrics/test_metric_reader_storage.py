@@ -5,6 +5,7 @@
 
 from logging import WARNING
 from time import time_ns
+from unittest import TestCase
 from unittest.mock import MagicMock, Mock, patch
 
 from opentelemetry.context import Context
@@ -250,7 +251,8 @@ class TestMetricReaderStorage(ConcurrencyTestBase):
         self.assertIs(storage._instrument_view_instrument_matches[instrument1], matches)
         self.assertEqual(len(matches), 1, matches)
 
-        storage.consume_measurement(Measurement(1, time_ns(), instrument2, Context()))
+        with self.assertLogs(level=WARNING):
+            storage.consume_measurement(Measurement(1, time_ns(), instrument2, Context()))
         self.assertEqual(len(storage._instrument_view_instrument_matches[instrument2]), 1)
 
     def test_drop_aggregation(self):
@@ -890,3 +892,90 @@ class TestMetricReaderStorage(ConcurrencyTestBase):
         with self.assertNoLogs("opentelemetry.sdk.metrics._internal.metric_reader_storage", level=WARNING):
             metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter_0, Context()))
             metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter_1, Context()))
+
+
+class TestMetricReaderStorageViewConflict(TestCase):
+    def test_view_instrument_match_conflict_same_instrument(self):
+        observable_counter = _ObservableCounter(
+            "foo",
+            Mock(),
+            [Mock()],
+            unit="unit",
+            description="description",
+        )
+        metric_reader_storage = MetricReaderStorage(
+            SdkConfiguration(
+                exemplar_filter=Mock(),
+                resource=Mock(),
+                views=(
+                    View(instrument_name="foo", name="bar"),
+                    View(instrument_name="foo", name="bar"),
+                ),
+            ),
+            MagicMock(**{"__getitem__.return_value": AggregationTemporality.CUMULATIVE}),
+            MagicMock(**{"__getitem__.return_value": DefaultAggregation()}),
+        )
+
+        with self.assertLogs("opentelemetry.sdk.metrics._internal.metric_reader_storage", level=WARNING) as log:
+            metric_reader_storage.consume_measurement(Measurement(1, time_ns(), observable_counter, Context()))
+
+        self.assertIn("will cause conflicting metrics", log.records[0].message)
+        self.assertEqual(len(metric_reader_storage._instrument_view_instrument_matches[observable_counter]), 2)
+
+    def test_view_instrument_match_conflict_default_view_order_independence(self):
+        # A conflict between a view-renamed instrument and a default-view
+        # fallback instrument is reported regardless of arrival order.
+
+        observable_counter_bar = _ObservableCounter(
+            "bar",
+            Mock(),
+            [Mock()],
+            unit="unit",
+            description="description",
+        )
+        observable_counter_foo = _ObservableCounter(
+            "foo",
+            Mock(),
+            [Mock()],
+            unit="unit",
+            description="description",
+        )
+
+        def make_storage():
+            return MetricReaderStorage(
+                SdkConfiguration(
+                    exemplar_filter=Mock(),
+                    resource=Mock(),
+                    views=(View(instrument_name="bar", name="foo"),),
+                ),
+                MagicMock(**{"__getitem__.return_value": AggregationTemporality.CUMULATIVE}),
+                MagicMock(**{"__getitem__.return_value": DefaultAggregation()}),
+            )
+
+        # Order 1: default-view instrument arrives first, view-renamed arrives second
+        storage_1 = make_storage()
+        with self.assertRaises(AssertionError):
+            with self.assertLogs(level=WARNING):
+                storage_1.consume_measurement(Measurement(1, time_ns(), observable_counter_foo, Context()))
+
+        with self.assertLogs(level=WARNING) as log_1:
+            storage_1.consume_measurement(Measurement(1, time_ns(), observable_counter_bar, Context()))
+
+        self.assertIn(
+            "will cause conflicting metrics",
+            log_1.records[0].message,
+        )
+
+        # Order 2: view-renamed arrives first, default-view instrument arrives second
+        storage_2 = make_storage()
+        with self.assertRaises(AssertionError):
+            with self.assertLogs(level=WARNING):
+                storage_2.consume_measurement(Measurement(1, time_ns(), observable_counter_bar, Context()))
+
+        with self.assertLogs(level=WARNING) as log_2:
+            storage_2.consume_measurement(Measurement(1, time_ns(), observable_counter_foo, Context()))
+
+        self.assertIn(
+            "will cause conflicting metrics",
+            log_2.records[0].message,
+        )

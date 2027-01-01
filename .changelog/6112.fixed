@@ -1,0 +1,1 @@
+`opentelemetry-sdk`: emit view identity-conflict warning when conflicting views match the same instrument, and check the default-view fallback stream for conflicts so the warning no longer depends on instrument order
