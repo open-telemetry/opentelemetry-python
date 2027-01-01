@@ -27,6 +27,7 @@
 {%- if has_additional %}
 @_additional_properties
 {%- endif %}
+@_track_set_fields
 {%- if args %}
 @dataclass({{ args | join(', ') }})
 {%- else %}
