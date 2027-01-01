@@ -48,6 +48,8 @@ from opentelemetry.sdk.resources import (
     PROCESS_RUNTIME_VERSION,
     SERVICE_INSTANCE_ID,
     SERVICE_NAME,
+    SERVICE_NAMESPACE,
+    SERVICE_VERSION,
     TELEMETRY_SDK_LANGUAGE,
     TELEMETRY_SDK_NAME,
     TELEMETRY_SDK_VERSION,
@@ -57,6 +59,7 @@ from opentelemetry.sdk.resources import (
     Resource,
     ResourceDetector,
     ServiceInstanceIdResourceDetector,
+    ServiceNameFallbackDetector,
     _get_process_dependent_resource,
     _HostResourceDetector,
     get_aggregated_resources,
@@ -1487,3 +1490,161 @@ else:
         resource = Resource.create()
         self.assertIn(SERVICE_INSTANCE_ID, resource.attributes)
         uuid.UUID(resource.attributes[SERVICE_INSTANCE_ID])
+
+
+class StaticFallbackDetector(ProcessDependentResourceDetector, ServiceNameFallbackDetector):
+    def __init__(self, resource: Resource, process_dependent: bool = False) -> None:
+        super().__init__(resource, process_dependent)
+        self.calls = 0
+
+    def detect(self) -> Resource:
+        self.calls += 1
+        return super().detect()
+
+
+class TestServiceNameFallbackDetector(unittest.TestCase):
+    @staticmethod
+    def _create(detectors: dict[str, ResourceDetector], attributes=None) -> Resource:
+        entry_points = {
+            name: Mock(**{"load.return_value": Mock(return_value=detector)}) for name, detector in detectors.items()
+        }
+
+        def side_effect(*args, **kwargs):
+            if "name" not in kwargs:
+                return Mock(names=set(real_entry_points(*args, **kwargs).names) | set(entry_points))
+            if kwargs["name"] in entry_points:
+                return [entry_points[kwargs["name"]]]
+            return real_entry_points(*args, **kwargs)
+
+        with patch(
+            "opentelemetry.util._importlib_metadata.entry_points",
+            side_effect=side_effect,
+        ):
+            return Resource.create(attributes)
+
+    @patch.dict(environ, {OTEL_EXPERIMENTAL_RESOURCE_DETECTORS: "fallback"}, clear=True)
+    def test_fills_name_and_version_when_unset(self):
+        fallback = StaticFallbackDetector(Resource({SERVICE_NAME: "detected", SERVICE_VERSION: "1.0"}))
+
+        resource = self._create({"fallback": fallback})
+
+        self.assertEqual(resource.attributes[SERVICE_NAME], "detected")
+        self.assertEqual(resource.attributes[SERVICE_VERSION], "1.0")
+
+    def test_configured_name_wins_and_fallback_is_not_run(self):
+        test_cases = (
+            ({OTEL_SERVICE_NAME: "configured"}, None),
+            ({OTEL_RESOURCE_ATTRIBUTES: "service.name=configured"}, None),
+            ({}, {SERVICE_NAME: "configured"}),
+        )
+        for env, attributes in test_cases:
+            with self.subTest(env=env, attributes=attributes):
+                fallback = StaticFallbackDetector(Resource({SERVICE_NAME: "detected", SERVICE_VERSION: "1.0"}))
+                with patch.dict(
+                    environ,
+                    {OTEL_EXPERIMENTAL_RESOURCE_DETECTORS: "fallback", **env},
+                    clear=True,
+                ):
+                    resource = self._create({"fallback": fallback}, attributes)
+
+                self.assertEqual(resource.attributes[SERVICE_NAME], "configured")
+                self.assertNotIn(SERVICE_VERSION, resource.attributes)
+                self.assertEqual(fallback.calls, 0)
+
+    def test_detected_name_wins_regardless_of_detector_order(self):
+        # "*" expands alphabetically, so it lists the fallback after "azure_like".
+        for detector_names in ("azure_like,python_app", "python_app,azure_like", "*"):
+            with self.subTest(detector_names=detector_names):
+                platform_detector = ProcessDependentResourceDetector(Resource({SERVICE_NAME: "from-platform"}))
+                fallback = StaticFallbackDetector(Resource({SERVICE_NAME: "detected"}))
+                with patch.dict(
+                    environ,
+                    {OTEL_EXPERIMENTAL_RESOURCE_DETECTORS: detector_names},
+                    clear=True,
+                ):
+                    resource = self._create({"azure_like": platform_detector, "python_app": fallback})
+
+                self.assertEqual(resource.attributes[SERVICE_NAME], "from-platform")
+                self.assertEqual(fallback.calls, 0)
+
+    @patch.dict(
+        environ,
+        {
+            OTEL_EXPERIMENTAL_RESOURCE_DETECTORS: "fallback",
+            OTEL_RESOURCE_ATTRIBUTES: "service.version=configured,service.namespace=",
+        },
+        clear=True,
+    )
+    def test_only_fills_missing_attributes(self):
+        fallback = StaticFallbackDetector(
+            Resource(
+                {
+                    SERVICE_NAME: "detected",
+                    SERVICE_VERSION: "1.0",
+                    SERVICE_NAMESPACE: "detected-namespace",
+                }
+            )
+        )
+
+        resource = self._create({"fallback": fallback})
+
+        self.assertEqual(resource.attributes[SERVICE_NAME], "detected")
+        self.assertEqual(resource.attributes[SERVICE_VERSION], "configured")
+        self.assertEqual(resource.attributes[SERVICE_NAMESPACE], "")
+
+    @patch.dict(
+        environ,
+        {
+            OTEL_EXPERIMENTAL_RESOURCE_DETECTORS: "fallback",
+            OTEL_RESOURCE_ATTRIBUTES: "service.name=",
+        },
+        clear=True,
+    )
+    def test_empty_name_is_treated_as_unset(self):
+        fallback = StaticFallbackDetector(Resource({SERVICE_NAME: "detected"}))
+
+        resource = self._create({"fallback": fallback})
+
+        self.assertEqual(resource.attributes[SERVICE_NAME], "detected")
+
+    @patch("sys.executable", "/usr/bin/python3")
+    @patch.dict(environ, {OTEL_EXPERIMENTAL_RESOURCE_DETECTORS: "fallback"}, clear=True)
+    def test_result_without_name_is_ignored(self):
+        fallback = StaticFallbackDetector(Resource({SERVICE_VERSION: "1.0", "other": "value"}))
+
+        resource = self._create({"fallback": fallback})
+
+        self.assertEqual(resource.attributes[SERVICE_NAME], "unknown_service:python3")
+        self.assertNotIn(SERVICE_VERSION, resource.attributes)
+        self.assertNotIn("other", resource.attributes)
+
+    @patch.dict(environ, {OTEL_EXPERIMENTAL_RESOURCE_DETECTORS: "first,second,third"}, clear=True)
+    def test_first_detected_name_wins(self):
+        first = StaticFallbackDetector(Resource({SERVICE_VERSION: "1.0"}))
+        second = StaticFallbackDetector(Resource({SERVICE_NAME: "second"}))
+        third = StaticFallbackDetector(Resource({SERVICE_NAME: "third", SERVICE_VERSION: "3.0"}))
+
+        resource = self._create({"first": first, "second": second, "third": third})
+
+        self.assertEqual(resource.attributes[SERVICE_NAME], "second")
+        self.assertNotIn(SERVICE_VERSION, resource.attributes)
+        self.assertEqual((first.calls, second.calls, third.calls), (1, 1, 0))
+
+    @patch("sys.executable", "/usr/bin/python3")
+    @patch.dict(environ, {OTEL_EXPERIMENTAL_RESOURCE_DETECTORS: "fallback"}, clear=True)
+    def test_failing_fallback_keeps_default_name(self):
+        fallback = StaticFallbackDetector(Resource.get_empty())
+        fallback.detect = Mock(side_effect=RuntimeError("boom"))
+
+        with self.assertLogs("opentelemetry.sdk.resources", level=WARNING):
+            resource = self._create({"fallback": fallback})
+
+        self.assertEqual(resource.attributes[SERVICE_NAME], "unknown_service:python3")
+
+    @patch("opentelemetry.sdk.resources._build_resource_detectors")
+    def test_not_refreshed_as_process_dependent(self, build_resource_detectors_mock):
+        build_resource_detectors_mock.return_value = [
+            StaticFallbackDetector(Resource({SERVICE_NAME: "detected"}), process_dependent=True),
+        ]
+
+        self.assertEqual(_get_process_dependent_resource(), Resource.get_empty())

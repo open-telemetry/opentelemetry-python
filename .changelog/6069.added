@@ -1,0 +1,1 @@
+`opentelemetry-sdk`, `opentelemetry-configuration`: add experimental `app_meta` resource detector for `service.name` and `service.version` from project metadata, and `ServiceNameFallbackDetector`, a resource detector that only runs when `service.name` is still unset after all other detectors and attributes are merged
