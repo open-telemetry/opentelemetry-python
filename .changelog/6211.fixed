@@ -1,0 +1,1 @@
+`opentelemetry-exporter-otlp-proto-http`: export metrics unsplit when `max_export_batch_size` is 0
