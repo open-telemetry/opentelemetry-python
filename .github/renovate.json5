@@ -101,6 +101,14 @@
         matchPackageNames: ["pyright"],
       },
       {
+        // These packages constrain each other's versions, so separate updates can fail to resolve.
+        groupName: "opencensus shim google deps",
+        matchFileNames: ["shim/opentelemetry-opencensus-shim/test-requirements.txt"],
+        matchPackageNames: ["google-api-core", "googleapis-common-protos", "protobuf"],
+        separateMajorMinor: false,
+        schedule: ["before 8am on Monday"],
+      },
+      {
         groupName: "docs deps",
         matchFileNames: ["docs/**"],
         semanticCommitScope: "docs",
