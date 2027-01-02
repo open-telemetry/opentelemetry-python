@@ -822,11 +822,6 @@ class Span(trace_api.Span, ReadableSpan):
         limits: `SpanLimits` instance that was passed to the `TracerProvider`
     """
 
-    def __new__(cls, *args, **kwargs):
-        if cls is Span:
-            raise TypeError("Span must be instantiated via a tracer.")
-        return super().__new__(cls)
-
     # pylint: disable=too-many-locals
     def __init__(
         self,
@@ -850,6 +845,8 @@ class Span(trace_api.Span, ReadableSpan):
         record_end_metrics: Callable[[], None] | None = None,
         _type: str | None = None,
     ) -> None:
+        if type(self) is Span:
+            raise TypeError("Span must be instantiated via a tracer.")
         if resource is None:
             resource = Resource.create({})
         super().__init__(
