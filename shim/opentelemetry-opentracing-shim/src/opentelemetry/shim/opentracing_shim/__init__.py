@@ -76,6 +76,7 @@ API
 from __future__ import annotations
 
 import logging
+from threading import Lock
 from types import TracebackType
 from typing import TypeVar
 
@@ -184,6 +185,13 @@ class SpanShim(Span):
     def __init__(self, tracer, context: SpanContextShim, span):
         super().__init__(tracer, context)
         self._otel_span = span
+        self._context_lock = Lock()
+
+    @property
+    def context(self) -> SpanContextShim:
+        """Returns the current :class:`SpanContextShim` snapshot."""
+        with self._context_lock:
+            return self._context
 
     def unwrap(self):
         """Returns the wrapped :class:`opentelemetry.trace.Span` object.
@@ -290,7 +298,11 @@ class SpanShim(Span):
             value: A tag value.
         """
         # pylint: disable=protected-access
-        self._context._baggage = set_baggage(key, value, context=self._context._baggage)
+        with self._context_lock:
+            context = self._context
+            replacement = SpanContextShim(context.unwrap())
+            replacement._baggage = set_baggage(key, value, context=context.baggage)
+            self._context = replacement
 
     def get_baggage_item(self, key: str) -> object | None:
         """Retrieves value of the baggage item with the given key.
@@ -300,8 +312,7 @@ class SpanShim(Span):
         Returns:
             Returns this :class:`SpanShim` instance to allow call chaining.
         """
-        # pylint: disable=protected-access
-        return get_baggage(key, context=self._context._baggage)
+        return get_baggage(key, context=self.context.baggage)
 
 
 class ScopeShim(Scope):
