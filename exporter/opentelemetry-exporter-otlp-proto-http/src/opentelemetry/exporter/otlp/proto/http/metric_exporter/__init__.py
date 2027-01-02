@@ -336,7 +336,8 @@ def _split_metrics_data(
             ExportMetricsServiceRequest.ResourceMetrics, ExportMetricsServiceRequest.ScopeMetrics, ExportMetricsServiceRequest.Metrics, and data points
     """
     if not max_export_batch_size:
-        return metrics_data
+        yield metrics_data
+        return
 
     batch_size: int = 0
     # Stores split metrics data as editable references

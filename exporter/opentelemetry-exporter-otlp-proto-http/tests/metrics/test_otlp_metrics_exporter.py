@@ -551,6 +551,24 @@ class TestOTLPMetricExporter(TestCase):
         self.assertEqual(metric_names, {"sum_int_0", "sum_int_1"})
 
     @mocketize
+    def test_export_max_export_batch_size_zero_exports_unsplit(self):
+        Entry.single_register(Entry.POST, _TEST_ENDPOINT, status=200)
+
+        metrics_data = self._create_metrics_data_multiple_data_points(3)
+        exporter = OTLPMetricExporter(endpoint=_TEST_ENDPOINT, max_export_batch_size=0)
+        transport = exporter._client._transport
+
+        with patch.object(transport, "request", wraps=transport.request) as mock_request:
+            result = exporter.export(metrics_data)
+
+        self.assertEqual(result, MetricExportResult.SUCCESS)
+        self.assertEqual(mock_request.call_count, 1)
+        self.assertEqual(
+            _decode_body(mock_request.call_args.kwargs["data"]),
+            encode_metrics(metrics_data),
+        )
+
+    @mocketize
     def test_export_max_export_batch_size_multiple_batches_integration(self):
         Entry.register(
             Entry.POST,
@@ -842,6 +860,36 @@ class TestOTLPMetricExporter(TestCase):
         after = time.time()
 
         self.assertLess(after - before, 0.5)
+
+    def test_split_metrics_data_without_batch_size_yields_original(self):
+        metrics_data = ExportMetricsServiceRequest(
+            resource_metrics=[
+                _resource_metrics(
+                    index=1,
+                    scope_metrics=[
+                        _scope_metrics(
+                            index=1,
+                            metrics=[
+                                _gauge(
+                                    index=1,
+                                    data_points=[
+                                        _number_data_point(11),
+                                        _number_data_point(12),
+                                    ],
+                                ),
+                            ],
+                        ),
+                    ],
+                ),
+            ]
+        )
+
+        for max_export_batch_size in (None, 0):
+            with self.subTest(max_export_batch_size=max_export_batch_size):
+                self.assertEqual(
+                    list(_split_metrics_data(metrics_data, max_export_batch_size)),
+                    [metrics_data],
+                )
 
     def test_split_metrics_data_many_data_points(self):
         metrics_data = ExportMetricsServiceRequest(
