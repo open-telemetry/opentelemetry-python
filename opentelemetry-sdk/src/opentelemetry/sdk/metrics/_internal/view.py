@@ -152,15 +152,9 @@ class View:
             # pylint: disable=broad-exception-raised
             raise Exception(f"Some instrument selection criteria must be provided for View {name}")
 
-        if name is not None:
-            if instrument_name is None:
-                # pylint: disable=broad-exception-raised
-                raise Exception(
-                    f"View {name} specifies a name but no instrument_name, which may select multiple instruments"
-                )
-            if any(c in instrument_name for c in "*?["):
-                # pylint: disable=broad-exception-raised
-                raise Exception(f"View {name} declared with wildcard characters in instrument_name")
+        if name is not None and (instrument_name is None or any(c in instrument_name for c in "*?[")):
+            # pylint: disable=broad-exception-raised
+            raise Exception(f"View {name} requires an explicit instrument_name without wildcard characters")
 
         # _name, _description, _aggregation, _exemplar_reservoir_factory,
         # _attribute_keys, _aggregation_cardinality_limit, and _enabled will

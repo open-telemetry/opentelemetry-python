@@ -1,0 +1,1 @@
+`opentelemetry-configuration`: a view with an empty selector now matches all instruments instead of failing to load
